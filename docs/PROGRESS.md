@@ -22,8 +22,17 @@ Legend: [x] done and verified by running it, [~] in progress (only one), [ ] lef
 - [ ] iPhone check by you (list given in chat). Open item: Actions Node 20 deprecation warning (bump action versions later)
 - [x] docs/LIMITS.md written with dates, URLs and verification level; Mistral dropped (needs payment); open items listed at the bottom of that file
 
-## Phases 2-9
-- [ ] 2 Provider router, adapters, failover tests
+## Phase 2: Provider router (core/)
+- [x] Research Workers AI + GitHub Models free tiers: both usable, added as LLM fallbacks 4 and 5 (LIMITS.md)
+- [x] Read Diffbot, Coverr, Openverse docs (closes three open LIMITS items; Coverr keys are by email request)
+- [x] Router: breaker, counters, 24 h cache, provenance log, honest quota (reported/estimated/unknown/none), pause/resume
+- [x] 30 adapters across 6 capabilities (search 7, llm 5, stock_video 4, stock_image 4, tts 3, render 2)
+- [x] Failover tests, mocked: 114 passing; mutation-checked (tests fail when router is broken)
+- [x] Bug found and fixed by the tests: Retry-After ignored by hand-written adapters; direct-fetch needed explicit urls
+- [x] Actions bumped to checkout v7, setup-node v7, upload-pages-artifact v5, deploy-pages v5; CI now runs core tests
+- [ ] Confirm CI green after push
+
+## Phases 3-9
 - [ ] 3 Niche profiles, research, facts table
 - [ ] 4 Script and approval gate
 - [ ] 5 Render workflow, live checklist, 20 s test
