@@ -30,7 +30,7 @@ Legend: [x] done and verified by running it, [~] in progress (only one), [ ] lef
 - [x] Failover tests, mocked: 114 passing; mutation-checked (tests fail when router is broken)
 - [x] Bug found and fixed by the tests: Retry-After ignored by hand-written adapters; direct-fetch needed explicit urls
 - [x] Actions bumped to checkout v7, setup-node v7, upload-pages-artifact v5, deploy-pages v5; CI now runs core tests
-- [ ] Confirm CI green after push
+- [x] CI green after push (core typecheck + 114 tests run in CI, deploy ok, no Node 20 warning)
 
 ## Phases 3-9
 - [ ] 3 Niche profiles, research, facts table
