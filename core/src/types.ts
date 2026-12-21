@@ -52,7 +52,7 @@ export interface TtsOut { parts: TtsPart[]; sampleRate: number; audioRef: string
 export interface RenderOut { dispatched: boolean; runner: 'github-hosted' | 'self-hosted'; runRef?: string }
 
 export type SearchIn = { query: string; max?: number; /** links the user supplied or primary-source URLs; used by the direct-fetch fallback */ urls?: string[] }
-export type LlmIn = { system?: string; prompt: string; maxTokens?: number }
+export type LlmIn = { system?: string; prompt: string; maxTokens?: number; /** JSON schema for structured output (Gemini responseJsonSchema); other providers rely on the prompt + our own validation */ jsonSchema?: object }
 export type StockIn = { query: string; orientation?: 'landscape' | 'portrait'; max?: number }
 export type TtsIn = { parts: string[]; voice?: string }
 export type RenderIn = { jobId: string; runner?: 'auto' }

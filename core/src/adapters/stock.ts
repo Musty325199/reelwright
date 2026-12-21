@@ -1,3 +1,9 @@
+/* Re-read from official docs on 2026-12-22:
+ *  Pexels   https://www.pexels.com/api/documentation/  photos GET /v1/search, videos GET /v1/videos/search (old /videos/ is being deprecated), per_page max 80,
+ *           Authorization header, X-Ratelimit-* only on 2xx and MONTHLY (reset = unix seconds). Attribution: prominent link to Pexels + credit photographers.
+ *  Pixabay  https://pixabay.com/api/docs/  key as query param, per_page 3-200, cache 24 h, images must be DOWNLOADED (no permanent hotlinking), videos may be embedded but storing is recommended; `large` video may be an empty url.
+ *  Coverr   https://api.coverr.co/docs (read 2026-12-21)
+ *  Openverse https://api.openverse.org/v1/schema/?format=json (OpenAPI schema, 2026-12-22): GET /v1/images/, q, page_size (no max listed), license_type (all, all-cc, commercial, modification), mature; result fields as used below; token = POST /v1/auth_tokens/token/ (form, client_credentials). Numeric rate limits are not published. */
 import { httpAdapter, num } from '../http'
 import { type Adapter, type Asset, type StockIn, ProviderError } from '../types'
 
@@ -7,7 +13,7 @@ const pexelsQuota = (h: Headers) => ({ remaining: num(h, 'x-ratelimit-remaining'
 export const pexelsVideo = httpAdapter<StockIn, Asset[]>({
   id: 'pexels_video', label: 'Pexels (video)', capability: 'stock_video', envKeys: ['PEXELS_API_KEY'],
   limitHint: { limit: 200, period: 'hour', note: '200 requests/hour, 20,000/month' }, quota: pexelsQuota,
-  build: (i, env) => ({ url: `https://api.pexels.com/videos/search?query=${encodeURIComponent(i.query)}&per_page=${i.max ?? 8}${i.orientation ? `&orientation=${i.orientation}` : ''}`, init: { headers: { authorization: env.PEXELS_API_KEY! } } }),
+  build: (i, env) => ({ url: `https://api.pexels.com/v1/videos/search?query=${encodeURIComponent(i.query)}&per_page=${Math.min(i.max ?? 8, 80)}${i.orientation ? `&orientation=${i.orientation}` : ''}`, init: { headers: { authorization: env.PEXELS_API_KEY! } } }),
   parse: (j) => (j.videos ?? []).map((v: any) => { const f = [...(v.video_files ?? [])].filter((x: any) => x.file_type === 'video/mp4').sort((a: any, b: any) => (b.width ?? 0) - (a.width ?? 0))[0]; return f && A({ id: `pexels:${v.id}`, kind: 'video', url: f.link, pageUrl: v.url, thumb: v.image, creator: v.user?.name, creatorUrl: v.user?.url, license: 'Pexels License', licenseUrl: 'https://www.pexels.com/license/', attribution: `Video by ${v.user?.name ?? 'unknown'} on Pexels`, width: f.width, height: f.height, duration: v.duration }) }).filter(Boolean),
 })
 export const pixabayVideo = httpAdapter<StockIn, Asset[]>({

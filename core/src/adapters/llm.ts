@@ -1,7 +1,15 @@
+/* Re-read from official references on 2026-12-22:
+ *  Gemini      https://aistudio.google.com/api-reference/generate-content  (ai.google.dev redirects here). POST v1beta/models/{model}:generateContent, header x-goog-api-key,
+ *              body contents/systemInstruction/generationConfig.maxOutputTokens/responseMimeType/responseJsonSchema. gemini-2.5-* are DEPRECATED; model is env-configurable.
+ *  Groq        https://console.groq.com/docs/api-reference#chat-create  max_completion_tokens (max_tokens deprecated); headers x-ratelimit-*-requests = per DAY; retry-after on 429
+ *  OpenRouter  https://openrouter.ai/docs/api-reference/chat-completion  max_completion_tokens; error {error:{code,message}}. Free model ids rotate: no default, pick from /collections/free-models
+ *  Workers AI  https://developers.cloudflare.com/workers-ai/get-started/rest-api/ + /models/gpt-oss-20b/ + /platform/pricing/ : messages+max_tokens confirmed; response field not documented (parse accepts two shapes); some models are paid-only
+ *  GitHub Models: RETIRED 2026-07-30 (https://docs.github.com/en/rest/models/inference). Removed from the chain.
+ * Mock-tested only until keys exist. */
 import { httpAdapter, num } from '../http'
 import { type Adapter, type LlmIn, type LlmOut, ProviderError } from '../types'
 
-const oaiBody = (model: string, i: LlmIn) => JSON.stringify({ model, max_tokens: i.maxTokens ?? 2048, messages: [...(i.system ? [{ role: 'system', content: i.system }] : []), { role: 'user', content: i.prompt }] })
+const oaiBody = (model: string, i: LlmIn) => JSON.stringify({ model, max_completion_tokens: i.maxTokens ?? 2048, messages: [...(i.system ? [{ role: 'system', content: i.system }] : []), { role: 'user', content: i.prompt }] })
 const oaiParse = (model: string) => (j: any): LlmOut => ({ text: String(j.choices?.[0]?.message?.content ?? ''), model: j.model ?? model })
 
 // Model names change often; all are overridable by env. Defaults are unverified against live APIs until keys exist (Phase 3 smoke test).
@@ -9,10 +17,10 @@ export const gemini = httpAdapter<LlmIn, LlmOut>({
   id: 'gemini', label: 'Gemini', capability: 'llm', envKeys: ['GEMINI_API_KEY'], timeoutMs: 60_000,
   limitHint: { limit: 20, period: 'day', tz: 'pacific', note: 'free text limits are not published on the docs page; learn from 429s. Free-tier prompts may be used by Google: public content only' },
   build: (i, env) => {
-    const model = env.GEMINI_MODEL ?? 'gemini-2.5-flash'
-    return { url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, init: { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! }, body: JSON.stringify({ ...(i.system ? { systemInstruction: { parts: [{ text: i.system }] } } : {}), contents: [{ role: 'user', parts: [{ text: i.prompt }] }], generationConfig: { maxOutputTokens: i.maxTokens ?? 2048 } }) } }
+    const model = env.GEMINI_MODEL ?? 'gemini-3.8-flash'
+    return { url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, init: { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! }, body: JSON.stringify({ ...(i.system ? { systemInstruction: { parts: [{ text: i.system }] } } : {}), contents: [{ role: 'user', parts: [{ text: i.prompt }] }], generationConfig: { maxOutputTokens: i.maxTokens ?? 2048, ...(i.jsonSchema ? { responseMimeType: 'application/json', responseJsonSchema: i.jsonSchema } : {}) } }) } }
   },
-  parse: (j, _i, env) => ({ text: (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join(''), model: env.GEMINI_MODEL ?? 'gemini-2.5-flash' }),
+  parse: (j, _i, env) => ({ text: (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join(''), model: env.GEMINI_MODEL ?? 'gemini-3.8-flash' }),
 })
 export const groq = httpAdapter<LlmIn, LlmOut>({
   id: 'groq', label: 'Groq', capability: 'llm', envKeys: ['GROQ_API_KEY'], timeoutMs: 45_000,
@@ -23,22 +31,18 @@ export const groq = httpAdapter<LlmIn, LlmOut>({
 })
 export const openrouter = httpAdapter<LlmIn, LlmOut>({
   id: 'openrouter', label: 'OpenRouter (free)', capability: 'llm', envKeys: ['OPENROUTER_API_KEY'], timeoutMs: 60_000,
+  enabled: (env) => !!env.OPENROUTER_MODEL, disabledReason: 'Set OPENROUTER_MODEL to a :free model id listed at openrouter.ai/collections/free-models (the list rotates)',
   limitHint: { limit: 50, period: 'day', tz: 'utc', note: '50 requests/day on :free models without purchased credits; failed requests count' },
-  build: (i, env) => ({ url: 'https://openrouter.ai/api/v1/chat/completions', init: { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, body: oaiBody(env.OPENROUTER_MODEL ?? 'meta-llama/llama-3.3-70b-instruct:free', i) } }),
-  parse: (j, _i, env) => oaiParse(env.OPENROUTER_MODEL ?? 'meta-llama/llama-3.3-70b-instruct:free')(j),
+  build: (i, env) => ({ url: 'https://openrouter.ai/api/v1/chat/completions', init: { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.OPENROUTER_API_KEY}` }, body: oaiBody(env.OPENROUTER_MODEL!, i) } }),
+  parse: (j, _i, env) => oaiParse(env.OPENROUTER_MODEL!)(j),
 })
 /** 10,000 neurons/day free, resets 00:00 UTC. Unit is neurons, not requests, so the quota stays honestly unknown. */
+const CF_MODEL = '@cf/openai/gpt-oss-20b' // messages format + max_tokens confirmed on its model page 2026-12-22; not in the paid-only list; ~18k/27k neurons per M tokens in/out
 export const workersAi = httpAdapter<LlmIn, LlmOut>({
   id: 'workers_ai', label: 'Cloudflare Workers AI', capability: 'llm', envKeys: ['CF_ACCOUNT_ID', 'CF_API_TOKEN'], timeoutMs: 60_000,
-  build: (i, env) => ({ url: `https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/ai/run/${env.WORKERS_AI_MODEL ?? '@cf/meta/llama-3.1-8b-instruct'}`, init: { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.CF_API_TOKEN}` }, body: JSON.stringify({ max_tokens: i.maxTokens ?? 2048, messages: [...(i.system ? [{ role: 'system', content: i.system }] : []), { role: 'user', content: i.prompt }] }) } }),
-  parse: (j, _i, env) => { if (j.success === false) throw new ProviderError('server', `Workers AI: ${JSON.stringify(j.errors ?? []).slice(0, 200)}`); return { text: String(j.result?.response ?? ''), model: env.WORKERS_AI_MODEL ?? '@cf/meta/llama-3.1-8b-instruct' } },
-  classify: (s, b) => (s === 403 && /5035|upgrade/i.test(b) ? 'unavailable' : undefined),
+  build: (i, env) => ({ url: `https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/ai/run/${env.WORKERS_AI_MODEL ?? CF_MODEL}`, init: { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.CF_API_TOKEN}` }, body: JSON.stringify({ max_tokens: i.maxTokens ?? 2048, messages: [...(i.system ? [{ role: 'system', content: i.system }] : []), { role: 'user', content: i.prompt }] }) } }),
+  // The docs do not show which field carries the text (result.response vs OpenAI-style choices): accept either, empty otherwise. UNVERIFIED until a live call.
+  parse: (j, _i, env) => { if (j.success === false) throw new ProviderError('server', `Workers AI: ${JSON.stringify(j.errors ?? []).slice(0, 200)}`); const r = j.result ?? {}; return { text: String(r.response ?? r.choices?.[0]?.message?.content ?? ''), model: env.WORKERS_AI_MODEL ?? CF_MODEL } },
+  classify: (s, b) => (s === 403 && /5035|upgrade|paid/i.test(b) ? 'unavailable' : undefined),
 })
-/** 50-150 requests/day depending on model tier; 8k input / 4k output tokens per request. Needs a fine-grained token with models access. */
-export const githubModels = httpAdapter<LlmIn, LlmOut>({
-  id: 'github_models', label: 'GitHub Models', capability: 'llm', envKeys: ['GITHUB_MODELS_TOKEN'], timeoutMs: 60_000,
-  limitHint: { limit: 50, period: 'day', note: 'conservative end of 50-150/day; 8k in / 4k out tokens per request' },
-  build: (i, env) => ({ url: 'https://models.github.ai/inference/chat/completions', init: { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.GITHUB_MODELS_TOKEN}`, 'x-github-api-version': '2022-11-28' }, body: oaiBody(env.GITHUB_MODELS_MODEL ?? 'openai/gpt-4.1-mini', { ...i, maxTokens: Math.min(i.maxTokens ?? 2048, 4000) }) } }),
-  parse: (j, _i, env) => oaiParse(env.GITHUB_MODELS_MODEL ?? 'openai/gpt-4.1-mini')(j),
-})
-export const LLM_CHAIN: Adapter[] = [gemini, groq, openrouter, workersAi, githubModels]
+export const LLM_CHAIN: Adapter[] = [gemini, groq, openrouter, workersAi]

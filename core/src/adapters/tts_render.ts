@@ -1,3 +1,6 @@
+/* Re-read 2026-12-22: GitHub REST create-workflow-dispatch https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event (200 + workflow_run_id; classic token needs `repo`),
+ * list self-hosted runners https://docs.github.com/en/rest/actions/self-hosted-runners (needs repo ADMIN access), X-GitHub-Api-Version 2026-03-10.
+ * Gemini TTS: the current speech guide uses the Interactions API and returns 24 kHz mono 16-bit WAV; this generateContent form is UNVERIFIED and the adapter stays disabled (GEMINI_TTS_CONFIRMED). */
 import { errorFromResponse } from '../http'
 import { type Adapter, type RenderIn, type RenderOut, type TtsIn, type TtsOut, ProviderError } from '../types'
 
@@ -16,7 +19,7 @@ export const geminiTts: Adapter<TtsIn, TtsOut> = {
   id: 'gemini_tts', label: 'Gemini TTS', capability: 'tts', envKeys: ['GEMINI_API_KEY'],
   enabled: (env) => env.GEMINI_TTS_CONFIRMED === '1', disabledReason: 'Off until the free-tier TTS limits are confirmed',
   async call(i, ctx, signal) {
-    const model = ctx.env.GEMINI_TTS_MODEL ?? 'gemini-2.5-flash-preview-tts'; const parts: TtsOut['parts'] = []; let t = 0; const rate = 24000
+    const model = ctx.env.GEMINI_TTS_MODEL ?? 'gemini-3.8-flash-tts'; const parts: TtsOut['parts'] = []; let t = 0; const rate = 24000
     for (const text of i.parts) {
       const res = await ctx.fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': ctx.env.GEMINI_API_KEY! }, body: JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: i.voice ?? 'Kore' } } } } }) })
       if (!res.ok) throw await errorFromResponse(res, 'Gemini TTS', ctx.now())
@@ -35,10 +38,12 @@ export const piper = local('piper', 'Piper (local)', { enabled: (env) => !!env.P
 export const TTS_CHAIN: Adapter[] = [geminiTts, kokoro, piper]
 
 // ---- render: workflow_dispatch against the public repo. The render workflow itself arrives in Phase 5.
-const gh = (ctx: { env: Record<string, string | undefined> }) => ({ authorization: `Bearer ${ctx.env.GH_DISPATCH_TOKEN}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json' })
+const gh = (ctx: { env: Record<string, string | undefined> }) => ({ authorization: `Bearer ${ctx.env.GH_DISPATCH_TOKEN}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2026-03-10', 'content-type': 'application/json' })
 async function dispatch(ctx: Parameters<Adapter['call']>[1], signal: AbortSignal, i: RenderIn, runner: 'github-hosted' | 'self-hosted'): Promise<RenderOut> {
   const r = await ctx.fetch(`https://api.github.com/repos/${ctx.env.GH_REPO}/actions/workflows/render.yml/dispatches`, { method: 'POST', signal, headers: gh(ctx), body: JSON.stringify({ ref: ctx.env.GH_REF ?? 'main', inputs: { job_id: i.jobId, runner } }) })
+  // Current docs: 200 with { workflow_run_id, run_url, html_url } (older behaviour: 204). Accept both.
   if (r.status === 204) return { dispatched: true, runner }
+  if (r.status === 200) { const j: any = await r.json().catch(() => ({})); return { dispatched: true, runner, runRef: j.html_url ?? (j.workflow_run_id ? String(j.workflow_run_id) : undefined) } }
   const e = await errorFromResponse(r, 'GitHub dispatch', ctx.now())
   // 404/422 means the render workflow is missing or inputs are invalid: not a transient failure
   throw e.opts.status === 404 || e.opts.status === 422 ? new ProviderError('unavailable', e.message, e.opts) : e

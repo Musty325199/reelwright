@@ -20,7 +20,8 @@ export interface HttpSpec<I, O> {
 
 export function classifyStatus(status: number, body: string): ErrorKind {
   if (status === 429) return /per[- ]day|daily|quota|exceeded your current|insufficient|credits/i.test(body) ? 'quota' : 'rate_limit'
-  if (status === 402) return 'quota'
+  if (status === 402 || status === 432 || status === 433) return 'quota' // 402 credits (Exa/Firecrawl/OpenRouter); 432/433 Tavily plan / pay-go limit
+  if (status === 434) return 'unavailable' // Tavily flex capacity
   if (status === 401) return 'auth'
   if (status === 403) return /quota|limit|credit|exceed/i.test(body) ? 'quota' : 'auth'
   if (status === 408 || status === 504) return 'timeout'

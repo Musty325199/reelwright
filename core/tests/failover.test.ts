@@ -37,7 +37,7 @@ describe('whole job completes with the FIRST provider of every capability failin
 describe('whole job completes with EVERY remote provider failing (engine graphics, local TTS, self-hosted render rescue it)', () => {
   it('worst case', async () => {
     const w = makeWorld()
-    for (const id of ['tavily', 'exa', 'firecrawl', 'diffbot', 'searxng', 'wikipedia', 'gemini', 'groq', 'openrouter', 'workers_ai', 'github_models', 'pexels_video', 'pixabay_video', 'coverr', 'openverse', 'pexels_image', 'pixabay_image', 'gemini_tts', 'github_actions']) w.modes[id] = '429'
+    for (const id of ['tavily', 'exa', 'firecrawl', 'diffbot', 'searxng', 'wikipedia', 'gemini', 'groq', 'openrouter', 'workers_ai', 'pexels_video', 'pixabay_video', 'coverr', 'openverse', 'pexels_image', 'pixabay_image', 'gemini_tts', 'github_actions']) w.modes[id] = '429'
     const st = await runPipeline(w.router(), STEPS.filter((s) => s.cap !== 'llm'), 'j2')
     expect(st.status).toBe('done')
     expect(Object.fromEntries(st.steps.map((s) => [s.id, s.provider]))).toEqual({ search: 'direct', stock_video: 'engine_graphics_video', stock_image: 'engine_graphics_image', tts: 'kokoro', render: 'self_hosted' })

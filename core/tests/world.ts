@@ -16,8 +16,7 @@ export function idFor(url: string, init?: RequestInit): string {
   if (h === 'api.groq.com') return 'groq'
   if (h === 'openrouter.ai') return 'openrouter'
   if (h === 'api.cloudflare.com') return 'workers_ai'
-  if (h === 'models.github.ai') return 'github_models'
-  if (h === 'api.pexels.com') return u.pathname.startsWith('/videos') ? 'pexels_video' : 'pexels_image'
+  if (h === 'api.pexels.com') return u.pathname.includes('/videos') ? 'pexels_video' : 'pexels_image'
   if (h === 'pixabay.com') return u.pathname.startsWith('/api/videos') ? 'pixabay_video' : 'pixabay_image'
   if (h === 'api.coverr.co') return 'coverr'
   if (h === 'api.openverse.org') return 'openverse'
@@ -27,11 +26,11 @@ export function idFor(url: string, init?: RequestInit): string {
 const hit = { title: 'T', url: 'https://src.test/a', content: 'c', text: 'c', description: 'c', pageUrl: 'https://src.test/a', snippet: 's' }
 const vid = { id: 1, url: 'https://p.test/v', image: 'i', user: { name: 'Ann', url: 'u' }, duration: 9, video_files: [{ file_type: 'video/mp4', link: 'https://p.test/v.mp4', width: 1920, height: 1080 }] }
 export const OK: Record<string, () => unknown> = {
-  tavily: () => ({ results: [hit] }), exa: () => ({ results: [hit] }), firecrawl: () => ({ data: [hit] }), diffbot: () => ({ search_results: [hit] }),
+  tavily: () => ({ results: [hit] }), exa: () => ({ results: [hit] }), firecrawl: () => ({ success: true, data: { web: [hit] } }), diffbot: () => ({ search_results: [hit] }),
   searxng: () => ({ results: [hit] }), wikipedia: () => ({ query: { search: [{ title: 'W', pageid: 1, snippet: 'x' }] } }),
   gemini: () => ({ candidates: [{ content: { parts: [{ text: 'script text' }] } }] }),
   groq: () => ({ choices: [{ message: { content: 'script text' } }] }), openrouter: () => ({ choices: [{ message: { content: 'script text' } }] }),
-  github_models: () => ({ choices: [{ message: { content: 'script text' } }] }), workers_ai: () => ({ success: true, result: { response: 'script text' } }),
+  workers_ai: () => ({ success: true, result: { response: 'script text' } }),
   pexels_video: () => ({ videos: [vid] }),
   pixabay_video: () => ({ hits: [{ id: 2, pageURL: 'p', user: 'Bob', duration: 8, videos: { large: { url: 'https://px.test/v.mp4', width: 1920, height: 1080 } } }] }),
   coverr: () => ({ hits: [{ id: 'c1', thumbnail: 't', duration: 7, max_width: 1920, max_height: 1080, urls: { mp4: 'https://cv.test/v.mp4' } }] }),
@@ -46,16 +45,16 @@ export const EMPTY: Record<string, unknown> = { pixabay_video: { hits: [] }, pix
 export function makeWorld(startMs = Date.UTC(2026, 11, 21, 10, 0, 0)) {
   const w = {
     now: startMs, modes: {} as Record<string, Mode>, calls: {} as Record<string, number>, events: [] as RouterEvent[],
-    retryAfter: 30 as number | null, store: new MemoryStore(),
+    retryAfter: 30 as number | null, requests: [] as { id: string; url: string; init?: RequestInit }[], dispatch204: false, store: new MemoryStore(),
     fetch: (async (url: string, init?: RequestInit) => {
-      const id = idFor(String(url), init); w.calls[id] = (w.calls[id] ?? 0) + 1
+      const id = idFor(String(url), init); w.calls[id] = (w.calls[id] ?? 0) + 1; w.requests.push({ id, url: String(url), init })
       const mode = w.modes[id] ?? 'ok'
       if (mode === 'timeout') return new Promise<Response>((_, rej) => init?.signal?.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))))
       if (mode === '429') return new Response('Too Many Requests', { status: 429, headers: w.retryAfter ? { 'retry-after': String(w.retryAfter) } : {} })
       if (mode === 'quota') return new Response('{"error":"daily limit exceeded"}', { status: 429 })
       if (mode === 'server') return new Response('boom', { status: 500 })
       if ((id === 'github_actions' || id === 'self_hosted') && mode === 'empty') return new Response('not found', { status: 404 })
-      if (id === 'github_actions' || (id === 'self_hosted' && String(url).endsWith('/dispatches'))) return new Response(null, { status: 204 })
+      if (id === 'github_actions' || (id === 'self_hosted' && String(url).endsWith('/dispatches'))) return w.dispatch204 ? new Response(null, { status: 204 }) : new Response(JSON.stringify({ workflow_run_id: 42, html_url: 'https://github.com/o/r/actions/runs/42' }), { status: 200 })
       if (mode === 'empty') return new Response(JSON.stringify(EMPTY[id] ?? {}), { status: 200 })
       if (id === 'direct') return new Response('<p>hello source text</p>', { status: 200 })
       const body = OK[id]?.(); return new Response(JSON.stringify(body), { status: 200, headers: id.startsWith('pexels') ? { 'x-ratelimit-remaining': '19000', 'x-ratelimit-limit': '20000' } : {} })
@@ -74,7 +73,7 @@ export function makeWorld(startMs = Date.UTC(2026, 11, 21, 10, 0, 0)) {
     if (mode === '429' || mode === 'quota' || mode === 'server') throw new ProviderError(mode === '429' ? 'rate_limit' : mode === 'quota' ? 'quota' : 'server', `${id} ${mode}`)
     return localOk[id]
   }
-  const env = { TAVILY_API_KEY: 'k', EXA_API_KEY: 'k', FIRECRAWL_API_KEY: 'k', DIFFBOT_TOKEN: 'k', SEARXNG_URL: 'https://searx.test', GEMINI_API_KEY: 'k', GEMINI_TTS_CONFIRMED: '1', GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k', CF_ACCOUNT_ID: 'a', CF_API_TOKEN: 'k', GITHUB_MODELS_TOKEN: 'k', PEXELS_API_KEY: 'k', PIXABAY_API_KEY: 'k', COVERR_API_KEY: 'k', GH_DISPATCH_TOKEN: 'k', GH_REPO: 'o/r', PIPER_LICENSED_VOICES: 'x' }
+  const env = { TAVILY_API_KEY: 'k', EXA_API_KEY: 'k', FIRECRAWL_API_KEY: 'k', DIFFBOT_TOKEN: 'k', SEARXNG_URL: 'https://searx.test', GEMINI_API_KEY: 'k', GEMINI_TTS_CONFIRMED: '1', GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k', OPENROUTER_MODEL: 'vendor/model:free', CF_ACCOUNT_ID: 'a', CF_API_TOKEN: 'k', PEXELS_API_KEY: 'k', PIXABAY_API_KEY: 'k', COVERR_API_KEY: 'k', GH_DISPATCH_TOKEN: 'k', GH_REPO: 'o/r', PIPER_LICENSED_VOICES: 'x' }
   const router = (envOver: Record<string, string | undefined> = {}, chains: Partial<Record<Capability, Adapter[]>> = DEFAULT_CHAINS, timeoutMs = 40) =>
     new Router(chains, { store: w.store, timeoutMs, onEvent: (e) => w.events.push(e), ctx: { fetch: w.fetch, now: () => w.now, local: w.local, env: { ...env, ...envOver } } })
   return Object.assign(w, { env, router })
