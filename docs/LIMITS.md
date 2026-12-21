@@ -95,3 +95,10 @@ Every adapter's request/response shape was re-read from the official reference; 
 | Workers AI | https://developers.cloudflare.com/workers-ai/get-started/rest-api/ , /models/gpt-oss-20b/ , /platform/pricing/ | `llama-3.1-8b-instruct` not in the catalog listing; default changed to `@cf/openai/gpt-oss-20b` (`messages` + `max_tokens` confirmed). **Response field is not documented**, parser accepts two shapes (unverified) |
 | GitHub Models | https://docs.github.com/en/rest/models/inference | **Retired 2026-07-30. Removed** |
 | GitHub dispatch | https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event , /self-hosted-runners , permissions page | **Returns 200 with `workflow_run_id`/`html_url` (not 204)**; both accepted. Header `X-GitHub-Api-Version: 2026-03-10`. Fine-grained token needs **Actions: write** to dispatch and **Administration: read** to list runners (classic: `repo`; listing runners needs repo admin) |
+
+
+## Sign-up findings (2026-12-22)
+- **Pexels: "New API key issuance is currently paused and cannot be requested."** Existing keys unaffected; no new key can be made. Adapters stay but are skipped without a key.
+- Gemini / AI Studio: keys created since 2026-05-28 are "auth keys" bound to a service account; some accounts need a QR-code mobile-device verification. Card/phone/ID not stated for the free tier.
+- Card statements found on provider pages: Tavily "No credit card required"; Exa "No payment method required"; Firecrawl "no credit card required"; Diffbot "No credit card required"; Groq card only to upgrade. Pixabay, OpenRouter, Cloudflare, Coverr: not stated. Phone/ID: not stated anywhere I could read; several sign-up pages could not be read. See docs/KEYS.md.
+- Wikimedia pageviews: endpoint and mandatory User-Agent documented; response field names and rate limits were NOT shown on the page read, so the demand adapter's `items[].views` is unverified.

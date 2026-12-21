@@ -3,7 +3,7 @@ import { AllProvidersExhausted, type Capability, NoProviderConfigured, nextReset
 import { CHAINS, INPUT, MODES, makeWorld, type Mode } from './world'
 
 const CAPS = Object.keys(CHAINS) as Capability[]
-const STEPS: PipelineStep[] = (['search', 'llm', 'stock_video', 'stock_image', 'tts', 'render'] as Capability[]).map((c) => ({ id: c, cap: c, input: INPUT[c] }))
+const STEPS: PipelineStep[] = (['search', 'fetch', 'llm', 'stock_video', 'stock_image', 'tts', 'render'] as Capability[]).map((c) => ({ id: c, cap: c, input: INPUT[c] }))
 
 describe('failover matrix: provider i fails (and all before it), provider i+1 takes over', () => {
   for (const cap of CAPS) {
@@ -26,10 +26,10 @@ describe('whole job completes with the FIRST provider of every capability failin
   for (const mode of MODES) it(`mode ${mode}`, async () => {
     const w = makeWorld(); for (const c of CAPS) w.modes[CHAINS[c][0].id] = mode
     const st = await runPipeline(w.router(), STEPS, 'j1')
-    expect(st.status).toBe('done'); expect(st.steps.map((s) => s.state)).toEqual(Array(6).fill('done'))
+    expect(st.status).toBe('done'); expect(st.steps.map((s) => s.state)).toEqual(Array(7).fill('done'))
     for (const s of st.steps) { expect(s.fellBackFrom?.length).toBeGreaterThan(0); expect(s.messages[0]).toContain('-> using') }
     const prov = await w.router().provenance('j1')
-    expect(prov.filter((p) => !p.ok)).toHaveLength(6); expect(prov.filter((p) => p.ok)).toHaveLength(6)
+    expect(prov.filter((p) => !p.ok)).toHaveLength(7); expect(prov.filter((p) => p.ok)).toHaveLength(7)
     expect(w.events.some((e) => e.type === 'fallback')).toBe(true)
   })
 })
@@ -37,10 +37,10 @@ describe('whole job completes with the FIRST provider of every capability failin
 describe('whole job completes with EVERY remote provider failing (engine graphics, local TTS, self-hosted render rescue it)', () => {
   it('worst case', async () => {
     const w = makeWorld()
-    for (const id of ['tavily', 'exa', 'firecrawl', 'diffbot', 'searxng', 'wikipedia', 'gemini', 'groq', 'openrouter', 'workers_ai', 'pexels_video', 'pixabay_video', 'coverr', 'openverse', 'pexels_image', 'pixabay_image', 'gemini_tts', 'github_actions']) w.modes[id] = '429'
+    for (const id of ['tavily', 'exa', 'firecrawl', 'diffbot', 'searxng', 'wikipedia', 'gemini', 'groq', 'openrouter', 'workers_ai', 'pexels_video', 'pixabay_video', 'coverr', 'openverse', 'pexels_image', 'pixabay_image', 'gemini_tts', 'github_actions', 'fetch_tavily']) w.modes[id] = '429'
     const st = await runPipeline(w.router(), STEPS.filter((s) => s.cap !== 'llm'), 'j2')
     expect(st.status).toBe('done')
-    expect(Object.fromEntries(st.steps.map((s) => [s.id, s.provider]))).toEqual({ search: 'direct', stock_video: 'engine_graphics_video', stock_image: 'engine_graphics_image', tts: 'kokoro', render: 'self_hosted' })
+    expect(Object.fromEntries(st.steps.map((s) => [s.id, s.provider]))).toEqual({ search: 'direct', fetch: 'fetch_direct', stock_video: 'engine_graphics_video', stock_image: 'engine_graphics_image', tts: 'kokoro', render: 'self_hosted' })
   })
 })
 
@@ -82,13 +82,13 @@ describe('LLM exhaustion pauses the job and resumes at the earliest reset', () =
     const w = makeWorld(); const llm = CHAINS.llm.map((a) => a.id)
     for (const id of llm) w.modes[id] = 'quota'; w.modes.groq = '429'
     const r = w.router(); let st = await runPipeline(r, STEPS, 'j3')
-    expect(st.status).toBe('paused'); expect(st.steps.map((s) => s.state)).toEqual(['done', 'paused']); expect(st.next).toBe(1)
+    expect(st.status).toBe('paused'); expect(st.steps.map((s) => s.state)).toEqual(['done', 'done', 'paused']); expect(st.next).toBe(2)
     const earliest = Math.min(...(await r.status()).filter((s) => llm.includes(s.id)).map((s) => s.coolingUntil!))
     expect(st.resumeAt).toBe(earliest); expect(st.resumeAt! - w.now).toBeLessThanOrEqual(31_000) // groq's 30 s Retry-After is the earliest
     for (const id of llm) w.modes[id] = 'ok'; w.now = st.resumeAt! + 1
     st = await runPipeline(r, STEPS, 'j3', st)
-    expect(st.status).toBe('done'); expect(st.steps.map((s) => s.state)).toEqual(['done', 'done', 'done', 'done', 'done', 'done'])
-    expect(st.steps[1].provider).toBe('groq')
+    expect(st.status).toBe('done'); expect(st.steps.map((s) => s.state)).toEqual(Array(7).fill('done'))
+    expect(st.steps[2].provider).toBe('groq')
   })
   it('Gemini free quota cools until midnight Pacific (08:00 UTC in winter)', () => {
     expect(new Date(nextReset({ limit: 1, period: 'day', tz: 'pacific' }, Date.UTC(2026, 11, 21, 10))).toISOString()).toBe('2026-12-22T08:00:00.000Z')
@@ -100,11 +100,11 @@ describe('honest failure and quota reporting', () => {
   it('no keys at all -> NoProviderConfigured, pipeline fails with a clear message', async () => {
     const w = makeWorld(); const none = Object.fromEntries(Object.keys(w.env).map((k) => [k, undefined]))
     await expect(w.router(none).run('llm', INPUT.llm)).rejects.toBeInstanceOf(NoProviderConfigured)
-    const st = await runPipeline(w.router(none), [STEPS[1]], 'j4'); expect(st.status).toBe('failed'); expect(st.steps[0].error).toMatch(/No llm provider is configured/)
+    const st = await runPipeline(w.router(none), [STEPS[2]], 'j4'); expect(st.status).toBe('failed'); expect(st.steps[0].error).toMatch(/No llm provider is configured/)
   })
   it('all providers fail with nothing resumable (auth/empty) -> failed, not paused', async () => {
     const w = makeWorld(); for (const a of CHAINS.llm) w.modes[a.id] = 'empty'
-    const st = await runPipeline(w.router(), [STEPS[1]], 'j5'); expect(st.status).toBe('failed'); expect(st.steps[0].error).toContain('returned an empty result')
+    const st = await runPipeline(w.router(), [STEPS[2]], 'j5'); expect(st.status).toBe('failed'); expect(st.steps[0].error).toContain('returned an empty result')
   })
   it('quota is reported / estimated / unknown / none, and disabled or keyless providers say so', async () => {
     const w = makeWorld(); const r = w.router({ COVERR_API_KEY: undefined })

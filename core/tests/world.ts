@@ -5,9 +5,10 @@ export const MODES: Mode[] = ['429', 'quota', 'timeout', 'empty', 'server']
 
 export function idFor(url: string, init?: RequestInit): string {
   const u = new URL(url); const h = u.hostname; const body = typeof init?.body === 'string' ? init.body : ''
-  if (h === 'api.tavily.com') return 'tavily'
-  if (h === 'api.exa.ai') return 'exa'
-  if (h === 'api.firecrawl.dev') return 'firecrawl'
+  if (h === 'page.test') return 'fetch_direct'
+  if (h === 'api.tavily.com') return u.pathname === '/extract' ? 'fetch_tavily' : 'tavily'
+  if (h === 'api.exa.ai') return u.pathname === '/contents' ? 'fetch_exa' : 'exa'
+  if (h === 'api.firecrawl.dev') return u.pathname === '/v2/scrape' ? 'fetch_firecrawl' : 'firecrawl'
   if (h === 'llm.diffbot.com') return 'diffbot'
   if (h === 'searx.test') return 'searxng'
   if (h === 'en.wikipedia.org') return 'wikipedia'
@@ -25,7 +26,9 @@ export function idFor(url: string, init?: RequestInit): string {
 }
 const hit = { title: 'T', url: 'https://src.test/a', content: 'c', text: 'c', description: 'c', pageUrl: 'https://src.test/a', snippet: 's' }
 const vid = { id: 1, url: 'https://p.test/v', image: 'i', user: { name: 'Ann', url: 'u' }, duration: 9, video_files: [{ file_type: 'video/mp4', link: 'https://p.test/v.mp4', width: 1920, height: 1080 }] }
+const LONG = 'This is the recorded page body for the fixture. '.repeat(8)
 export const OK: Record<string, () => unknown> = {
+  fetch_tavily: () => ({ results: [{ url: 'u', raw_content: LONG }] }), fetch_exa: () => ({ results: [{ title: 't', text: LONG }] }), fetch_firecrawl: () => ({ success: true, data: { markdown: LONG, metadata: { title: 't' } } }),
   tavily: () => ({ results: [hit] }), exa: () => ({ results: [hit] }), firecrawl: () => ({ success: true, data: { web: [hit] } }), diffbot: () => ({ search_results: [hit] }),
   searxng: () => ({ results: [hit] }), wikipedia: () => ({ query: { search: [{ title: 'W', pageid: 1, snippet: 'x' }] } }),
   gemini: () => ({ candidates: [{ content: { parts: [{ text: 'script text' }] } }] }),
@@ -40,7 +43,7 @@ export const OK: Record<string, () => unknown> = {
   gemini_tts: () => ({ candidates: [{ content: { parts: [{ inlineData: { data: Buffer.alloc(48000).toString('base64') } }] } }] }),
   self_hosted: () => ({ runners: [{ status: 'online', labels: [{ name: 'reelwright' }] }] }),
 }
-export const EMPTY: Record<string, unknown> = { pixabay_video: { hits: [] }, pixabay_image: { hits: [] } }
+export const EMPTY: Record<string, unknown> = { fetch_direct: '<html><body>tiny</body></html>', pixabay_video: { hits: [] }, pixabay_image: { hits: [] } }
 
 export function makeWorld(startMs = Date.UTC(2026, 11, 21, 10, 0, 0)) {
   const w = {
@@ -55,8 +58,9 @@ export function makeWorld(startMs = Date.UTC(2026, 11, 21, 10, 0, 0)) {
       if (mode === 'server') return new Response('boom', { status: 500 })
       if ((id === 'github_actions' || id === 'self_hosted') && mode === 'empty') return new Response('not found', { status: 404 })
       if (id === 'github_actions' || (id === 'self_hosted' && String(url).endsWith('/dispatches'))) return w.dispatch204 ? new Response(null, { status: 204 }) : new Response(JSON.stringify({ workflow_run_id: 42, html_url: 'https://github.com/o/r/actions/runs/42' }), { status: 200 })
-      if (mode === 'empty') return new Response(JSON.stringify(EMPTY[id] ?? {}), { status: 200 })
+      if (mode === 'empty') return typeof EMPTY[id] === 'string' ? new Response(EMPTY[id] as string, { status: 200, headers: { 'content-type': 'text/html' } }) : new Response(JSON.stringify(EMPTY[id] ?? {}), { status: 200 })
       if (id === 'direct') return new Response('<p>hello source text</p>', { status: 200 })
+      if (id === 'fetch_direct') return new Response(`<html><title>T</title><body><p>${LONG}</p></body></html>`, { status: 200, headers: { 'content-type': 'text/html' } })
       const body = OK[id]?.(); return new Response(JSON.stringify(body), { status: 200, headers: id.startsWith('pexels') ? { 'x-ratelimit-remaining': '19000', 'x-ratelimit-limit': '20000' } : {} })
     }) as unknown as typeof fetch,
     local: {} as NonNullable<Ctx['local']>,
@@ -80,6 +84,6 @@ export function makeWorld(startMs = Date.UTC(2026, 11, 21, 10, 0, 0)) {
 }
 export const INPUT: Record<Capability, unknown> = {
   search: { query: 'digg sale price', urls: ['https://example.com/page'] }, llm: { prompt: 'write' }, stock_video: { query: 'city' }, stock_image: { query: 'city' },
-  tts: { parts: ['one', 'two'] }, render: { jobId: 'j1' },
+  tts: { parts: ['one', 'two'] }, render: { jobId: 'j1' }, fetch: { url: 'https://page.test/a' },
 }
 export const CHAINS = DEFAULT_CHAINS

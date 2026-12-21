@@ -36,17 +36,22 @@ Legend: [x] done and verified by running it, [~] in progress (only one), [ ] lef
 - [x] Re-read 12 official API references; fixed Firecrawl v2, Pexels video path, Groq/OpenRouter max_completion_tokens, Gemini model + deprecations, Workers AI default, GitHub dispatch 200
 - [x] GitHub Models removed (retired 2026-07-30); LLM chain is Gemini -> Groq -> OpenRouter -> Workers AI
 - [x] Contract tests pin each request to the docs; 123 tests passing; doc URL + date in each adapter header and in LIMITS.md
-- [ ] Manual LLM mode (exact prompt, paste reply, schema validation, continue job)
+- [x] Manual LLM mode: exact prompt + schema shown, reply pasted and validated, job resumes from cache without repeating searches/fetches (tested: round trip, 1 auto-repair then manual, manual-on)
 
-## Phase 3: Niche profiles, research, facts (NEXT)
-- [ ] Niche profile schema, generator, editor, reusable presets
-- [ ] Fetch capability (direct, Tavily extract, Exa contents, Firecrawl scrape) so quotes come from fetched page text
-- [ ] Claims extracted WITH verbatim quote; confirmed only if literally in 2 independent fetched sources (syndication check)
-- [ ] Facts table + "what could be wrong" section
-- [ ] Script rules: sentence -> fact IDs, programmatic check of every number/date/name/quote, "reported by X" wording, block approval with a list
-- [ ] Demand check (optional, off by default; free sources first; vidIQ only after my approval and a quoted cost)
-- [ ] True-crime safety rules (see Phase 6 list; research + script steps)
-- [ ] Fixture-based tests on two niches, labelled as fixtures; real-search run only after keys exist
+## Phase 3: Niche profiles, research, facts (core done on fixtures; UI screens + real run pending)
+- [x] (core) Niche profile schema, generator prompt, 3 starter presets as editable data, save/override/remove. [ ] editor UI not built
+- [x] Fetch capability (direct, Tavily extract, Exa contents, Firecrawl scrape)
+- [x] Claims extracted WITH verbatim quote; confirmed only when anchors AND the claim's own words co-occur in 2 independent origin groups (syndication check). Fixture-tested, mutation-checked
+- [x] (core) Facts table + risks (disputed, missing source, thin page, syndicated, single-source, unverified, rejected claims, fixture). [ ] UI not built
+- [x] (core) Script rules checked programmatically with a listed error per sentence. [ ] approval UI not built
+- [x] (core) Demand check: off by default, Wikipedia pageviews (response fields UNVERIFIED until a live call), vidIQ gate throws without a per-topic approval carrying a quoted cost. vidIQ NOT called
+- [x] (core) True-crime script rules: alleged wording, imagined scenes, graphic words, dialogue without source, review flags for unconvicted people; legal status cannot be upgraded by the model. Graphic filtering is best-effort keyword matching
+- [x] Synthetic FICTIONAL fixtures for business collapse and true crime (labelled; never real articles); 171 tests passing. [ ] real-search run waits for keys
+
+## Keys and smoke test (your request)
+- [x] docs/KEYS.md: exact variable names, where each goes (.env / GitHub secrets / Worker secrets), sign-up facts read from provider pages (gaps marked as not stated)
+- [x] .env.example and `npm run smoke` (one call per adapter, masks secrets, never dispatches a render); list mode and masking verified with a FAKE key
+- [ ] You create keys; I then run the smoke test and fix mismatches (Exa/Firecrawl/Gemini 429 bodies, OpenRouter headers, Workers AI field, Gemini auth-key header)
 
 ## Phase 6 additions (from you, 2026-12-22)
 - [ ] Beats carry intent tags (reveal_number, timeline, map, document, quote, comparison, list, location, stock_mood, text_only); engine picks scene component from intent + style profile
@@ -64,3 +69,8 @@ Legend: [x] done and verified by running it, [~] in progress (only one), [ ] lef
 - [ ] 7 Thumbnails and metadata
 - [ ] 8 Quality gate
 - [ ] 9 Mobile polish, a11y, motion, README, two niche tests
+
+## Binding UI rules (added 2026-12-22, from the user)
+- [ ] No native/default form controls anywhere: every select/dropdown, checkbox, radio, toggle, input, textarea, date/number picker, file picker is a custom Radix-based component in the Cutting Room style (own focus ring, 44 px targets, keyboard + screen-reader correct). Lint rule to block raw `<select>`, `<input type=checkbox|radio|date|range|file>` outside the control components.
+- [ ] Mobile top bar and bottom bar designed to a high standard (not a generic template): safe-area aware, scroll-linked compact title, distinct raised New button, press/active states, haptic-feel motion, tested at 320/390/430 with notch in light and dark.
+- [ ] Nothing in the app may look like a generic AI/template UI; review every screen against docs/DESIGN.md do/don't list before a phase is called done.

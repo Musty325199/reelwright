@@ -1,4 +1,4 @@
-export type Capability = 'search' | 'llm' | 'stock_video' | 'stock_image' | 'tts' | 'render'
+export type Capability = 'search' | 'fetch' | 'llm' | 'stock_video' | 'stock_image' | 'tts' | 'render'
 export type ErrorKind = 'rate_limit' | 'quota' | 'timeout' | 'empty' | 'auth' | 'server' | 'network' | 'bad_request' | 'unavailable'
 
 export class ProviderError extends Error {
@@ -56,6 +56,8 @@ export type LlmIn = { system?: string; prompt: string; maxTokens?: number; /** J
 export type StockIn = { query: string; orientation?: 'landscape' | 'portrait'; max?: number }
 export type TtsIn = { parts: string[]; voice?: string }
 export type RenderIn = { jobId: string; runner?: 'auto' }
+export type FetchIn = { url: string }
+export interface FetchOut { url: string; title?: string; text: string }
 
 // ---- state
 export interface StateStore { get<T>(k: string): Promise<T | undefined>; set<T>(k: string, v: T): Promise<void> }

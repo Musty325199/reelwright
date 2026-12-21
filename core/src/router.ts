@@ -43,7 +43,7 @@ const REASON: Record<ErrorKind, string> = {
 export class Router {
   private chains: Record<Capability, Adapter[]>
   constructor(chains: Partial<Record<Capability, Adapter[]>>, private o: RouterOptions) {
-    this.chains = { search: [], llm: [], stock_video: [], stock_image: [], tts: [], render: [], ...chains }
+    this.chains = { search: [], fetch: [], llm: [], stock_video: [], stock_image: [], tts: [], render: [], ...chains }
   }
   private now() { return this.o.ctx.now() }
   private emit(e: RouterEvent, jobId?: string) { this.o.onEvent?.(e, jobId) }

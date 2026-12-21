@@ -117,3 +117,6 @@ A project's style profile mirrors these tokens (palette, fonts, background mode,
 ## 9. Offline / PWA
 
 Manifest with maskable icons, theme-color per mode, standalone display. Service worker caches the app shell and last 20 jobs/packages for reading. Offline banner explains what is unavailable. Resume-job banner on reopen when a job is running or waiting.
+
+## Form controls and bars (binding, 2026-12-22)
+No browser-default controls. Select -> bottom-sheet picker on mobile (Radix Dialog), popover list on wide screens. Checkbox/radio/toggle -> custom drawn controls on a visually hidden native input (so a11y and forms still work). Text inputs and textareas -> custom field shell with label, helper/error line, clear button, own focus ring. Top and bottom bars are bespoke: safe-area insets, compact-on-scroll title, raised New button, active indicator that never crosses it.
