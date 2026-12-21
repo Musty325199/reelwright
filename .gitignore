@@ -1,0 +1,42 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.claude/settings.local.json
+.claude/
+# deps and build output
+node_modules/
+dist/
+dist-ssr/
+.vite/
+coverage/
+# test artifacts
+app/shots/
+app/test-results/
+app/playwright-report/
+# jobs, media, outputs (never commit rendered or downloaded media)
+jobs/
+job/
+media/
+output/
+outputs/
+renders/
+stills/
+cache/
+*.mp4
+*.mov
+*.wav
+*.mp3
+*.onnx
+*.bin
+seg_*.mp4
+segs.txt
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log

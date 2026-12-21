@@ -1,0 +1,63 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "@fontsource-variable/bricolage-grotesque/wght.css";
+@import "@fontsource-variable/instrument-sans/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+@import "@fontsource/atkinson-hyperlegible/latin-700.css";
+
+:root {
+  --f-display: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --f-body: "Instrument Sans Variable", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --f-caption: "Atkinson Hyperlegible", system-ui, sans-serif;
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px;
+  --r-sm: 6px; --r-md: 12px; --r-lg: 20px; --r-pill: 999px;
+  --sh-1: 0 1px 0 var(--c-line);
+  --sh-2: 0 3px 0 var(--c-line);
+  --sh-focus: 0 0 0 2px var(--c-bg), 0 0 0 4px var(--c-focus);
+  --d-fast: 120ms; --d-base: 200ms; --d-slow: 360ms;
+  --e-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --e-snap: cubic-bezier(0.3, 1.4, 0.5, 1);
+  --tabbar-h: 64px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+@media (prefers-reduced-motion: reduce) { :root { --d-fast: 1ms; --d-base: 1ms; --d-slow: 1ms; } }
+:root[data-motion="off"], :root[data-motion="reduced"] { --d-fast: 1ms; --d-base: 1ms; --d-slow: 1ms; }
+
+@theme inline {
+  --color-bg: var(--c-bg); --color-surface: var(--c-surface); --color-surface2: var(--c-surface-2);
+  --color-line: var(--c-line); --color-linestrong: var(--c-line-strong);
+  --color-ink: var(--c-text); --color-muted: var(--c-text-muted);
+  --color-primary: var(--c-primary); --color-onprimary: var(--c-on-primary);
+  --color-accent: var(--c-accent); --color-onaccent: var(--c-on-accent); --color-tape: var(--c-tape); --color-fixedink: var(--c-ink);
+  --color-success: var(--c-success); --color-warning: var(--c-warning); --color-error: var(--c-error); --color-focus: var(--c-focus);
+  --font-display: var(--f-display); --font-body: var(--f-body); --font-mono: var(--f-mono); --font-caption: var(--f-caption);
+  --radius-sm: var(--r-sm); --radius-md: var(--r-md); --radius-lg: var(--r-lg);
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--c-bg); color: var(--c-text); font: 400 1rem/1.5 var(--f-body); -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+h1, h2, h3 { font-family: var(--f-display); line-height: 1.1; letter-spacing: -0.02em; margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: none; box-shadow: var(--sh-focus); border-radius: var(--r-sm); }
+.mono { font-family: var(--f-mono); font-feature-settings: "tnum"; }
+.label-caps { font: 500 0.75rem/1 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-text-muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* pressed-paper button */
+.btn { min-height: 48px; padding: 0 var(--s-5); border-radius: var(--r-md); border: 2px solid var(--c-primary); background: var(--c-primary); color: var(--c-on-primary); font: 600 1rem var(--f-body); box-shadow: 0 3px 0 var(--c-line-strong); transition: transform var(--d-fast) var(--e-out), box-shadow var(--d-fast) var(--e-out); display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); cursor: pointer; }
+.btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--c-line-strong); }
+.btn.quiet { background: transparent; color: var(--c-text); border-color: var(--c-line-strong); box-shadow: none; }
+.btn.accent { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
+.card { background: var(--c-surface); border: 1.5px solid var(--c-line); border-radius: var(--r-md); box-shadow: var(--sh-2); }
+.skeleton { background: linear-gradient(90deg, var(--c-surface-2) 25%, var(--c-line) 50%, var(--c-surface-2) 75%); background-size: 200% 100%; animation: sk 1.4s linear infinite; border-radius: var(--r-sm); }
+@keyframes sk { to { background-position: -200% 0; } }
+@keyframes pulse-ring { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c-accent) 45%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }
+.running-dot { animation: pulse-ring 1.6s var(--e-out) infinite; }
+:root[data-motion="off"] .skeleton, :root[data-motion="off"] .running-dot, :root[data-motion="reduced"] .running-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .skeleton, .running-dot { animation: none; } }
+
+.choice:has(:checked) { border-color: var(--c-text); box-shadow: 0 3px 0 var(--c-text); }
+.choice:has(:checked)::after { content: ""; float: right; width: 14px; height: 14px; margin-top: -42px; background: var(--c-tape); border: 2px solid var(--c-text); border-radius: 50%; }
+.choice:has(:focus-visible) { box-shadow: var(--sh-focus); }
