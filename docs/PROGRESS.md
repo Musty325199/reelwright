@@ -18,9 +18,9 @@ Legend: [x] done and verified by running it, [~] in progress (only one), [ ] lef
 - [x] Loading / empty / error state components (used on screens)
 - [x] Playwright WebKit 320/390/430, light+dark, 10 screens: 60/60 pass, no overflow, nav targets >= 44 px
 - [x] Pre-push: .gitignore, secrets/URL scan (clean), base path /reelwright/ verified (manifest, PNG icons, SW scope, offline reload), Pages workflow written, local commit made
-- [~] Create public repo + push + Pages deploy: BLOCKED, `gh` CLI is not installed. You need to run: `winget install GitHub.cli` then `gh auth login` (never paste a token)
-- [ ] iPhone check list
-- [ ] Verify free-tier limits, docs/LIMITS.md
+- [x] gh login (Musty325199), commit identity rewritten to noreply (verified), public repo created, pushed, Pages enabled (Actions source), workflow green, live URL verified: https://musty325199.github.io/reelwright/
+- [ ] iPhone check by you (list given in chat). Open item: Actions Node 20 deprecation warning (bump action versions later)
+- [~] Verify free-tier limits from official pages, docs/LIMITS.md
 
 ## Phases 2-9
 - [ ] 2 Provider router, adapters, failover tests
