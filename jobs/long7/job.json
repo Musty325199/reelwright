@@ -1,0 +1,270 @@
+{
+ "id": "long7",
+ "format": "long",
+ "topic": "coastal scenes",
+ "title": "Long form test",
+ "technical_test": true,
+ "note": "Timing test of the render pipeline with invented filler narration. No facts.",
+ "voice": {
+  "engine": "auto",
+  "name": "af_sarah"
+ },
+ "sentences": [
+  {
+   "text": "This is a long form pipeline test, with invented filler narration.",
+   "kind": "framing"
+  },
+  {
+   "text": "The waves rest near the harbour at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The boats sway near the pier under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The gulls glow near the beach at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The lighthouse move slowly near the coast under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The fishing nets shine near the harbour at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The cranes drift near the port under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The sailboat stand near the sea at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The dock wait near the harbour under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The fog rest near the valley at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The cliffs sway near the ocean under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The tractor glow near the field at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The market stall move slowly near the street under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The bridge shine near the river at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The train drift near the station under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The mountains stand near the valley at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The river wait near the forest under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The forest path rest near the forest at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The bicycle sway near the street under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The lanterns glow near the village at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The bakery move slowly near the street under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The waves shine near the harbour at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The boats drift near the pier under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The gulls stand near the beach at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The lighthouse wait near the coast under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The fishing nets rest near the harbour at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The cranes sway near the port under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The sailboat glow near the sea at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The dock move slowly near the harbour under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The fog shine near the valley at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The cliffs drift near the ocean under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The tractor stand near the field at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The market stall wait near the street under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The bridge rest near the river at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The train sway near the station under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The mountains glow near the valley at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The river move slowly near the forest under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The forest path shine near the forest at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The bicycle drift near the street under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The lanterns stand near the village at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The bakery wait near the street under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The waves rest near the harbour at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The boats sway near the pier under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The gulls glow near the beach at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The lighthouse move slowly near the coast under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The fishing nets shine near the harbour at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The cranes drift near the port under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The sailboat stand near the sea at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The dock wait near the harbour under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The fog rest near the valley at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The cliffs sway near the ocean under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The tractor glow near the field at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The market stall move slowly near the street under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The bridge shine near the river at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The train drift near the station under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The mountains stand near the valley at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The river wait near the forest under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The forest path rest near the forest at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The bicycle sway near the street under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The lanterns glow near the village at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The bakery move slowly near the street under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The waves shine near the harbour at sunrise, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "The boats drift near the pier under grey clouds, and the scene stays calm for a while longer.",
+   "kind": "framing"
+  },
+  {
+   "text": "That is the end of the long form test.",
+   "kind": "framing"
+  }
+ ]
+}

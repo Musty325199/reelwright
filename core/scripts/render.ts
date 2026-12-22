@@ -13,7 +13,7 @@ interface Job { id: string; format: RenderFormat; topic: string; title?: string;
   avoidNames?: string[]; clip?: { file?: string; sentence?: number; label?: string; trimStart?: number; cropX?: number; keepAudio?: boolean; duck?: number }; voice?: { engine?: string; name?: string }; approval?: { jobId: string; scriptHash: string } }
 const job: Job = JSON.parse(readFileSync(jobPath, 'utf8')); const jobDir = dirname(jobPath); const outDir = join(jobDir, 'out'); const work = join(outDir, 'work')
 mkdirSync(work, { recursive: true })
-const log = (...a: unknown[]) => console.log('[render]', ...a)
+const T0 = Date.now(); const log = (...a: unknown[]) => console.log(`[render +${Math.round((Date.now() - T0) / 1000)}s]`, ...a)
 
 // 1. approval gate (a real video needs the user's approval; the technical test uses invented, non-factual lines)
 if (!job.technical_test) {
@@ -66,7 +66,8 @@ const intents = job.sentences.map((s, i) => intentFor(s.text, i, { topic: job.to
 // 5. choose a visual for every scene. Stock only when its own title/tags pass the relevance check; otherwise a labelled card.
 interface Choice { scene: number; sentence: number; text: string; mode: string; visual: string; why: string; query?: string; asset?: { id: string; title?: string; tags?: string[]; license: string; creator?: string; page?: string }; matched?: string[]; rejected: { title: string; reason: string }[]; weak?: string; move?: string }
 const choices: Choice[] = []; const cache = new Map<string, Asset[]>()
-const search = async (kind: 'stock_video' | 'stock_image', query: string) => { const k = `${kind}|${query}`; if (cache.has(k)) return cache.get(k)!; let r: Asset[] = []; try { r = (await router.run<{ query: string; max: number }, Asset[]>(kind, { query, max: 15 }, { jobId: job.id })).output.filter((a) => a.kind !== 'engine') } catch (e) { log(`${kind} "${query}":`, mask(String((e as Error).message)).slice(0, 120)) } cache.set(k, r); return r }
+let lastCall = 0
+const search = async (kind: 'stock_video' | 'stock_image', query: string) => { const k = `${kind}|${query}`; if (cache.has(k)) return cache.get(k)!; let r: Asset[] = []; const wait = 700 - (Date.now() - lastCall); if (wait > 0) await new Promise((res) => setTimeout(res, wait)); lastCall = Date.now(); try { r = (await router.run<{ query: string; max: number }, Asset[]>(kind, { query, max: 15 }, { jobId: job.id })).output.filter((a) => a.kind !== 'engine') } catch (e) { log(`${kind} "${query}":`, mask(String((e as Error).message)).slice(0, 120)) } cache.set(k, r); return r }
 const num = (t: string) => /\$\s?\d[\d,.]*(?:\s?(?:million|billion))?|\b\d[\d,.]*\s?(?:%|percent|million|billion)?/.exec(t)?.[0]?.trim()
 const cardFor = (t: Intent, text: string): Scene['visual'] => {
   const card = t.fallback === 'clip_slot' ? 'clip_slot' : t.fallback
@@ -111,6 +112,7 @@ for (const sc of scenes) {
   choices.push(ch)
 }
 
+log('shots ready')
 // 6. one segment per scene. Stills and stock clips get a slow move; the same move never runs twice in a row. Cards have their own motion.
 const W = spec.width, H = spec.height, FPS = spec.fps
 const enc = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-an']
@@ -153,6 +155,7 @@ scenes.forEach((sc, i) => {
 writeFileSync(join(work, 'list.txt'), scenes.map((_, i) => `file 'seg${String(i).padStart(3, '0')}.mp4'`).join('\n'))
 ff(['-f', 'concat', '-safe', '0', '-i', join(work, 'list.txt'), '-c', 'copy', join(work, 'video_only.mp4')])
 
+log('segments built')
 // 7. voice track on the scene timeline; the clip's own sound is ducked under the voice; captions burned in
 const ins = texts.flatMap((_, i) => ['-i', wav(i)]); const filt = texts.map((_, i) => `[${i}:a]aresample=24000,apad=whole_dur=${(durations[i] + gap).toFixed(3)}[a${i}]`).join(';') + ';' + texts.map((_, i) => `[a${i}]`).join('') + `concat=n=${texts.length}:v=0:a=1[aout]`
 ff([...ins, '-filter_complex', filt, '-map', '[aout]', '-ac', '1', join(work, 'voice.wav')])

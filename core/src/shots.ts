@@ -105,14 +105,14 @@ export async function planShots(sentences: { text: string }[], o: { jobId: strin
     const e: ShotEntry = { sentence: i, text: sentences[i].text, mode: it.mode, fallback: it.fallback, why: it.why, intent: it, candidates: [], rejected: [], choice: it.mode === 'clip_slot' ? { type: 'upload' } : { type: 'card' }, locked: false, slot: it.mode === 'clip_slot' }
     if (it.mode === 'stock') {
       const seen = new Set<string>()
-      for (let qi = 0; qi < it.queries.length; qi++) for (const kind of ['stock_video', 'stock_image'] as const) {
+      for (let qi = 0; qi < it.queries.length; qi++) { if (e.candidates.length >= (o.keep ?? 8) / 2) break; for (const kind of ['stock_video', 'stock_image'] as const) {
         for (const a of await search(kind, it.queries[qi])) {
           if (seen.has(a.id)) continue; seen.add(a.id)
           const v = judgeAsset(a, it)
           if (!v.ok) { e.rejected.push({ title: `${a.title ?? a.id}`.slice(0, 70), reason: v.reason }); continue }
           e.candidates.push({ id: a.id, kind: a.kind === 'video' ? 'video' : 'image', url: a.url, thumb: a.thumb, title: a.title, tags: a.tags?.slice(0, 8), license: a.license, creator: a.creator, page: a.pageUrl, query: it.queries[qi], matched: v.matched, score: v.matched.length * 10 - qi })
         }
-      }
+      } }
       e.candidates.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1)); e.candidates = e.candidates.slice(0, o.keep ?? 8); e.rejected.sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0)); e.rejected = e.rejected.slice(0, 8)
       const pick = e.candidates.find((c) => !taken.has(c.id))
       if (pick) { e.choice = { type: 'candidate', id: pick.id }; taken.add(pick.id) } else e.why = `No stock result passed the relevance check for ${it.queries.map((q) => `"${q}"`).join(', ')}; a ${it.fallback} card is used instead.`
