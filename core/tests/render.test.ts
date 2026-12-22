@@ -62,6 +62,15 @@ describe('nothing collides with the captions', () => {
     const cap = captionBox(fmt)
     for (const s of specs) for (const b of buildCard(s, fmt, 3).boxes) expect(overlaps(b, cap), `${s.card} ${JSON.stringify(b)} vs captions ${JSON.stringify(cap)}`).toBe(false)
   })
+  for (const fmt of ['short', 'long'] as const) it(`inside a card, text never touches other text or a rule, and bars stay in the frame (${fmt})`, () => {
+    for (const sp of specs) {
+      const it2 = buildCard(sp, fmt, 3).items
+      for (const a of it2) { expect(a.box.x0, `${sp.card} left`).toBeGreaterThanOrEqual(0.0); expect(a.box.x1, `${sp.card} right ${a.kind}`).toBeLessThanOrEqual(1.0); expect(a.box.y1, `${sp.card} bottom`).toBeLessThanOrEqual(1) }
+      const txt = it2.filter((i) => i.kind === 'text'), others = it2.filter((i) => i.kind !== 'text' && i.tag !== 'frame')
+      for (let i = 0; i < txt.length; i++) { for (let j = i + 1; j < txt.length; j++) expect(overlaps(txt[i].box, txt[j].box), `${sp.card}: text ${i} vs text ${j}`).toBe(false); for (const o of others) expect(overlaps(txt[i].box, o.box), `${sp.card}: text ${i} vs ${o.kind}`).toBe(false) }
+      const fr = it2.find((i) => i.tag === 'frame'); if (fr) for (const o of it2.filter((i) => i.kind === 'bar' && i.tag !== 'frame')) { expect(o.box.x1).toBeLessThanOrEqual(fr.box.x1); expect(o.box.y1).toBeLessThan(fr.box.y1 - 0.01) }
+    }
+  })
   it('the credit bar and the split-screen panel text never intersect the captions', () => { const cap = captionBox('short'); for (const k of ['bar', 'split'] as const) expect(overlaps(LAYOUT_TEXT[k], cap), k).toBe(false) })
   it('cards use the paper, ink and vermilion palette, and every card has at most one vermilion filled shape or one stamp', () => {
     for (const s of specs) { const ass = buildCard(s, 'short', 3).ass; expect(ass).not.toMatch(/Arial/); expect(ass).toMatch(/RW (Display|Body|Mono)/) }

@@ -24,6 +24,11 @@ export const fetchDirect: Adapter<FetchIn, FetchOut> = {
     // A site refusing US (403, bot walls) says nothing about OUR credentials: fail this URL and move on, never cool the whole provider.
     if ([401, 403, 404, 410, 451].includes(res.status)) throw new ProviderError('empty', `Direct fetch HTTP ${res.status}: the site refused or has no such page`)
     if (!res.ok) throw await errorFromResponse(res, 'Direct fetch', ctx.now())
+    if (/pdf/i.test(res.headers.get('content-type') ?? '') || /\.pdf(\?|$)/i.test(i.url)) { // PDF: extract the text layer (no OCR); a scan with no text layer fails as "empty"
+      try { const { extractText, getDocumentProxy } = await import('unpdf'); const pdf = await getDocumentProxy(new Uint8Array(await res.arrayBuffer())); const { text: pages } = await extractText(pdf, { mergePages: false }); const text = (pages as string[]).join('\n\n').replace(/[ \t]+/g, ' ').trim()
+        if (text.length < MIN_TEXT) throw new ProviderError('empty', `PDF has no readable text layer (${text.length} chars)`)
+        return { output: { url: i.url, title: undefined, text } } } catch (e) { if (e instanceof ProviderError) throw e; throw new ProviderError('empty', `PDF could not be read: ${(e as Error).message.slice(0, 80)}`) }
+    }
     const raw = await res.text(); const text = /html/i.test(res.headers.get('content-type') ?? 'html') || raw.trimStart().startsWith('<') ? htmlToText(raw) : raw
     if (text.length < MIN_TEXT) throw new ProviderError('empty', `Page text too short (${text.length} chars): blocked, paywalled or script-rendered`)
     return { output: { url: i.url, title: title(raw), text } }

@@ -65,7 +65,7 @@ const scenes: Scene[] = planScenes(job.sentences, { format: fmt, topic: job.topi
 const intents = job.sentences.map((s, i) => intentFor(s.text, i, { topic: job.topic, avoidNames: job.avoidNames, clipSlot: i === clipSentence }))
 
 // 5. choose a visual for every scene. Stock only when its own title/tags pass the relevance check; otherwise a labelled card.
-interface Choice { scene: number; sentence: number; text: string; mode: string; visual: string; why: string; query?: string; asset?: { id: string; title?: string; tags?: string[]; license: string; creator?: string; page?: string }; matched?: string[]; layout?: string; placeholder?: boolean; rejected: { title: string; reason: string }[]; weak?: string; move?: string }
+interface Choice { scene: number; sentence: number; text: string; mode: string; visual: string; why: string; query?: string; asset?: { id: string; title?: string; tags?: string[]; license: string; creator?: string; page?: string }; matched?: string[]; layout?: string; placeholder?: boolean; /** where the asset came from: Pixabay | Wikimedia Commons | Openverse | card | upload | placeholder */ host?: string; rejected: { title: string; reason: string }[]; weak?: string; move?: string }
 const choices: Choice[] = []; const cache = new Map<string, Asset[]>()
 let lastCall = 0
 const search = async (kind: 'stock_video' | 'stock_image', query: string) => { const k = `${kind}|${query}`; if (cache.has(k)) return cache.get(k)!; let r: Asset[] = []; const wait = 700 - (Date.now() - lastCall); if (wait > 0) await new Promise((res) => setTimeout(res, wait)); lastCall = Date.now(); try { r = (await router.run<{ query: string; max: number }, Asset[]>(kind, { query, max: 15 }, { jobId: job.id })).output.filter((a) => a.kind !== 'engine') } catch (e) { log(`${kind} "${query}":`, mask(String((e as Error).message)).slice(0, 120)) } cache.set(k, r); return r }
@@ -118,7 +118,8 @@ for (const sc of scenes) {
       if (it.setting.length && !c.matched.some((m) => it.setting.includes(m))) ch.weak = `does not match the setting (${it.setting.join(', ')}); matches ${c.matched.join(', ')}`
     } catch { sc.visual = cardFor(it, sc.text, sc.sentence); ch.visual = `${it.fallback} card (fallback)`; ch.why = 'The chosen file could not be downloaded; a card is used.'; ch.weak = 'download failed' }
   } else { sc.visual = cardFor(it, sc.text, sc.sentence, { explicit: true }); ch.visual = `${it.fallback === 'clip_slot' ? 'drawn' : it.fallback} card`; if (it.mode === 'stock') ch.weak = 'no licensed stock matched; card used' }
-  const up = job.uploads?.find((u) => u.sentence === sc.sentence); if (up && existsSync(resolve(jobDir, up.file))) { sc.visual = { kind: 'clip', file: resolve(jobDir, up.file), label: 'Your upload' }; ch.visual = isImageFile(up.file) ? 'your image' : 'your clip'; ch.why = 'Your upload for this sentence.'; ch.asset = undefined; ch.weak = undefined }
+  const up = job.uploads?.find((u) => u.sentence === sc.sentence); if (up && existsSync(resolve(jobDir, up.file))) { sc.visual = { kind: 'clip', file: resolve(jobDir, up.file), label: 'Your upload' }; ch.visual = isImageFile(up.file) ? 'your image' : 'your clip'; ch.why = 'Your upload for this sentence.'; ch.placeholder = false; ch.asset = undefined; ch.weak = undefined }
+  { const pre = ch.asset?.id.split(':')[0]; ch.host = ch.placeholder ? 'placeholder' : /your (image|clip)/.test(ch.visual) ? 'upload' : pre ? ({ pixabay: 'Pixabay', commons: 'Wikimedia Commons', openverse: 'Openverse' } as Record<string, string>)[pre] ?? pre : 'card' }
   choices.push(ch)
 }
 
@@ -168,7 +169,7 @@ scenes.forEach((sc, i) => {
   } else { // split: picture on top, text panel below
     const it = intents[sc.sentence]; const label = [...new Set([...it.subject, ...it.setting])].slice(0, 3).join(' · ').toUpperCase() || 'NOTE'
     textAss(`split${i}.ass`, [{ text: label, y: 0.585, style: 'T', size: Math.round(W * 0.06) }], d)
-    ff([...src, '-f', 'lavfi', '-i', `gradients=s=${W}x${Math.round(H / 2)}:d=${ds}:c0=0x14213d:c1=0x0b132b:speed=0.03:rate=${FPS}`, '-t', ds, '-filter_complex', `[0:v]${base},crop=${W}:${Math.round(H / 2)}:0:${Math.round(H / 4)}[top];[top][1:v]vstack,subtitles=split${i}.ass:fontsdir=fonts,format=yuv420p[o]`, '-map', '[o]', ...enc, out], work)
+    ff([...src, '-f', 'lavfi', '-i', `color=c=0x16140F:s=${W}x${Math.round(H / 2)}:d=${ds}:r=${FPS},noise=alls=10:allf=t,vignette=PI/6`, '-t', ds, '-filter_complex', `[0:v]${base},crop=${W}:${Math.round(H / 2)}:0:${Math.round(H / 4)}[top];[top][1:v]vstack,subtitles=split${i}.ass:fontsdir=fonts,format=yuv420p[o]`, '-map', '[o]', ...enc, out], work)
   }
 })
 writeFileSync(join(work, 'list.txt'), scenes.map((_, i) => `file 'seg${String(i).padStart(3, '0')}.mp4'`).join('\n'))

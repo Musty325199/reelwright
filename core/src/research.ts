@@ -88,7 +88,8 @@ function mkSource(n: number, url: string, title: string | undefined, text: strin
   const c = classifySource(url, o.tiers); const thin = kind === 'page' && text.length < MIN_USEFUL_CHARS
   const wiki = kind === 'page' && !o.fixture && isWikipediaCopy(url, text) // Wikipedia and its mirrors: reference tier, one origin
   const tier: Tier = wiki && (c.tier === 'unrated' || c.tier === 'low') ? 'reference' : c.tier; const reason = wiki && tier === 'reference' && c.tier !== 'reference' ? 'a copy of Wikipedia: prefer the sources it cites' : c.reason
-  const loose = kind === 'page' && !thin && !o.fixture && !pageFocus(o.topic, title, text).about
+  const vouched = (o.urls ?? []).some((u) => pageKey(u) === pageKey(url)) // a URL the user supplied is the user's own choice of source: it skips the focus gate
+  const loose = kind === 'page' && !thin && !o.fixture && !vouched && !pageFocus(o.topic, title, text).about
   return { id: `S${n + 1}`, url, title, text, kind, domain: registrableDomain(url), group: '', fixture: o.fixture, thin: kind === 'page' ? thin : undefined, loose: loose || undefined, wiki: wiki || undefined, tier, tierReason: loose ? 'loosely related: only mentions the topic in passing' : reason, counts: kind === 'page' && !thin && tier !== 'low' && !loose }
 }
 
@@ -118,13 +119,15 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
         } catch { /* optional step: the topic search already has its results */ }
       }
     }
+    // URLs the user supplied are always candidates, whichever search provider answered (the direct-fetch adapter is only a last resort)
+    if (o.urls?.length) { const have = new Set(all.map((h) => pageKey(h.url))); all.unshift(...o.urls.filter((u) => /^https?:\/\//.test(u) && !have.has(pageKey(u))).map((u) => ({ title: 'Supplied by you', url: u, snippet: '' }))) }
     cache.hits = all
   }
   // Studio rule: never read YouTube pages (no scraping YouTube). Dropped before any fetch. Then primary sources first, low quality last.
   const rank = (h: SearchHit) => TIER_RANK[classifySource(h.url, o.tiers).tier]
   const uniq = [...new Map(cache.hits.filter((h) => !BLOCKED_HOSTS.test(registrableDomain(h.url)) && !/\/(audio|video|podcasts?)\//i.test(h.url)).map((h) => [pageKey(h.url), h])).values()]
   // on-topic pages first (a page about some other heist must not take a place), then primary sources, major outlets, reference, the rest
-  const off = (h: SearchHit) => (o.fixture ? 0 : topicRelevance(o.topic, h) ? 0 : 1)
+  const supplied = new Set((o.urls ?? []).map(pageKey)); const off = (h: SearchHit) => (o.fixture || supplied.has(pageKey(h.url)) ? 0 : topicRelevance(o.topic, h) ? 0 : 1)
   const ranked = uniq.map((h, i) => ({ h, i })).sort((a, b) => off(a.h) - off(b.h) || rank(a.h) - rank(b.h) || a.i - b.i).map((x) => x.h)
   // 2 fetch real pages: keep going down the ranked list until `maxSources` USEFUL pages (long enough, not low quality) or twice as many attempts
   const sources: Source[] = []; const fetchFailures: { url: string; reason: string }[] = []; let attempts = 0

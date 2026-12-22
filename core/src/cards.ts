@@ -7,7 +7,8 @@ import { FORMATS } from './render'
 export type CardKind = 'title' | 'document' | 'quote' | 'counter' | 'timeline' | 'place' | 'drawn' | 'clip_slot' | 'photo_slot'
 export interface CardSpec { card: CardKind; text: string; kicker?: string; /** "Source: ..." line */ source?: string; /** short label under a number or place */ label?: string; years?: string[]; /** picks one of several compositions */ variant?: number; no?: number }
 export interface Box { x0: number; y0: number; x1: number; y1: number }
-export interface CardArt { ass: string; bg: 'paper' | 'ink'; grain: number; boxes: Box[] }
+export interface CardArt { ass: string; bg: 'paper' | 'ink'; grain: number; boxes: Box[]; /** estimated boxes of every text and rule, for the inside-card collision test */ items: Item[] }
+export interface Item { kind: 'text' | 'rule' | 'bar'; box: Box; tag?: string }
 
 export const INK = '#16140F', PAPER = '#F3EFE6', PAPER2 = '#E9E4D7', VERMILION = '#C02F17', MUTED = '#5E584B', LINE = '#CFC8B6', INK2 = '#25231D', INKLINE = '#7D7766'
 const bgr = (hex: string) => `&H${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}&`
@@ -29,9 +30,12 @@ export function buildCard(spec: CardSpec, format: RenderFormat, d: number): Card
   const ev: string[] = []; const boxes: Box[] = []; const box = (x0: number, y0: number, x1: number, y1: number) => boxes.push({ x0: x0 / W, y0: y0 / H, x1: x1 / W, y1: y1 / H })
   const rect = (x0: number, y0: number, x1: number, y1: number, color: string, a = 0, layer = 0, extra = '') => ev.push(`Dialogue: ${layer},0:00:00.00,${end},B,,0,0,0,,{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c${bgr(color)}\\1a&H${a.toString(16).padStart(2, '0').toUpperCase()}&${extra}}m ${Math.round(x0)} ${Math.round(y0)} l ${Math.round(x1)} ${Math.round(y0)} l ${Math.round(x1)} ${Math.round(y1)} l ${Math.round(x0)} ${Math.round(y1)}`)
   const frame = (x0: number, y0: number, x1: number, y1: number, t: number, color: string) => { rect(x0, y0, x1, y0 + t, color); rect(x0, y1 - t, x1, y1, color); rect(x0, y0, x0 + t, y1, color); rect(x1 - t, y0, x1, y1, color) }
+  const items: Item[] = []
   const text = (s: string, style: 'D' | 'B' | 'M', size: number, x: number, y: number, color: string, o: { an?: number; fad?: number; layer?: number; extra?: string; start?: number; stop?: number } = {}) =>
-    ev.push(`Dialogue: ${o.layer ?? 2},${ts(o.start ?? 0)},${o.stop != null ? ts(o.stop) : end},${style},,0,0,0,,{\\an${o.an ?? 7}\\pos(${Math.round(x)},${Math.round(y)})\\fs${Math.round(size)}\\1c${bgr(color)}\\bord0\\shad0${o.fad === 0 ? '' : `\\fad(${o.fad ?? 280},0)`}${o.extra ?? ''}}${s.split('\n').map(esc).join('\\N')}`)
+    { if (!(o.layer === 1 || o.start != null || o.extra?.includes('\\move'))) items.push(textItem(s, style, size, x, y, o.an ?? 7)); ev.push(`Dialogue: ${o.layer ?? 2},${ts(o.start ?? 0)},${o.stop != null ? ts(o.stop) : end},${style},,0,0,0,,{\\an${o.an ?? 7}\\pos(${Math.round(x)},${Math.round(y)})\\fs${Math.round(size)}\\1c${bgr(color)}\\bord0\\shad0${o.fad === 0 ? '' : `\\fad(${o.fad ?? 280},0)`}${o.extra ?? ''}}${s.split('\n').map(esc).join('\\N')}`) }
   const lead = (size: number) => size * 1.14
+  const textItem = (s: string, style: string, size: number, x: number, y: number, an: number): Item => { const ls = s.split('\n'); const w = Math.max(...ls.map((l) => l.length)) * size * (style === 'M' ? 0.6 : 0.56); const h = ls.length * lead(size); const x0 = an % 3 === 1 ? x : an % 3 === 2 ? x - w / 2 : x - w; const y0 = an >= 7 ? y : an >= 4 ? y - h / 2 : y - h; return { kind: 'text', box: { x0: x0 / W, y0: y0 / H, x1: (x0 + w) / W, y1: (y0 + h) / H } } }
+  const su = (f: number) => (land ? W * f * 0.58 : W * f)
   const limitY = (captionBox(format).y0 - 0.035) * H
   /** biggest size (down to 60% of `base`) at which the wrapped text fits between y and the caption zone; excess lines are dropped */
   const fit = (t: string, base: number, widthPx: number, y: number, extraBelow: number, cw: number, maxLines: number) => { let s2 = base; for (; s2 > base * 0.6; s2 -= base * 0.04) { const ls = wrap(t, Math.floor(widthPx / (s2 * cw))); if (ls.length <= maxLines && y + lead(s2) * ls.length + extraBelow <= limitY) return { s: s2, lines: ls } } const ls = wrap(t, Math.floor(widthPx / (s2 * cw))); const n = Math.max(1, Math.min(maxLines, Math.floor((limitY - y - extraBelow) / lead(s2)))); return { s: s2, lines: ls.slice(0, n) } }
@@ -39,22 +43,23 @@ export function buildCard(spec: CardSpec, format: RenderFormat, d: number): Card
   let bg: 'paper' | 'ink' = 'paper'; let grain = 9
   switch (spec.card) {
     case 'title': {
-      bg = 'ink'; grain = 13; const y0 = H * 0.2; const { s, lines } = fit(spec.text, sz(land ? 0.07 : 0.118), innerW, y0 + H * 0.04, H * 0.07, 0.56, 4)
-      rect(mX, y0, mX + sz(0.14), y0 + H * 0.011, VERMILION)
-      if (k) text(k, 'M', sz(0.032), mX, y0 - H * 0.04, INKLINE)
-      text(lines.join('\n'), 'D', s, mX, y0 + H * 0.04, PAPER); const bottom = y0 + H * 0.04 + lead(s) * lines.length
-      rect(mX, bottom + H * 0.03, W - mX, bottom + H * 0.03 + 3, INKLINE); box(mX, y0 - H * 0.05, W - mX, bottom + H * 0.035); break
+      bg = 'ink'; grain = 13; const y0 = H * 0.18; const ks = sz(0.032); const kh = k ? ks * 1.5 : 0; const ty = y0 + H * 0.035 + kh; const { s, lines } = fit(spec.text, sz(land ? 0.07 : 0.118), innerW, ty, H * 0.07, 0.56, 4)
+      rect(mX, y0, mX + sz(0.14), y0 + H * 0.011, VERMILION); items.push({ kind: 'rule', box: { x0: mX / W, y0: y0 / H, x1: (mX + sz(0.14)) / W, y1: (y0 + H * 0.011) / H } })
+      if (k) text(k, 'M', ks, mX, y0 + H * 0.035, INKLINE)
+      text(lines.join('\n'), 'D', s, mX, ty, PAPER); const bottom = ty + lead(s) * lines.length
+      rect(mX, bottom + H * 0.03, W - mX, bottom + H * 0.03 + 3, INKLINE); box(mX, y0, W - mX, bottom + H * 0.035); break
     }
     case 'document': {
-      bg = 'paper'; const f = sz(0.05); frame(mX * 0.6, H * 0.06, W - mX * 0.6, H * 0.59, 4, INK)
-      rect(mX * 0.6, H * 0.06, W - mX * 0.6, H * 0.06 + sz(0.075), INK); text(`${(k || 'DOCUMENT')}  ·  NO. ${String(spec.no ?? 1).padStart(2, '0')}`, 'M', sz(0.03), mX, H * 0.06 + sz(0.0375), PAPER, { an: 4, fad: 0 })
-      const y = H * 0.06 + sz(0.075) + H * 0.035; const { s, lines } = fit(spec.text || 'Untitled record', sz(land ? 0.05 : 0.082), innerW - mX * 0.4, y, H * 0.3, 0.56, 3)
+      bg = 'paper'; const fx0 = mX * 0.6, fx1 = W - mX * 0.6, fy0 = H * 0.06; const hh = su(0.075)
+      rect(fx0, fy0, fx1, fy0 + hh, INK); text(`${(k || 'DOCUMENT')}  ·  NO. ${String(spec.no ?? 1).padStart(2, '0')}`, 'M', su(0.03), mX, fy0 + hh / 2, PAPER, { an: 4, fad: 0 })
+      const y = fy0 + hh + H * 0.035; const { s, lines } = fit(spec.text || 'Untitled record', sz(land ? 0.05 : 0.082), innerW - mX * 0.4, y, H * 0.3, 0.56, 3)
       text(lines.join('\n'), 'D', s, mX, y, INK); const yb = y + lead(s) * lines.length + H * 0.012; rect(mX, yb, W - mX, yb + 3, INK)
-      const widths = [0.92, 0.78, 0.86, 0.55]; widths.forEach((w, i) => rect(mX, yb + H * 0.03 + i * H * 0.032, mX + innerW * w, yb + H * 0.03 + i * H * 0.032 + H * 0.016, INK))
-      const sy = yb + H * 0.03 + 4 * H * 0.032 + H * 0.01; const stampW = sz(0.4); frame(W - mX - stampW, sy, W - mX, sy + sz(0.085), 4, VERMILION)
-      text('FROM THE RECORD', 'M', sz(0.03), W - mX - stampW / 2, sy + sz(0.0425), VERMILION, { an: 5, fad: 0, extra: '' })
-      if (spec.source) text(spec.source, 'M', sz(0.027), mX, sy + sz(0.0425), MUTED, { an: 4, fad: 0 })
-      box(mX * 0.6, H * 0.06, W - mX * 0.6, Math.max(sy + sz(0.085), H * 0.59)); void f; break
+      const bh = H * 0.014, bp = H * 0.028; const widths = [0.92, 0.78, 0.86, 0.55]; widths.forEach((w, i) => { const by = yb + H * 0.03 + i * bp; rect(mX, by, mX + innerW * w, by + bh, INK); items.push({ kind: 'bar', box: { x0: mX / W, y0: by / H, x1: (mX + innerW * w) / W, y1: (by + bh) / H } }) })
+      const sy = yb + H * 0.03 + 4 * bp + H * 0.012; const stampW = su(0.4), stampH = su(0.085); const fy1 = sy + stampH + H * 0.03
+      frame(fx0, fy0, fx1, fy1, 4, INK); frame(W - mX - stampW, sy, W - mX, sy + stampH, 4, VERMILION)
+      text('FROM THE RECORD', 'M', su(0.03), W - mX - stampW / 2, sy + stampH / 2, VERMILION, { an: 5, fad: 0 })
+      if (spec.source) text(spec.source, 'M', su(0.027), mX, sy + stampH / 2, MUTED, { an: 4, fad: 0 })
+      box(fx0, fy0, fx1, fy1); items.push({ kind: 'bar', tag: 'frame', box: { x0: fx0 / W, y0: fy0 / H, x1: fx1 / W, y1: fy1 / H } }); break
     }
     case 'quote': {
       bg = 'ink'; grain = 13; const y = H * 0.2; const { s, lines } = fit(spec.text, sz(land ? 0.048 : 0.08), innerW, y, H * 0.1, 0.54, 6)
@@ -75,11 +80,13 @@ export function buildCard(spec: CardSpec, format: RenderFormat, d: number): Card
       box(mX, H * 0.1, W - mX, cy + s * 0.62 + H * 0.04 + lab.length * sz(0.055)); break
     }
     case 'timeline': {
-      bg = 'paper'; if (k) text(k, 'M', sz(0.032), mX, H * 0.12, MUTED, { fad: 0 }); const ys = [...new Set(spec.years ?? [])].sort(); const ay = H * 0.34
+      bg = 'paper'; if (k) text(k, 'M', sz(0.032), mX, H * 0.1, MUTED, { fad: 0 }); const ys = [...new Set(spec.years ?? [])].sort(); const ay = H * 0.33; const yfs = su(0.075)
       rect(mX, ay, W - mX, ay + 6, INK); for (let i = 0; i <= 8; i++) rect(mX + (innerW * i) / 8 - 1.5, ay - H * 0.012, mX + (innerW * i) / 8 + 1.5, ay + H * 0.012 + 6, INK)
-      const lo = Number(ys[0] ?? 0), hi = Number(ys[ys.length - 1] ?? 0); ys.forEach((yr, i) => { const x = ys.length === 1 ? W / 2 : mX + (innerW * (Number(yr) - lo)) / Math.max(1, hi - lo); const last = i === ys.length - 1; const r = last ? sz(0.028) : sz(0.018)
-        rect(x - r, ay + 3 - r, x + r, ay + 3 + r, last ? VERMILION : INK); const up = i % 2 === 0; text(yr, 'D', sz(0.075), Math.min(Math.max(x, mX + sz(0.1)), W - mX - sz(0.1)), up ? ay - H * 0.03 : ay + H * 0.045, INK, { an: up ? 2 : 8, start: 0.15 + i * 0.12 }) })
-      const lines = wrap(spec.text, Math.floor(innerW / (sz(0.045) * 0.52))).slice(0, 3); text(lines.join('\n'), 'B', sz(0.045), mX, H * 0.47, INK); box(mX, H * 0.12, W - mX, H * 0.47 + lines.length * sz(0.056)); break
+      const lo = Number(ys[0] ?? 0), hi = Number(ys[ys.length - 1] ?? 0); let lowest = ay
+      ys.forEach((yr, i) => { const x = ys.length === 1 ? W / 2 : mX + (innerW * (Number(yr) - lo)) / Math.max(1, hi - lo); const last = i === ys.length - 1; const r = last ? su(0.028) : su(0.018)
+        rect(x - r, ay + 3 - r, x + r, ay + 3 + r, last ? VERMILION : INK); const up = i % 2 === 0; const cx = Math.min(Math.max(x, mX + yfs * 1.2), W - mX - yfs * 1.2)
+        if (up) text(yr, 'D', yfs, cx, ay - H * 0.035, INK, { an: 2 }); else { text(yr, 'D', yfs, cx, ay + H * 0.05, INK, { an: 8 }); lowest = Math.max(lowest, ay + H * 0.05 + lead(yfs)) } })
+      const bs = su(0.045); const by = Math.max(H * 0.47, lowest + H * 0.04); const lines = wrap(spec.text, Math.floor(innerW / (bs * 0.52))).slice(0, 3); text(lines.join('\n'), 'B', bs, mX, by, INK); box(mX, H * 0.1, W - mX, by + lines.length * lead(bs)); break
     }
     case 'place': {
       bg = 'paper'; if (k) text(k, 'M', sz(0.032), mX, H * 0.12, MUTED, { fad: 0 })
@@ -93,8 +100,8 @@ export function buildCard(spec: CardSpec, format: RenderFormat, d: number): Card
       bg = 'paper'; grain = 7; const what = spec.card === 'clip_slot' ? 'CLIP' : 'PHOTO'; const x0 = mX, x1 = W - mX, y0 = H * 0.12, y1 = H * 0.55
       const dash = Math.round(sz(0.04)); for (let x = x0; x < x1; x += dash * 2) { rect(x, y0, Math.min(x + dash, x1), y0 + 4, INK); rect(x, y1 - 4, Math.min(x + dash, x1), y1, INK) } for (let y = y0; y < y1; y += dash * 2) { rect(x0, y, x0 + 4, Math.min(y + dash, y1), INK); rect(x1 - 4, y, x1, Math.min(y + dash, y1), INK) }
       rect(W / 2 - sz(0.07), H * 0.2, W / 2 + sz(0.07), H * 0.2 + H * 0.009, VERMILION)
-      text(`PLACEHOLDER  ·  ${what} SLOT`, 'M', sz(0.034), W / 2, H * 0.245, INK, { an: 8, fad: 0 }); text('Nothing uploaded', 'D', sz(0.085), W / 2, H * 0.305, INK, { an: 8 })
-      text('Upload a file for this shot,\nor choose a drawn card in the shot review.', 'B', sz(0.04), W / 2, H * 0.41, MUTED, { an: 8 }); box(x0, y0, x1, y1); break
+      text(`PLACEHOLDER  ·  ${what} SLOT`, 'M', su(0.034), W / 2, H * 0.245, INK, { an: 8, fad: 0 }); text('Nothing uploaded', 'D', su(0.085), W / 2, H * 0.305, INK, { an: 8 })
+      text('Upload a file for this shot,\nor choose a drawn card in the shot review.', 'B', su(0.04), W / 2, H * 0.43, MUTED, { an: 8 }); box(x0, y0, x1, y1); break
     }
     default: { // drawn scene: three typographic compositions, chosen by sentence so neighbours differ
       const v = (spec.variant ?? 0) % 3; const word = (spec.text || spec.label || '').toUpperCase().split(/\s+/)[0] || 'SCENE'
@@ -107,5 +114,5 @@ export function buildCard(spec: CardSpec, format: RenderFormat, d: number): Card
   }
   const head = `[Script Info]\nScriptType: v4.00+\nPlayResX: ${W}\nPlayResY: ${H}\nWrapStyle: 2\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n` +
     `Style: D,RW Display,80,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\nStyle: B,RW Body,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\nStyle: M,RW Mono,30,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,3,0,1,0,0,7,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
-  return { ass: head + ev.join('\n') + '\n', bg, grain, boxes }
+  return { ass: head + ev.join('\n') + '\n', bg, grain, boxes, items }
 }

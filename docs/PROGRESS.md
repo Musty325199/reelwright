@@ -196,3 +196,24 @@ Goal: videos that look made for their niche, with real imagery and footage; char
 - 6+ genuinely different caption designs, each with its own open-licence font bundled in `render/fonts`, licences recorded in docs, tested on light/dark/busy frames.
 - Rule-based recommendation package after approval (look, caption, voice, pacing/transitions, hook), labelled as not proven; no vidIQ without quoted cost + approval.
 - Self-sourcing: see report. Generated images: docs checked, nothing built (user decides).
+
+### REQUIRED before Phase 6 counts as done (not Later) - user decisions, round 4
+1. **Staged style plan (approved):** first ONE good look + TWO caption styles with different fonts, wired so the render reads them (so the first real video can be made). Then, still required: 4-6 looks per niche with side-by-side frames, 6+ caption styles each with its own open-licence font (licences in docs, bundled in `render/fonts`, tested on light/dark/busy at phone size, report which fail readability), per-video style picker in the New video flow, and the per-video recommendation package (look, caption style+font, voice, pacing/transitions, hook treatment; rule-based, labelled not proven; no vidIQ without quoted cost + approval). Voice descriptions: only what the Kokoro docs say (grades/hours in VOICES.md), no claims about sound.
+2. **"Find topics" step in the New video flow (build right after the style system):**
+   - Input: chosen channel + niche preset + a list of topics already covered (editable in the app).
+   - Output: 5 candidates, each with a one-line story, why it fits the niche, a SOURCE-STRENGTH check from a light free search (counts of primary sources, major outlets, reference pages) and a verdict strong / workable / thin.
+   - Ranked by how well facts can be confirmed; already-covered topics dropped; show the check's cost in searches and model calls; budgeted to fit free Tavily/Groq/Gemini limits and warn BEFORE running if a limit is near.
+   - Tap a candidate -> research starts with the right seed sources (no URLs from the user). Buttons "none of these" and "give me 5 more".
+   - vidIQ demand/competition checks OFF by default; if enabled, show credit cost first and wait for a yes. No other paid service.
+   - UI must say plainly: this ranks how well a topic can be SOURCED, not how it will perform on YouTube.
+   - Mobile-first at 320/390/430, light and dark, design system + custom controls; frames to be shown.
+3. **Self-sourcing:** `choices.json` now records the host of every asset (Pixabay | Wikimedia Commons | Openverse | card | upload | placeholder); specific nouns from the facts table are searched first; shot review offers "upload your own" before "drawn card"; named-person shots stay drawn or uploaded.
+4. **Generated images:** NOT built; user decides after the terms report. Intended rule if allowed: atmosphere/abstract scenes only, never real events, people or evidence, each labelled, off by default.
+
+### Round 4 update (after the style-plan report)
+- Done and verified: long-format card defects fixed + in-card collision test (core suite 274 passed); placeholder refusal (exit 5) shown end to end; "use a drawn card" choice renders; uploaded photo clears the placeholder (bug fixed); split panel now ink (was navy); `choices.json` records `host` per scene.
+- Done: MoviePass live research (research only; no script, no render). Run files in `core/runs/` (git-ignored): `moviepass_run1.json` (first run), `moviepass2.json` (resume with PDF reading and vouched URLs). Findings are in the chat report.
+- Fixed in research: user-supplied URLs are now always candidates (they were ignored when Tavily answered); PDFs are read with `unpdf` (FTC order was raw bytes before); user-supplied URLs skip the page-focus gate (the SEC release was wrongly "loosely related": long nav boilerplate pushed its text past the first-1,500-chars test).
+- OPEN, found by this run: people list does not merge name variants (Farnsworth / Theodore J. Farnsworth / Ted Farnsworth have conflicting statuses: convicted, unconvicted, charged; Lowe / J. Mitchell / Mitch likewise). Must be fixed before any script is written. Authors, companies and commissioners also land in the people list.
+- OPEN: near-duplicate facts are not merged, so confirmed is low (4 of 63).
+- Still to do in order: style system (one look + two caption fonts), Find topics, transitions, hook rules, quality-gate additions, true-crime safety rules, token walkthrough + release test, SETUP.md.
