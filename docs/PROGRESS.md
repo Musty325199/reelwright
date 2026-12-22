@@ -231,3 +231,11 @@ Goal: videos that look made for their niche, with real imagery and footage; char
 - [x] Research screen: own chip, filter and legend; checked 320/390/430 light+dark, no overflow. Core 328 tests, app 177 WebKit tests pass.
 - [x] Offline replay of saved MoviePass run (0 provider calls): before confirmed 4 / single-source 57 / disputed 2 / unverified 4; after confirmed 4 / primary document 34 / single-source 23 / disputed 2 / unverified 4. Helios majority-interest dispute (11 Dec 2017 in the 10-Q/A vs August 2017 in the FTC order) remains blocking, neither picked.
 - Caveat: fact F11 quote does not itself name Helios; subject comes from the claim wording.
+
+## Round 7: three fixes to "Official document" (DONE, verified)
+- [x] Subject-in-quote check: named people/companies/numbers/dates must be in the literal quote or the same page sentence, else the fact stays single-source with reason "subject not in quote". Literal-quote rule untouched.
+- [x] Wording by document type stored with each fact (docKind, speakAs): company filing "according to <Company>'s own SEC filing" (never "according to the SEC"); agency documents name the agency and keep "alleged"; court outcomes plain with date and "not yet sentenced". Script check rejects wrong wording (rule document_wording).
+- [x] Metadata facts (only say when a document was issued/filed/signed): own count, hidden by default behind "Show metadata", never offered to or accepted by the script.
+- [x] Titles and thumbnail text: confirmed facts, or Official-document facts only when court outcomes; allegations, agency and company claims never (titleBlock, thumbnailProblems; thumbnail UI not built yet, the check is ready).
+- Replay (0 provider calls): confirmed 4, official document 30, single-source 25, disputed 2, unverified 4, metadata 2 (67 facts). Lost the status: F11 and F18 (subject not in quote); F9 and F28 became metadata.
+- Tests: core 357, app WebKit 183.

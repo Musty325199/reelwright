@@ -6,6 +6,7 @@ import { mergeNearDuplicates } from './merge'
 import { supports, includesLiteral, norm, numbersIn, overlap, registrableDomain, shingles } from './text'
 import { parseAnchor, scanValues, sameValue, type Value } from './values'
 import { documentName, classifySource, topicRelevance, pageFocus, pageKey, primaryQueries, isWikipediaCopy, wikipediaTitle, SOCIAL_DOMAINS, MAJOR_DOMAINS, PRIMARY_DOMAINS, MIN_USEFUL_CHARS, TIER_RANK, type Tier } from './sources'
+import { edgarCik, filingCompany, sentenceAround, subjectCheck, classifyDoc, isMetadata, isAllegation, type DocKind } from './officialdoc'
 import type { FetchOut, LlmIn, SearchHit } from './types'
 
 /** primary_document: the literal quote is in ONE primary-tier page (FTC, DOJ, SEC, court record, company filing). Never "confirmed" (that needs two independent origins); never from a low-quality or unrated page. */
@@ -21,6 +22,11 @@ export interface Fact {
   /** notes like "Contradicted by a low-quality source: X says A"; the fact stays usable */ contradictedBy?: string[]
   /** set when another source gives a different value for the same entity and metric */ dispute?: string
   /** for primary_document facts: how the script may name the document, e.g. "the FTC order" */ document?: string
+  /** what kind of document: decides the spoken wording (see officialdoc.ts) */ docKind?: DocKind; docIssuer?: string; docIssuerShort?: string; docAgency?: string; docAllegation?: boolean; docDate?: string; pendingSentence?: boolean
+  /** the exact wording rule stored with the fact, e.g. "according to Helios's own SEC filing" */ speakAs?: string
+  /** why a fact on an official page did NOT get the status, e.g. "subject not in quote: Helios" */ notOfficial?: string
+  /** only states when a document was issued, filed or published: not a claim about the story, never offered to the script */ metadata?: boolean
+  /** the claim or quote is itself an allegation or charge */ allegation?: boolean
 }
 export type LegalStatus = 'convicted' | 'acquitted' | 'charged' | 'unconvicted' | 'unknown'
 export interface Person { name: string; role: string; legalStatus: LegalStatus; quote: string; sourceId: string
@@ -210,6 +216,8 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
   })
   // near-duplicate claims (same values, entity and metric in different words) become one fact backed by every page that states it
   { const { remap } = mergeNearDuplicates(facts); for (const [ci, f] of candFact) candFact.set(ci, remap.get(f) ?? f); facts.forEach((f, i) => { f.id = `F${i + 1}` }) }
+  const issuerByCik: Record<string, string> = {} // a filing with no readable cover page takes the company name from its other filings (same CIK number)
+  for (const s of sources) { const k = edgarCik(s.url); const n = k && s.kind === 'page' ? filingCompany(s.text) : undefined; if (k && n) issuerByCik[k] = n }
   for (const f of facts) {
     const src = sources.find((s) => s.id === f.sourceId)!
     const counted = f.support.filter((s) => s.counts); const groups = new Set(counted.map((s) => s.group))
@@ -217,6 +225,12 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
     f.tier = best ? best.tier : src.tier
     const lowOnly = f.support.some((s) => s.tier === 'low' && !sources.find((x) => x.id === s.sourceId)!.thin)
     f.status = judgeStatus(src, groups.size, lowOnly)
+    f.metadata = isMetadata(f.claim) || undefined; f.allegation = isAllegation(f.claim, f.quote) || undefined
+    if (f.status === 'primary_document') { // the claim's own subject must be in the literal quote or the same page sentence, else it is only one source
+      const sentence = sentenceAround(src.text, f.quote); const sc = subjectCheck(f.claim, f.anchors, f.quote, sentence, src.text)
+      if (!sc.ok) { f.status = 'single_source'; f.notOfficial = `subject not in quote: ${sc.missing.join(', ')}`; f.issues.push(`Not marked as an official document: ${f.notOfficial}.`) }
+      else { const di = classifyDoc(src, f.claim, f.quote, sentence, f.anchors, issuerByCik)!; f.docKind = di.kind; f.docIssuer = di.issuer; f.docIssuerShort = di.issuerShort; f.docAgency = di.agency; f.docAllegation = di.allegation || undefined; f.docDate = di.date; f.pendingSentence = di.pendingSentence; f.speakAs = di.speakAs }
+    }
     if (f.status === 'unverified') f.issues.push(src.kind === 'snippet' ? 'Only a search snippet: the page could not be fetched.' : 'The only page behind this is very short (paywall or partial page), so it is not counted as a source.')
     else if (f.status === 'low_quality') f.issues.push('Rests only on low-quality sources. They never confirm a fact alone, so it is left out of the script.')
     else if (f.status === 'primary_document') { f.document = documentName(src); f.reportedBy = f.document } // the quote was verified literal in this primary page

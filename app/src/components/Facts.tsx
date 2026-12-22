@@ -51,19 +51,21 @@ const host = (u: string) => { try { const x = new URL(u); return x.host.replace(
 const siteOf = (u: string) => { try { return new URL(u).host.replace(/^www\./, '') } catch { return u } }
 
 /** One fact: the claim in large text, a plain status, and the evidence behind one tap. */
+const DOC_LABEL = { company_filing: "Company's own filing", agency: 'Agency document', court_outcome: 'Court outcome' } as const
 export function FactCard({ fact, onOpen }: { fact: Fact; onOpen?: () => void }) {
   const [open, setOpen] = useState(false); const groups = new Set(fact.support.filter((s) => s.counts).map((s) => s.group)).size
   const by = fact.reportedBy === 'reports' ? siteOf(fact.url) : fact.reportedBy
   return (
     <article className="card fact-row min-w-0" aria-label={`${fact.id}: ${fact.claim}`}>
-      <div className="flex items-center justify-between gap-3"><span className="mono text-sm font-bold bg-surface2 px-2 py-0.5 rounded-md border border-line">{fact.id}</span><span className="flex gap-1.5 flex-wrap justify-end"><StatusChip s={fact.status} groups={fact.status === 'confirmed' ? groups : undefined} /></span></div>
+      <div className="flex items-center justify-between gap-3"><span className="mono text-sm font-bold bg-surface2 px-2 py-0.5 rounded-md border border-line">{fact.id}</span><span className="flex gap-1.5 flex-wrap justify-end">{fact.metadata ? <Chip tone="plain">Metadata</Chip> : <StatusChip s={fact.status} groups={fact.status === 'confirmed' ? groups : undefined} />}</span></div>
       <p className="claim">{fact.claim}</p>
       {fact.issues.slice(0, 1).map((m) => <p key={m} className="flex gap-2 text-[0.9375rem] m-0" style={{ color: 'var(--c-warning)' }}><FileWarning size={18} className="mt-0.5 shrink-0" aria-hidden /><span>{plainMsg(m)}</span></p>)}
       <button type="button" className="btn quiet !min-h-11 !text-[0.9375rem] justify-self-start" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide the evidence' : 'Show the evidence'}</button>
       {open && <div className="grid gap-3">
         <blockquote className="quote"><Highlight text={fact.quote} anchors={fact.anchors} /></blockquote>
         <p className="rw-mono text-muted break-all m-0">From {by}<br />{host(fact.url)}</p>
-        <div className="flex gap-2 flex-wrap"><TierChip tier={fact.tier} /></div>
+        <div className="flex gap-2 flex-wrap"><TierChip tier={fact.tier} />{fact.docKind && <Chip tone="plain">{DOC_LABEL[fact.docKind]}</Chip>}{(fact.docAllegation || fact.allegation) && <Chip tone="warn">Allegation</Chip>}</div>
+        {fact.speakAs && <p className="m-0"><span className="font-semibold">How the script says it:</span> {fact.speakAs}{fact.docDate && fact.docKind === 'court_outcome' ? ` (${fact.docDate})` : ''}{fact.pendingSentence ? ', not yet sentenced' : ''}</p>}
         {fact.issues.slice(1).map((m) => <p key={m} className="flex gap-2 text-sm m-0" style={{ color: 'var(--c-warning)' }}><FileWarning size={16} className="mt-0.5 shrink-0" aria-hidden />{plainMsg(m)}</p>)}
         <p className="font-semibold m-0">{fact.support.length} page{fact.support.length === 1 ? '' : 's'} state it</p>
         <ul className="m-0 p-0 list-none grid gap-1.5">{fact.support.map((s) => <li key={s.sourceId} className="rw-mono break-all min-w-0 flex gap-2 flex-wrap items-baseline"><span className={`chip ${s.counts ? 'chip-plain' : 'chip-bad'} shrink-0`}>{s.counts ? 'counted' : 'not counted'}</span><span>{host(s.url)} · {PLAIN_TIER[s.tier]}</span></li>)}</ul>

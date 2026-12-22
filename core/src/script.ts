@@ -18,13 +18,33 @@ export interface StructureReport { warnings: { rule: string; message: string }[]
 export interface ScriptDraft { format: Format; packaging: Packaging; outline: Outline; sentences: ScriptSentence[]; check: CheckResult; structure: StructureReport; repairs: number; unusedFacts: string[] }
 
 const CLICKBAIT = /\b(you won'?t believe|shocking|insane|mind-?blowing|what happened next|this one trick|gone wrong|destroyed (him|her|them)|nobody (is )?talking about|the truth they)\b/i
-export const usable = (f: Fact) => f.status === 'confirmed' || f.status === 'primary_document' || f.status === 'single_source' || f.status === 'disputed'
+export const usable = (f: Fact) => !f.metadata && (f.status === 'confirmed' || f.status === 'primary_document' || f.status === 'single_source' || f.status === 'disputed')
+
+/** How the script may word an Official-document fact, by document type. */
+function primaryLine(f: Fact): string {
+  if (f.docKind === 'company_filing') return `COMPANY'S OWN FILING (the company's claim, not an independent finding), must be worded "${f.speakAs}"; never "according to the SEC"; never in a title`
+  if (f.docKind === 'court_outcome') return `COURT OUTCOME, state it plainly${f.docDate ? ` with the date (${f.docDate})` : ''}${f.pendingSentence ? ', and keep "not yet sentenced" as the page says' : ''}; never as an allegation`
+  if (f.docKind === 'agency') return f.docAllegation ? `AGENCY ALLEGATION, must be worded "${f.speakAs}" (an allegation, never plain fact); never in a title` : `AGENCY STATEMENT, must be worded "${f.speakAs}"; never in a title`
+  return `STATED IN A PRIMARY DOCUMENT, worded "according to ${f.document}"`
+}
+/** Titles and thumbnail text: confirmed facts, or an Official-document fact only when it is a court outcome (a guilty plea, a sentence). Allegations, agency claims and company claims never. */
+export function titleBlock(f: Fact): string | null {
+  if (f.metadata) return `${f.id} only states when a document was issued or filed.`
+  if (f.allegation || f.docAllegation) return `${f.id} is an allegation or a charge: it can never be in a title or thumbnail.`
+  if (f.status === 'confirmed') return null
+  if (f.status === 'primary_document') return f.docKind === 'court_outcome' ? null : `${f.id} is ${f.docKind === 'company_filing' ? "a company's own claim" : "an agency's claim"}: a title or thumbnail may use only confirmed facts or court outcomes.`
+  return `${f.id} is ${f.status.replace('_', ' ')}: a title has no room for "reported by", so it may rest only on confirmed facts.`
+}
+/** Thumbnail text follows the title rule and may only carry numbers from the facts it cites. */
+export function thumbnailProblems(text: string, factIds: string[], table: FactsTable): Issue[] {
+  return optionProblems('title', { text, factIds }, table, { safetyProfile: 'standard' } as NicheProfile)
+}
 
 /** The only facts the model is shown. Unverified and low-quality-only facts are not offered at all. */
 export function factBrief(table: FactsTable): string {
   const lines = table.facts.filter(usable).map((f) => {
     if (f.status === 'confirmed') return `${f.id} | CONFIRMED | ${f.claim}`
-    if (f.status === 'primary_document') return `${f.id} | STATED IN A PRIMARY DOCUMENT, may be worded "according to ${f.document}" (name that document) | ${f.claim}`
+    if (f.status === 'primary_document') return `${f.id} | ${primaryLine(f)} | ${f.claim}`
     if (f.status === 'single_source') return f.reportedBy === 'reports' ? `${f.id} | SINGLE SOURCE, must be worded "according to reports" (never name the website) | ${f.claim}` : `${f.id} | SINGLE SOURCE, must be worded "reported by ${f.reportedBy}" | ${f.claim}`
     return `${f.id} | DISPUTED, never state as fact | ${f.claim}`
   })
@@ -51,7 +71,7 @@ function optionProblems(kind: 'hook' | 'title', o: { text: string; factIds: stri
   if (!real.length) add('no_fact', 'Not tied to any fact in the ledger.')
   if (CLICKBAIT.test(o.text)) add('clickbait_phrase', 'Clickbait wording the video cannot deliver on.')
   if (kind === 'title') {
-    for (const f of real) if (f.status !== 'confirmed' && f.status !== 'primary_document') add('title_needs_confirmed', `${f.id} is ${f.status.replace('_', ' ')}: a title has no room for "reported by", so it may rest only on confirmed facts.`)
+    for (const f of real) { const why = titleBlock(f); if (why) add('title_needs_confirmed', why) }
     const ft = real.map((f) => `${f.claim} ${f.quote} ${f.anchors.join(' ')}`).join(' ')
     for (const v of scanValues(o.text)) if (v.value.t !== 'year' || true) { const raw = v.value.raw; if (!includesLiteral(ft, raw) && !containsValue(ft, raw)) add('number_not_in_facts', `"${raw}" is not in the cited facts.`) }
     const tableText = table.facts.map((f) => `${f.claim} ${f.quote}`).join(' ') + ' ' + table.people.map((p) => p.name).join(' ') + ' ' + table.topic

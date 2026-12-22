@@ -1,3 +1,4 @@
+import { wordingProblem } from './officialdoc'
 import { disputeSides, NEUTRAL_SOURCE, type Fact, type FactsTable, type LegalStatus } from './research'
 import { includesLiteral, norm, numbersIn } from './text'
 import { containsValue } from './values'
@@ -55,6 +56,8 @@ export function checkScript(sentences: ScriptSentence[], table: FactsTable, o: {
       if (quotes.length) err(n, 'framing_has_quote', 'Framing sentences cannot contain quotes.')
     } else {
       if (!facts.length && s.factIds.length === 0) err(n, 'no_fact_ids', 'Claim sentence cites no fact IDs.')
+      for (const f of facts) if (f.metadata) err(n, 'metadata_fact', `Cites ${f.id}, which only states when a document was issued or filed. It is not a claim about the story: leave it out.`)
+      for (const f of facts) { const w = wordingProblem(f, s.text); if (w) err(n, 'document_wording', `${f.id}: ${w}`) }
       for (const f of facts) if (f.status === 'unverified') err(n, 'unverified_fact', `Cites ${f.id}, which is unverified and must be left out.`)
       for (const f of facts) if (f.status === 'low_quality') err(n, 'low_quality_fact', `Cites ${f.id}, which rests only on low-quality sources (${f.support.map((x) => x.domain).join(', ')}). It must be left out.`)
       // A disputed fact may only be written as "sources differ: A says X, B says Y" with BOTH values.

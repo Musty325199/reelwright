@@ -29,10 +29,10 @@ export const ExamplePicker = ({ niche, onChange }: { niche: NicheKey; onChange: 
 const PAGE = 10
 export default function Research() {
   const st = useStage(); const { state, submit } = useResearch(st.niche, st.manual); const [detail, setDetail] = useState<Fact | null>(null)
-  const [filter, setFilter] = useState<FactFilter>('all'); const [shown, setShown] = useState(PAGE)
+  const [filter, setFilter] = useState<FactFilter>('all'); const [shown, setShown] = useState(PAGE); const [showMeta, setShowMeta] = useState(false)
   const table = state.phase === 'ready' ? state.table : null
   const sum = useMemo(() => (table ? summarise(table) : null), [table])
-  const list = useMemo(() => (table ? table.facts.filter((f) => filter === 'all' || filterOf(f) === filter) : []), [table, filter])
+  const list = useMemo(() => (table ? table.facts.filter((f) => !f.metadata && (filter === 'all' || filterOf(f) === filter)) : []), [table, filter])
   const chip = (k: FactFilter, count: number) => ({ value: k, label: FILTER_LABEL[k], count })
   return (
     <><Header kicker={NICHES[st.niche].name} title="Research" back="/" /><Page>
@@ -58,9 +58,11 @@ export default function Research() {
           <RejectedClaims table={table} />
           <section className="grid gap-2" aria-label="Facts table"><h2 className="text-xl m-0">Facts</h2>
             <p className="text-muted m-0">Each fact keeps the quote it came from. Tap "Show the evidence" to read it.</p>
-            <FilterChips label="Filter facts" value={filter} onChange={(f) => { setFilter(f); setShown(PAGE) }} options={[chip('all', table.facts.length), chip('confirmed', sum.n.confirmed), chip('primary', sum.n.primary), chip('one', sum.n.one), chip('disagree', sum.n.disagree), chip('unusable', sum.n.unusable)]} />
+            <FilterChips label="Filter facts" value={filter} onChange={(f) => { setFilter(f); setShown(PAGE) }} options={[chip('all', table.facts.length - sum.n.metadata), chip('confirmed', sum.n.confirmed), chip('primary', sum.n.primary), chip('one', sum.n.one), chip('disagree', sum.n.disagree), chip('unusable', sum.n.unusable)]} />
             <div className="grid grid-cols-[minmax(0,1fr)] gap-3" role="list" aria-label={`${FILTER_LABEL[filter]} facts`}>{list.slice(0, shown).map((f) => <FactCard key={f.id} fact={f} onOpen={() => setDetail(f)} />)}</div>
             {list.length === 0 && <p className="text-muted">No facts in this group.</p>}
+            {sum.n.metadata > 0 && <Toggle label="Show metadata" hint={`${sum.n.metadata} ${sum.n.metadata === 1 ? 'fact only says' : 'facts only say'} when a document was issued or filed. Not counted, not used in the script.`} checked={showMeta} onChange={setShowMeta} />}
+            {showMeta && <div className="grid grid-cols-[minmax(0,1fr)] gap-3" role="list" aria-label="Metadata facts">{table.facts.filter((f) => f.metadata).map((f) => <FactCard key={f.id} fact={f} onOpen={() => setDetail(f)} />)}</div>}
             {list.length > shown && <button type="button" className="btn quiet w-full" onClick={() => setShown(shown + PAGE)}>Show {Math.min(PAGE, list.length - shown)} more of {list.length - shown} left</button>}
           </section>
         </>)}
