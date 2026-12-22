@@ -4,15 +4,16 @@
 import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { createRouter, MemoryStore, planScenes, toAss, creditsText, totalSeconds, FORMATS, scriptHash, type RenderFormat, type RenderSentence, type Scene, type Asset, intentFor, planShots, buildCard, type CardSpec, type ShotIntent, type ShotPlan } from '../src'
+import { createRouter, MemoryStore, planScenes, toAss, creditsText, totalSeconds, FORMATS, scriptHash, type RenderFormat, type RenderSentence, type Scene, type Asset, intentFor, planShots, buildCard, resolveStyle, assColor, ffColor, type StyleChoice, type CardSpec, type ShotIntent, type ShotPlan } from '../src'
 
 const argv = process.argv.slice(2); const jobPath = resolve(argv.find((a) => !a.startsWith('--')) ?? '')
 const flag = (n: string) => { const i = argv.indexOf(`--${n}`); return i < 0 ? undefined : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : 'true') }
 if (!existsSync(jobPath)) { console.error('usage: render.ts <job.json>'); process.exit(2) }
 interface Job { id: string; format: RenderFormat; topic: string; title?: string; technical_test?: boolean; sentences: (RenderSentence & { kind?: 'claim' | 'framing'; factIds?: string[] })[]
-  avoidNames?: string[]; uploads?: { sentence: number; file: string }[]; clip?: { file?: string; sentence?: number; label?: string; trimStart?: number; cropX?: number; keepAudio?: boolean; duck?: number }; voice?: { engine?: string; name?: string }; approval?: { jobId: string; scriptHash: string } }
+  avoidNames?: string[]; uploads?: { sentence: number; file: string }[]; clip?: { file?: string; sentence?: number; label?: string; trimStart?: number; cropX?: number; keepAudio?: boolean; duck?: number }; style?: StyleChoice; voice?: { engine?: string; name?: string }; approval?: { jobId: string; scriptHash: string } }
 const job: Job = JSON.parse(readFileSync(jobPath, 'utf8')); const jobDir = dirname(jobPath); const outDir = join(jobDir, 'out'); const work = join(outDir, 'work')
 mkdirSync(work, { recursive: true })
+const { look, captions: capStyle } = resolveStyle({ ...job.style, ...(flag('look') ? { look: flag('look') } : {}), ...(flag('captions') ? { captions: flag('captions') } : {}) }) // the look and the caption style come from the job file; nothing below hard-codes a colour, font, grain or caption value
 const T0 = Date.now(); mkdirSync(join(work, 'fonts'), { recursive: true }); for (const f of readdirSync(resolve(process.cwd(), '../render/fonts'))) if (f.endsWith('.ttf')) writeFileSync(join(work, 'fonts', f), readFileSync(resolve(process.cwd(), '../render/fonts', f)))
 const log = (...a: unknown[]) => console.log(`[render +${Math.round((Date.now() - T0) / 1000)}s]`, ...a)
 
@@ -130,12 +131,12 @@ if (placeholders.length && !flag('allow-placeholders')) { console.error(`Refused
 const W = spec.width, H = spec.height, FPS = spec.fps
 const enc = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-an']
 const MOVES = ['push', 'panR', 'pull', 'tiltU', 'panL', 'tiltD'] as const
-const assHead = (extra = '') => `[Script Info]\nScriptType: v4.00+\nPlayResX: ${W}\nPlayResY: ${H}\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: K,RW Mono,${Math.round(W * 0.04)},&H00D9D9D9,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1\nStyle: T,RW Display,${Math.round(W * 0.1)},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,4,2,5,0,0,0,1\nStyle: D,RW Display,${Math.round(W * 0.075)},&H00222222,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\nStyle: DK,RW Mono,${Math.round(W * 0.04)},&H00555555,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1\n${extra}\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
+const assHead = (extra = '') => `[Script Info]\nScriptType: v4.00+\nPlayResX: ${W}\nPlayResY: ${H}\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: K,${look.fonts.mono},${Math.round(W * look.layout.barLabelSize)},${assColor(look.layout.barLabel)},&H000000FF,${assColor(look.colors.ink)},${assColor(look.colors.ink)},1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1\nStyle: T,${look.fonts.display},${Math.round(W * 0.1)},${assColor(look.layout.panelText)},&H000000FF,${assColor(look.colors.ink)},${assColor(look.colors.ink, 0.61)},1,0,0,0,100,100,0,0,1,4,2,5,0,0,0,1\nStyle: D,${look.fonts.display},${Math.round(W * 0.075)},${assColor(look.colors.ink)},&H000000FF,${assColor(look.colors.ink)},${assColor(look.colors.ink)},1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\nStyle: DK,${look.fonts.mono},${Math.round(W * look.layout.barLabelSize)},${assColor(look.colors.muted)},&H000000FF,${assColor(look.colors.ink)},${assColor(look.colors.ink)},1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1\n${extra}\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
 const hms = (x: number) => `0:00:${x.toFixed(2).padStart(5, '0')}`
-const BGC = { paper: '0xF3EFE6', ink: '0x16140F' }
+const BGC = { paper: ffColor(look.colors.paper), ink: ffColor(look.colors.ink) }
 const cardSegment = (sc: Scene, v: Extract<Scene['visual'], { kind: 'card' }>, out: string) => {
-  const art = buildCard(v.spec, fmt, sc.duration); writeFileSync(join(work, `card${sc.index}.ass`), art.ass)
-  ff(['-f', 'lavfi', '-i', `color=c=${BGC[art.bg]}:s=${W}x${H}:r=${FPS}:d=${sc.duration.toFixed(3)}`, '-vf', `format=yuv420p,noise=alls=${art.grain}:allf=t,vignette=PI/6,subtitles=card${sc.index}.ass:fontsdir=fonts`, '-t', sc.duration.toFixed(3), ...enc, out], work)
+  const art = buildCard(v.spec, fmt, sc.duration, look, capStyle); writeFileSync(join(work, `card${sc.index}.ass`), art.ass)
+  ff(['-f', 'lavfi', '-i', `color=c=${BGC[art.bg]}:s=${W}x${H}:r=${FPS}:d=${sc.duration.toFixed(3)}`, '-vf', `format=yuv420p,noise=alls=${art.grain}:allf=t,vignette=${look.vignette},subtitles=card${sc.index}.ass:fontsdir=fonts`, '-t', sc.duration.toFixed(3), ...enc, out], work)
 }
 const moveFilter = (mv: typeof MOVES[number], d: number, amp: number, still: boolean) => {
   const D = d.toFixed(3); const cover = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
@@ -162,14 +163,14 @@ scenes.forEach((sc, i) => {
   const pw = Math.round(W * 0.8), ph = Math.round(pw * 1.12)
   if (layout === 'full') ff([...src, '-t', ds, '-vf', `${base},format=yuv420p`, ...enc, out])
   else if (layout === 'bar') {
-    textAss(`bar${i}.ass`, [{ text: credit.toUpperCase(), y: 0.628, style: 'K' }], d)
-    ff([...src, '-t', ds, '-vf', `${base},drawbox=x=0:y=${Math.round(H * 0.595)}:w=${W}:h=${Math.round(H * 0.066)}:color=black@0.6:t=fill,subtitles=bar${i}.ass:fontsdir=fonts,format=yuv420p`, ...enc, out], work)
+    textAss(`bar${i}.ass`, [{ text: credit.toUpperCase(), y: look.layout.barTop + look.layout.barHeight / 2, style: 'K' }], d)
+    ff([...src, '-t', ds, '-vf', `${base},drawbox=x=0:y=${Math.round(H * look.layout.barTop)}:w=${W}:h=${Math.round(H * look.layout.barHeight)}:color=${look.layout.barFill}:t=fill,subtitles=bar${i}.ass:fontsdir=fonts,format=yuv420p`, ...enc, out], work)
   } else if (layout === 'pip') {
     ff([...src, '-t', ds, '-filter_complex', `[0:v]${base},split=2[a][b];[a]boxblur=30:3,eq=brightness=-0.22[bg];[b]scale=${pw}:${ph}:force_original_aspect_ratio=increase,crop=${pw}:${ph},pad=iw+16:ih+16:8:8:color=white[fg];[bg][fg]overlay=(W-w)/2:${Math.round(H * 0.36)}-h/2,format=yuv420p[o]`, '-map', '[o]', ...enc, out])
   } else { // split: picture on top, text panel below
     const it = intents[sc.sentence]; const label = [...new Set([...it.subject, ...it.setting])].slice(0, 3).join(' · ').toUpperCase() || 'NOTE'
-    textAss(`split${i}.ass`, [{ text: label, y: 0.585, style: 'T', size: Math.round(W * 0.06) }], d)
-    ff([...src, '-f', 'lavfi', '-i', `color=c=0x16140F:s=${W}x${Math.round(H / 2)}:d=${ds}:r=${FPS},noise=alls=10:allf=t,vignette=PI/6`, '-t', ds, '-filter_complex', `[0:v]${base},crop=${W}:${Math.round(H / 2)}:0:${Math.round(H / 4)}[top];[top][1:v]vstack,subtitles=split${i}.ass:fontsdir=fonts,format=yuv420p[o]`, '-map', '[o]', ...enc, out], work)
+    textAss(`split${i}.ass`, [{ text: label, y: look.layout.splitLabelY, style: 'T', size: Math.round(W * look.layout.labelSize) }], d)
+    ff([...src, '-f', 'lavfi', '-i', `color=c=${ffColor(look.layout.panelFill)}:s=${W}x${Math.round(H / 2)}:d=${ds}:r=${FPS},noise=alls=${look.layout.panelGrain}:allf=t,vignette=${look.vignette}`, '-t', ds, '-filter_complex', `[0:v]${base},crop=${W}:${Math.round(H / 2)}:0:${Math.round(H / 4)}[top];[top][1:v]vstack,subtitles=split${i}.ass:fontsdir=fonts,format=yuv420p[o]`, '-map', '[o]', ...enc, out], work)
   }
 })
 writeFileSync(join(work, 'list.txt'), scenes.map((_, i) => `file 'seg${String(i).padStart(3, '0')}.mp4'`).join('\n'))
@@ -186,7 +187,7 @@ if (clipScene && clipScene.visual.kind === 'clip' && (job.clip?.keepAudio ?? tru
   ff(['-i', 'voice.wav', '-i', 'clipaudio.wav', '-filter_complex', `[0:a]asplit=2[v1][v2];[1:a]volume=${c.duck === undefined ? 0.9 : 0.9}[ca];[ca][v2]sidechaincompress=threshold=0.02:ratio=12:attack=15:release=400:makeup=1[duck];[v1][duck]amix=inputs=2:normalize=0:duration=first[m]`, '-map', '[m]', '-ac', '1', 'mixed.wav'], work)
   audioIn = 'mixed.wav'
 }
-writeFileSync(join(work, 'captions.ass'), toAss(scenes, fmt))
+writeFileSync(join(work, 'captions.ass'), toAss(scenes, fmt, capStyle))
 const finalOut = join(outDir, 'video.mp4')
 ff(['-i', 'video_only.mp4', '-i', audioIn, '-vf', 'subtitles=captions.ass:fontsdir=fonts', '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-shortest', '../video.mp4'], work)
 
@@ -195,7 +196,7 @@ ff(['-ss', String(Math.min(1.5, probe(finalOut) / 3)), '-i', finalOut, '-frames:
 const credits = creditsText(scenes); writeFileSync(join(outDir, 'credits.txt'), credits + (credits ? '\n' : ''))
 const kinds: Record<string, number> = {}; for (const c of choices) kinds[c.visual.replace(/ \(fallback\)/, '')] = (kinds[c.visual.replace(/ \(fallback\)/, '')] ?? 0) + 1
 writeFileSync(join(outDir, 'choices.json'), JSON.stringify(scenes.map((s, i) => ({ ...choices[i], start: +s.start.toFixed(2), end: +s.end.toFixed(2), intent: intents[s.sentence] })), null, 2))
-const manifest = { id: job.id, format: fmt, technical_test: !!job.technical_test, voice_engine: engine, seconds: +probe(finalOut).toFixed(2), planned_seconds: +totalSeconds(scenes).toFixed(2), width: W, height: H, fps: FPS, visual_kinds: kinds, weak_shots: choices.filter((c) => c.weak).length,
+const manifest = { id: job.id, format: fmt, style: { look: look.id, captions: capStyle.id, captionFont: capStyle.font, cardFonts: look.fonts }, technical_test: !!job.technical_test, voice_engine: engine, seconds: +probe(finalOut).toFixed(2), planned_seconds: +totalSeconds(scenes).toFixed(2), width: W, height: H, fps: FPS, visual_kinds: kinds, weak_shots: choices.filter((c) => c.weak).length,
   scenes: scenes.map((s, i) => ({ i, start: +s.start.toFixed(2), end: +s.end.toFixed(2), sentence: s.sentence, visual: choices[i].visual, move: choices[i].move, source: 'license' in s.visual && s.visual.license ? s.visual.license : undefined })) }
 writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2))
 log('done', finalOut, `${manifest.seconds}s`, JSON.stringify(kinds))

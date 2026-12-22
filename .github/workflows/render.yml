@@ -15,6 +15,10 @@ on:
         description: 'Attach video, preview and credits to a release (in a private repo only the people with access can open it)'
         type: boolean
         default: false
+      captions:
+        description: 'Caption style (plain, editorial). Empty = the job file\'s choice.'
+        default: ''
+        required: false
       tts:
         description: 'Voice engine (kokoro, silent)'
         default: 'kokoro'
@@ -50,7 +54,8 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           CLIP_URL: ${{ inputs.clip_url }}
         run: |
-          cd core && npx tsx scripts/render.ts ../${{ inputs.job }} --tts ${{ inputs.tts }}
+          EXTRA=""; if [ -n "${{ inputs.captions }}" ]; then EXTRA="--captions ${{ inputs.captions }}"; fi
+          cd core && npx tsx scripts/render.ts ../${{ inputs.job }} --tts ${{ inputs.tts }} $EXTRA
       - name: Contact sheet from this run
         run: cd core && npx tsx scripts/contact.ts ../$(dirname ${{ inputs.job }})/out
       - uses: actions/upload-artifact@v4

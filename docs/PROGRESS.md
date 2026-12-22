@@ -239,3 +239,9 @@ Goal: videos that look made for their niche, with real imagery and footage; char
 - [x] Titles and thumbnail text: confirmed facts, or Official-document facts only when court outcomes; allegations, agency and company claims never (titleBlock, thumbnailProblems; thumbnail UI not built yet, the check is ready).
 - Replay (0 provider calls): confirmed 4, official document 30, single-source 25, disputed 2, unverified 4, metadata 2 (67 facts). Lost the status: F11 and F18 (subject not in quote); F9 and F28 became metadata.
 - Tests: core 357, app WebKit 183.
+
+## Round 8
+- [x] Style system slice 1: `core/src/looks.ts` (one look "Paper and ink", two caption styles "Plain" and "Editorial plate"), read by render.ts, cards.ts and toAss from the job file (`style`) or `--look/--captions`. Test H1 scans render.ts, cards.ts and render.ts (core) for hex colours, ASS colour literals, font names and grain numbers: none. Fonts and licences: docs/FONTS.md. Safe areas in `SAFE` (Shorts captions 52% to 76% of height, right rail clear; long form lower third); credit bar and split-panel label moved up out of the caption zone to match.
+- [x] Voice shortlist: picker offers af_heart, af_bella, am_michael, am_fenrir (`core/src/voices.ts`). **Default voice for Went Dark: not set, the request left the name blank.**
+- [ ] Cloud test render, once per caption style (in progress)
+- [ ] Find topics

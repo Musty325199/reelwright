@@ -2,6 +2,7 @@
  * Phase 5: the render PLAN. Pure functions (no network, no ffmpeg): an approved script + the voice durations become scenes, captions and credits.
  * The ffmpeg side lives in render/ and only follows this plan. Nothing here runs without an approval record (see approval.ts and the router guard).
  */
+import { captionGeom, assColor, CAPTION_STYLES, DEFAULT_CAPTIONS, type CaptionStyle } from './looks'
 export type RenderFormat = 'short' | 'long'
 export interface FormatSpec { width: number; height: number; fps: number; maxSceneSec: number; captionChars: number }
 export const FORMATS: Record<RenderFormat, FormatSpec> = {
@@ -71,10 +72,12 @@ export const totalSeconds = (scenes: Scene[]) => (scenes.length ? scenes[scenes.
 
 const ts = (s: number) => { const cs = Math.round(s * 100); const h = Math.floor(cs / 360000), m = Math.floor((cs % 360000) / 6000), sec = Math.floor((cs % 6000) / 100); return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}` }
 /** ASS subtitle file for the whole video (captions are burned in by ffmpeg's subtitles filter). */
-export function toAss(scenes: Scene[], format: RenderFormat): string {
-  const { width, height } = FORMATS[format]; const size = format === 'short' ? 92 : 62; const margin = format === 'short' ? 420 : 110; const mL = format === 'short' ? 70 : 160; const mR = format === 'short' ? 190 : 160; const outline = format === 'short' ? 9 : 5
-  const head = `[Script Info]\nScriptType: v4.00+\nPlayResX: ${width}\nPlayResY: ${height}\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Cap,RW Body,${size},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,${outline},3,2,${mL},${mR},${margin},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
-  const esc = (s: string) => s.replace(/\\/g, '').replace(/[{}]/g, '').replace(/\n/g, ' ')
+export function toAss(scenes: Scene[], format: RenderFormat, style: CaptionStyle = CAPTION_STYLES[DEFAULT_CAPTIONS]): string {
+  const { width, height } = FORMATS[format]; const g = captionGeom(format, style, height, width)
+  const plate = style.plate; const outline = plate ? assColor(plate.color, plate.alpha) : assColor(style.outlineColor)
+  const head = `[Script Info]\nScriptType: v4.00+\nPlayResX: ${width}\nPlayResY: ${height}\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n` +
+    `Style: Cap,${style.font},${g.size},${assColor(style.color)},&H000000FF,${outline},${assColor(style.outlineColor)},${style.bold ? -1 : 0},0,0,0,100,100,${style.letterSpacing},0,${plate ? 3 : 1},${g.outline},0,2,${g.marginL},${g.marginR},${g.marginV},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
+  const esc = (s: string) => { const t = s.replace(/\\/g, '').replace(/[{}]/g, '').replace(/\n/g, ' '); return style.uppercase ? t.toUpperCase() : t }
   return head + [...new Map(scenes.flatMap((s) => s.captions).map((c) => [`${c.start}|${c.end}|${c.text}`, c] as const)).values()].map((c) => `Dialogue: 0,${ts(c.start)},${ts(c.end)},Cap,,0,0,0,,${esc(c.text)}`).join('\n') + '\n'
 }
 
