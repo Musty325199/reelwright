@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from 'react'
-import { AlertTriangle, Check, ChevronDown, CircleDot, Copy, FileWarning, Link2Off, ShieldQuestion, UserRound, Ban } from 'lucide-react'
+import { AlertTriangle, Check, ChevronDown, FileCheck2, CircleDot, Copy, FileWarning, Link2Off, ShieldQuestion, UserRound, Ban } from 'lucide-react'
 import { isNeutralRole, disputeSides, type Fact, type FactsTable, type Person, type Risk, type Source } from '@core'
 import { LEGEND, PLAIN_TIER } from '../lib/plain'
 
-export function Chip({ tone, icon, children }: { tone: 'ok' | 'warn' | 'bad' | 'plain'; icon?: ReactNode; children: ReactNode }) {
+export function Chip({ tone, icon, children }: { tone: 'ok' | 'warn' | 'bad' | 'plain' | 'doc'; icon?: ReactNode; children: ReactNode }) {
   return <span className={`chip chip-${tone}`}>{icon}{children}</span>
 }
 /** Plain labels: Confirmed, One source, Sources disagree, Not usable. */
 export const StatusChip = ({ s, groups }: { s: Fact['status']; groups?: number }) =>
   s === 'confirmed' ? <Chip tone="ok" icon={<Check size={14} strokeWidth={3} aria-hidden />}>Confirmed{groups ? ` · ${groups} sources` : ''}</Chip>
+  : s === 'primary_document' ? <Chip tone="doc" icon={<FileCheck2 size={14} aria-hidden />}>Official document</Chip>
   : s === 'single_source' ? <Chip tone="warn" icon={<CircleDot size={14} aria-hidden />}>One source</Chip>
   : s === 'disputed' ? <Chip tone="bad" icon={<AlertTriangle size={14} aria-hidden />}>Sources disagree</Chip>
   : <Chip tone="bad" icon={s === 'low_quality' ? <Ban size={14} aria-hidden /> : <ShieldQuestion size={14} aria-hidden />}>Not usable</Chip>
@@ -54,18 +55,18 @@ export function FactCard({ fact, onOpen }: { fact: Fact; onOpen?: () => void }) 
   const [open, setOpen] = useState(false); const groups = new Set(fact.support.filter((s) => s.counts).map((s) => s.group)).size
   const by = fact.reportedBy === 'reports' ? siteOf(fact.url) : fact.reportedBy
   return (
-    <article className="card fact-row" aria-label={`${fact.id}: ${fact.claim}`}>
+    <article className="card fact-row min-w-0" aria-label={`${fact.id}: ${fact.claim}`}>
       <div className="flex items-center justify-between gap-3"><span className="mono text-sm font-bold bg-surface2 px-2 py-0.5 rounded-md border border-line">{fact.id}</span><span className="flex gap-1.5 flex-wrap justify-end"><StatusChip s={fact.status} groups={fact.status === 'confirmed' ? groups : undefined} /></span></div>
       <p className="claim">{fact.claim}</p>
       {fact.issues.slice(0, 1).map((m) => <p key={m} className="flex gap-2 text-[0.9375rem] m-0" style={{ color: 'var(--c-warning)' }}><FileWarning size={18} className="mt-0.5 shrink-0" aria-hidden /><span>{plainMsg(m)}</span></p>)}
       <button type="button" className="btn quiet !min-h-11 !text-[0.9375rem] justify-self-start" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide the evidence' : 'Show the evidence'}</button>
       {open && <div className="grid gap-3">
         <blockquote className="quote"><Highlight text={fact.quote} anchors={fact.anchors} /></blockquote>
-        <p className="rw-mono text-muted break-words m-0">From {by}<br />{host(fact.url)}</p>
+        <p className="rw-mono text-muted break-all m-0">From {by}<br />{host(fact.url)}</p>
         <div className="flex gap-2 flex-wrap"><TierChip tier={fact.tier} /></div>
         {fact.issues.slice(1).map((m) => <p key={m} className="flex gap-2 text-sm m-0" style={{ color: 'var(--c-warning)' }}><FileWarning size={16} className="mt-0.5 shrink-0" aria-hidden />{plainMsg(m)}</p>)}
         <p className="font-semibold m-0">{fact.support.length} page{fact.support.length === 1 ? '' : 's'} state it</p>
-        <ul className="m-0 p-0 list-none grid gap-1.5">{fact.support.map((s) => <li key={s.sourceId} className="rw-mono break-words flex gap-2 flex-wrap items-baseline"><span className={`chip ${s.counts ? 'chip-plain' : 'chip-bad'} shrink-0`}>{s.counts ? 'counted' : 'not counted'}</span><span>{host(s.url)} · {PLAIN_TIER[s.tier]}</span></li>)}</ul>
+        <ul className="m-0 p-0 list-none grid gap-1.5">{fact.support.map((s) => <li key={s.sourceId} className="rw-mono break-all min-w-0 flex gap-2 flex-wrap items-baseline"><span className={`chip ${s.counts ? 'chip-plain' : 'chip-bad'} shrink-0`}>{s.counts ? 'counted' : 'not counted'}</span><span>{host(s.url)} · {PLAIN_TIER[s.tier]}</span></li>)}</ul>
         {onOpen && <button type="button" className="btn quiet !min-h-11 !text-sm justify-self-start" onClick={onOpen}>Open full detail</button>}
       </div>}
     </article>

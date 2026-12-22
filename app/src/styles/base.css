@@ -114,6 +114,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ---------- facts + chips ---------- */
 .chip { max-width: 100%; display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 2px 9px; border-radius: var(--r-pill); font: 500 0.75rem/1.2 var(--f-mono); letter-spacing: 0.02em; border: 1.5px solid var(--c-line-strong); background: var(--c-surface); color: var(--c-text); white-space: nowrap; }
+.chip-doc { border-color: var(--c-text); color: var(--c-text); background: var(--c-surface-2); white-space: normal; }
 .chip-ok { border-color: var(--c-success); color: var(--c-success); white-space: normal; }
 .chip-warn { border-color: var(--c-warning); color: var(--c-warning); white-space: normal; }
 .chip-bad { border-color: var(--c-error); color: var(--c-error); }

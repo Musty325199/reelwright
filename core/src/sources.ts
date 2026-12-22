@@ -8,6 +8,15 @@ import { registrableDomain } from './text'
  *  unrated   not on any list: counts as an independent origin, labelled "not rated"
  *  low       content farms, thin/SEO sites, user-generated or social pages: visible and labelled, never an independent origin, never confirms alone
  */
+/** How a viewer-facing sentence may name a primary document: "the FTC order", "an SEC filing", "the Department of Justice case page". Never a guess about the document's content: only what the address and title show. */
+export function documentName(s: { url: string; title?: string; domain: string }): string {
+  const u = s.url.toLowerCase(), t = (s.title ?? '').toLowerCase(), d = s.domain.toLowerCase()
+  if (d.endsWith('sec.gov')) return /\/archives\/edgar\//.test(u) ? 'an SEC filing' : /litigation-releases?/.test(u) ? 'the SEC litigation release' : 'the SEC'
+  if (d.endsWith('ftc.gov')) return /order/.test(u) || /\border\b/.test(t) ? 'the FTC order' : /press-release/.test(u) ? 'the FTC press release' : 'the FTC'
+  if (d.endsWith('justice.gov')) return /press-release|\/pr\//.test(u) ? 'the Department of Justice release' : 'the Department of Justice case page'
+  if (/uscourts|courtlistener|pacer|govinfo|supremecourt/.test(d)) return 'the court record'
+  return `the ${d.replace(/^www\./, '')} document`
+}
 export type Tier = 'primary' | 'major' | 'reference' | 'unrated' | 'low'
 export const TIER_LABEL: Record<Tier, string> = { primary: 'Primary source', major: 'Major outlet', reference: 'Reference', unrated: 'Not rated', low: 'Low quality' }
 export const TIER_RANK: Record<Tier, number> = { primary: 0, major: 1, reference: 2, unrated: 3, low: 4 }

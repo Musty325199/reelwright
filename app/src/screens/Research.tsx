@@ -51,15 +51,15 @@ export default function Research() {
             {sum.reasons.length > 0 && <ul>{sum.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
             <Link to={`/project/script${st.qs}`} className="btn accent w-full no-underline">Continue to script<ArrowRight size={20} aria-hidden /></Link>
           </section>
-          <Disclosure label="What the labels mean" hint="Confirmed, One source, Disagree, Not usable"><Legend /></Disclosure>
+          <Disclosure label="What the labels mean" hint="Confirmed, Official document, One source, Disagree, Not usable"><Legend /></Disclosure>
           <WhatCouldBeWrong table={table} />
           {table.people.length > 0 && <People people={table.people} />}
           <Sources sources={table.sources} failures={table.fetchFailures} />
           <RejectedClaims table={table} />
           <section className="grid gap-2" aria-label="Facts table"><h2 className="text-xl m-0">Facts</h2>
             <p className="text-muted m-0">Each fact keeps the quote it came from. Tap "Show the evidence" to read it.</p>
-            <FilterChips label="Filter facts" value={filter} onChange={(f) => { setFilter(f); setShown(PAGE) }} options={[chip('all', table.facts.length), chip('confirmed', sum.n.confirmed), chip('one', sum.n.one), chip('disagree', sum.n.disagree), chip('unusable', sum.n.unusable)]} />
-            <div className="grid gap-3" role="list" aria-label={`${FILTER_LABEL[filter]} facts`}>{list.slice(0, shown).map((f) => <FactCard key={f.id} fact={f} onOpen={() => setDetail(f)} />)}</div>
+            <FilterChips label="Filter facts" value={filter} onChange={(f) => { setFilter(f); setShown(PAGE) }} options={[chip('all', table.facts.length), chip('confirmed', sum.n.confirmed), chip('primary', sum.n.primary), chip('one', sum.n.one), chip('disagree', sum.n.disagree), chip('unusable', sum.n.unusable)]} />
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-3" role="list" aria-label={`${FILTER_LABEL[filter]} facts`}>{list.slice(0, shown).map((f) => <FactCard key={f.id} fact={f} onOpen={() => setDetail(f)} />)}</div>
             {list.length === 0 && <p className="text-muted">No facts in this group.</p>}
             {list.length > shown && <button type="button" className="btn quiet w-full" onClick={() => setShown(shown + PAGE)}>Show {Math.min(PAGE, list.length - shown)} more of {list.length - shown} left</button>}
           </section>

@@ -18,12 +18,13 @@ export interface StructureReport { warnings: { rule: string; message: string }[]
 export interface ScriptDraft { format: Format; packaging: Packaging; outline: Outline; sentences: ScriptSentence[]; check: CheckResult; structure: StructureReport; repairs: number; unusedFacts: string[] }
 
 const CLICKBAIT = /\b(you won'?t believe|shocking|insane|mind-?blowing|what happened next|this one trick|gone wrong|destroyed (him|her|them)|nobody (is )?talking about|the truth they)\b/i
-export const usable = (f: Fact) => f.status === 'confirmed' || f.status === 'single_source' || f.status === 'disputed'
+export const usable = (f: Fact) => f.status === 'confirmed' || f.status === 'primary_document' || f.status === 'single_source' || f.status === 'disputed'
 
 /** The only facts the model is shown. Unverified and low-quality-only facts are not offered at all. */
 export function factBrief(table: FactsTable): string {
   const lines = table.facts.filter(usable).map((f) => {
     if (f.status === 'confirmed') return `${f.id} | CONFIRMED | ${f.claim}`
+    if (f.status === 'primary_document') return `${f.id} | STATED IN A PRIMARY DOCUMENT, may be worded "according to ${f.document}" (name that document) | ${f.claim}`
     if (f.status === 'single_source') return f.reportedBy === 'reports' ? `${f.id} | SINGLE SOURCE, must be worded "according to reports" (never name the website) | ${f.claim}` : `${f.id} | SINGLE SOURCE, must be worded "reported by ${f.reportedBy}" | ${f.claim}`
     return `${f.id} | DISPUTED, never state as fact | ${f.claim}`
   })
@@ -50,7 +51,7 @@ function optionProblems(kind: 'hook' | 'title', o: { text: string; factIds: stri
   if (!real.length) add('no_fact', 'Not tied to any fact in the ledger.')
   if (CLICKBAIT.test(o.text)) add('clickbait_phrase', 'Clickbait wording the video cannot deliver on.')
   if (kind === 'title') {
-    for (const f of real) if (f.status !== 'confirmed') add('title_needs_confirmed', `${f.id} is ${f.status.replace('_', ' ')}: a title has no room for "reported by", so it may rest only on confirmed facts.`)
+    for (const f of real) if (f.status !== 'confirmed' && f.status !== 'primary_document') add('title_needs_confirmed', `${f.id} is ${f.status.replace('_', ' ')}: a title has no room for "reported by", so it may rest only on confirmed facts.`)
     const ft = real.map((f) => `${f.claim} ${f.quote} ${f.anchors.join(' ')}`).join(' ')
     for (const v of scanValues(o.text)) if (v.value.t !== 'year' || true) { const raw = v.value.raw; if (!includesLiteral(ft, raw) && !containsValue(ft, raw)) add('number_not_in_facts', `"${raw}" is not in the cited facts.`) }
     const tableText = table.facts.map((f) => `${f.claim} ${f.quote}`).join(' ') + ' ' + table.people.map((p) => p.name).join(' ') + ' ' + table.topic

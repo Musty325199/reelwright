@@ -5,10 +5,11 @@ import { resolvePeople } from './subjects'
 import { mergeNearDuplicates } from './merge'
 import { supports, includesLiteral, norm, numbersIn, overlap, registrableDomain, shingles } from './text'
 import { parseAnchor, scanValues, sameValue, type Value } from './values'
-import { classifySource, topicRelevance, pageFocus, pageKey, primaryQueries, isWikipediaCopy, wikipediaTitle, SOCIAL_DOMAINS, MAJOR_DOMAINS, PRIMARY_DOMAINS, MIN_USEFUL_CHARS, TIER_RANK, type Tier } from './sources'
+import { documentName, classifySource, topicRelevance, pageFocus, pageKey, primaryQueries, isWikipediaCopy, wikipediaTitle, SOCIAL_DOMAINS, MAJOR_DOMAINS, PRIMARY_DOMAINS, MIN_USEFUL_CHARS, TIER_RANK, type Tier } from './sources'
 import type { FetchOut, LlmIn, SearchHit } from './types'
 
-export type FactStatus = 'confirmed' | 'single_source' | 'disputed' | 'low_quality' | 'unverified'
+/** primary_document: the literal quote is in ONE primary-tier page (FTC, DOJ, SEC, court record, company filing). Never "confirmed" (that needs two independent origins); never from a low-quality or unrated page. */
+export type FactStatus = 'confirmed' | 'primary_document' | 'single_source' | 'disputed' | 'low_quality' | 'unverified'
 export interface Source { id: string; url: string; title?: string; text: string; kind: 'page' | 'snippet'; domain: string; group: string; fixture?: boolean; thin?: boolean; /** a real page that only mentions the topic in passing: listed, never counted, no facts taken from it */ loose?: boolean; tier: Tier; tierReason: string; /** Wikipedia itself or a copy of it */ wiki?: boolean
   /** counts as an independent origin: a fetched page that is long enough and not low quality */ counts: boolean }
 export interface Support { sourceId: string; url: string; domain: string; group: string; tier: Tier; counts: boolean }
@@ -19,6 +20,7 @@ export interface Fact {
   /** best tier among the sources that count; own source's tier when none counts */ tier: Tier
   /** notes like "Contradicted by a low-quality source: X says A"; the fact stays usable */ contradictedBy?: string[]
   /** set when another source gives a different value for the same entity and metric */ dispute?: string
+  /** for primary_document facts: how the script may name the document, e.g. "the FTC order" */ document?: string
 }
 export type LegalStatus = 'convicted' | 'acquitted' | 'charged' | 'unconvicted' | 'unknown'
 export interface Person { name: string; role: string; legalStatus: LegalStatus; quote: string; sourceId: string
@@ -105,6 +107,21 @@ function mkSource(n: number, url: string, title: string | undefined, text: strin
   return { id: `S${n + 1}`, url, title, text, kind, domain: registrableDomain(url), group: '', fixture: o.fixture, thin: kind === 'page' ? thin : undefined, loose: loose || undefined, wiki: wiki || undefined, tier, tierReason: loose ? 'loosely related: only mentions the topic in passing' : reason, counts: kind === 'page' && !thin && tier !== 'low' && !loose }
 }
 
+/**
+ * The status of a fact from where its quote was found and how many independent origins state it.
+ *  - snippet only -> unverified
+ *  - 2+ independent origins -> confirmed (the only way to be "confirmed")
+ *  - 1 origin and the quote is literal in a counted PRIMARY-tier page -> primary_document (never from a low or unrated page)
+ *  - 1 origin otherwise -> single_source
+ *  - no counted origin: only low-quality pages -> low_quality; else unverified (short or paywalled page)
+ * Disagreement from another page is applied afterwards and overrides all of these (disputed).
+ */
+export function judgeStatus(src: Pick<Source, 'kind' | 'tier' | 'counts' | 'thin' | 'loose'>, origins: number, lowOnly: boolean): FactStatus {
+  if (src.kind === 'snippet') return 'unverified'
+  if (origins >= 2) return 'confirmed'
+  if (origins === 1) return src.tier === 'primary' && src.counts && !src.thin && !src.loose ? 'primary_document' : 'single_source'
+  return lowOnly ? 'low_quality' : 'unverified'
+}
 export async function runResearch(router: Router, ask: Ask, cache: ResearchCache, o: ResearchOptions): Promise<FactsTable> {
   const maxSources = o.maxSources ?? 12; const jobId = o.jobId
   // 1 search: the topic, plus queries that look for primary sources (filings, court records, official releases)
@@ -198,13 +215,12 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
     const counted = f.support.filter((s) => s.counts); const groups = new Set(counted.map((s) => s.group))
     const best = counted.length ? counted.reduce((a, b) => (TIER_RANK[b.tier] < TIER_RANK[a.tier] ? b : a)) : null
     f.tier = best ? best.tier : src.tier
-    if (src.kind === 'snippet') { f.status = 'unverified'; f.issues.push('Only a search snippet: the page could not be fetched.') }
-    else if (groups.size >= 2) f.status = 'confirmed'
-    else if (groups.size === 1) {
-      f.status = 'single_source'
-      const only = sources.find((s) => s.id === counted[0].sourceId)!; if (only.id !== src.id) f.reportedBy = label(only)
-    } else if (f.support.some((s) => s.tier === 'low' && !sources.find((x) => x.id === s.sourceId)!.thin)) { f.status = 'low_quality'; f.issues.push('Rests only on low-quality sources. They never confirm a fact alone, so it is left out of the script.') }
-    else { f.status = 'unverified'; f.issues.push('The only page behind this is very short (paywall or partial page), so it is not counted as a source.') }
+    const lowOnly = f.support.some((s) => s.tier === 'low' && !sources.find((x) => x.id === s.sourceId)!.thin)
+    f.status = judgeStatus(src, groups.size, lowOnly)
+    if (f.status === 'unverified') f.issues.push(src.kind === 'snippet' ? 'Only a search snippet: the page could not be fetched.' : 'The only page behind this is very short (paywall or partial page), so it is not counted as a source.')
+    else if (f.status === 'low_quality') f.issues.push('Rests only on low-quality sources. They never confirm a fact alone, so it is left out of the script.')
+    else if (f.status === 'primary_document') { f.document = documentName(src); f.reportedBy = f.document } // the quote was verified literal in this primary page
+    else if (f.status === 'single_source') { const only = sources.find((s) => s.id === counted[0].sourceId)!; if (only.id !== src.id) f.reportedBy = label(only) }
     for (const s of f.support) { const x = sources.find((z) => z.id === s.sourceId)!; if (x.thin && x.kind === 'page') { if (!f.issues.some((i) => i.includes('very short'))) f.issues.push(`${x.domain}: page text is very short, not counted as a source.`) } }
   }
   // 5 people: merged, subjects only, status from the sentence about that person (see people.ts)

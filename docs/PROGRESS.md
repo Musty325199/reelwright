@@ -224,3 +224,10 @@ Goal: videos that look made for their niche, with real imagery and footage; char
 - Could not get: bankruptcy court documents (CourtListener API needs a login/token; its web pages return 403; EDGAR full-text and govinfo search are JavaScript-only). FY2018 10-K does not exist (only "NT 10-K" notices were filed).
 - OPEN: a real blocking dispute in the data: acquisition of the majority interest in MoviePass, "December 11, 2017" (10-Q/A, SEC) vs "August 2017" (FTC order). Needs the reviewer.
 - Still Left, in order: style system (one look + two caption fonts), Find topics, transitions, hook rules, quality-gate additions, true-crime safety rules, token walkthrough + release test, Cloudflare/Supabase setup guide. Required later: 4-6 looks per niche, 6+ caption styles, per-video recommendation package, per-video style picker.
+
+## Round 6: "stated in a primary document" status (DONE, verified)
+- [x] New fact status `primary_document` (UI label "Official document"), separate from `confirmed` (still needs 2 independent origins). Only a single primary-tier page (FTC, DOJ, SEC, court, filing) that is counted, not thin, not loosely related, with the literal quote found. Low-quality and unrated sources can never produce it. Blocking disputes still override to `disputed`.
+- [x] Script rule: may be spoken "according to the [FTC order / SEC filing / DOJ release]"; non-primary single-source still "reported by X". Titles may now rest on confirmed OR primary-document facts (design decision, tell the user).
+- [x] Research screen: own chip, filter and legend; checked 320/390/430 light+dark, no overflow. Core 328 tests, app 177 WebKit tests pass.
+- [x] Offline replay of saved MoviePass run (0 provider calls): before confirmed 4 / single-source 57 / disputed 2 / unverified 4; after confirmed 4 / primary document 34 / single-source 23 / disputed 2 / unverified 4. Helios majority-interest dispute (11 Dec 2017 in the 10-Q/A vs August 2017 in the FTC order) remains blocking, neither picked.
+- Caveat: fact F11 quote does not itself name Helios; subject comes from the claim wording.
