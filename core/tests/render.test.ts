@@ -41,3 +41,10 @@ describe('captions are not repeated when a long sentence spans scenes', () => {
     expect(new Set(lines).size).toBe(lines.length)
   })
 })
+
+describe('captions are short beats', () => {
+  it('2 to 5 words per beat, no single-word beats, within the character limit', () => {
+    const c = captionChunks('Gulls circle above the water while the morning light grows slowly stronger over the harbour.', 0, 8, 22)
+    for (const x of c) { const n = x.text.split(' ').length; expect(n).toBeGreaterThanOrEqual(2); expect(n).toBeLessThanOrEqual(5); expect(x.text.length).toBeLessThanOrEqual(22 * 1.3) }
+  })
+})

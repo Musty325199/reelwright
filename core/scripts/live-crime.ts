@@ -42,6 +42,7 @@ const onEvent = (e: RouterEvent) => { const m = mask(JSON.stringify(e)); events.
 const mkRouter = (e: Record<string, string>) => createRouter({ store: new MemoryStore(), ctx: { fetch: rec, env: e, now: () => Date.now() }, onEvent })
 
 
+const RUN = process.env.RUN_NAME ?? 'crime1'; if (process.env.GROQ_ONLY) delete env.GEMINI_API_KEY
 const t0 = performance.now(); const router = mkRouter(env); const cache = newCache(); const raw: RawReply[] = []
 const ask = makeAsk(router, cache, { jobId: 'crime1', onRaw: (r) => raw.push(r) })
 const niche = STARTER_PRESETS.find((p) => p.id === 'starter-true-crime')!
@@ -51,12 +52,12 @@ try {
   if (process.env.RESUME) { // RESUME=1: rebuild the research OFFLINE from the saved run (pages + model answers), then make live calls for the script only
     const saved = JSON.parse(readFileSync(resolve(process.cwd(), 'runs', 'crime1.json'), 'utf8')); cache.hits = saved.cache.hits; cache.pages = saved.cache.pages; cache.answers = saved.cache.answers; if (process.env.REGEN) for (const k of Object.keys(cache.answers)) if (/^(packaging|outline|script)/.test(k)) delete cache.answers[k]; console.log('RESUME: research rebuilt from runs/crime1.json, no research calls')
     table = await runResearch(router, ask, cache, { topic, primaryQueries: false, maxSources: 20, jobId: 'crime1' })
-  } else table = await runResearch(router, ask, cache, { topic, maxSources: 12, jobId: 'crime1', spread: { providers: ['gemini', 'groq', 'groq_120b', 'groq_qwen'], weights: { gemini: 3 }, workers: { gemini: 2 }, gapMs: { groq: 35_000, groq_120b: 35_000, groq_qwen: 35_000 }, charsFor: { groq: 6000, groq_120b: 6000, groq_qwen: 6000 } } })
+  } else table = await runResearch(router, ask, cache, { topic, maxSources: 12, jobId: 'crime1', spread: { providers: process.env.GROQ_ONLY ? ['groq', 'groq_120b', 'groq_qwen'] : ['gemini', 'groq', 'groq_120b', 'groq_qwen'], weights: { gemini: 3 }, workers: { gemini: 2 }, gapMs: { groq: 35_000, groq_120b: 35_000, groq_qwen: 35_000 }, charsFor: { groq: 6000, groq_120b: 6000, groq_qwen: 6000 } } })
   tResearch = Math.round((performance.now() - t0) / 1000)
   const t1 = performance.now(); draft = await buildScript(ask, table, niche, 'long'); tScript = Math.round((performance.now() - t1) / 1000)
 } catch (e) { console.log('\nSTOPPED:', mask((e as Error).message), e instanceof ManualInputRequired ? `(manual input needed at ${e.key})` : '') }
 const total = Math.round((performance.now() - t0) / 1000)
-mkdirSync(resolve(process.cwd(), 'runs'), { recursive: true }); writeFileSync(resolve(process.cwd(), 'runs', 'crime1.json'), JSON.stringify({ topic, table, draft, cache: { hits: cache.hits, pages: cache.pages, answers: cache.answers }, raw }, null, 1))
+mkdirSync(resolve(process.cwd(), 'runs'), { recursive: true }); writeFileSync(resolve(process.cwd(), 'runs', `${RUN}.json`), JSON.stringify({ topic, table, draft, cache: { hits: cache.hits, pages: cache.pages, answers: cache.answers }, raw }, null, 1))
 
 console.log(`=== TIMING: research ${tResearch}s, script ${tScript}s, total ${total}s; ${rows.length} HTTP requests`)
 const by: Record<string, { n: number; fail: number; ms: number; tin: number; tout: number }> = {}

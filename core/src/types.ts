@@ -48,6 +48,8 @@ export interface Asset {
   width?: number; height?: number; duration?: number
   /** short human label for the contact sheet and provenance log, e.g. "Wikimedia Commons · CC BY-SA 4.0 · Jane Doe". A label, never a block. */
   label?: string
+  /** what the file is called / tagged at its source, used to check it really shows what the shot needs */
+  title?: string; tags?: string[]
 }
 export interface TtsPart { text: string; start: number; end: number }
 export interface TtsOut { parts: TtsPart[]; sampleRate: number; audioRef: string; voice: string }

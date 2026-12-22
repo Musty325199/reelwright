@@ -15,7 +15,7 @@ for (const s of saved.table.sources) if (s.kind === 'page') cache.pages[s.url] =
 for (const s of saved.table.sources) cache.answers[`claims:${s.url}`] = { claims: saved.table.facts.filter((f) => f.sourceId === s.id).map((f) => ({ claim: f.claim, topic: f.topic, anchors: f.anchors, quote: f.quote, sourceId: s.id })), people: [] }
 
 if (saved.cache) { cache.hits = saved.cache.hits; cache.pages = saved.cache.pages; cache.answers = saved.cache.answers as typeof cache.answers } // newer runs keep the raw model answers: replay those exactly
-const t = await runResearch(router, makeAsk(router, cache, { manual: false }), cache, { topic: saved.topic, primaryQueries: false, maxSources: 20 })
+const t = await runResearch(router, makeAsk(router, cache, { manual: false }), cache, { topic: saved.topic, primaryQueries: false, maxSources: Number(process.env.MAXSRC ?? 20) })
 const by = (st: string) => t.facts.filter((f) => f.status === st).length
 console.log(`provider calls made: ${calls}`)
 console.log(`sources: ${t.sources.length}  (${t.sources.map((s) => `${s.id} ${s.domain} [${TIER_LABEL[s.tier]}${s.thin ? ', thin ' + s.text.length + ' chars' : ''}${s.counts ? '' : ', NOT counted'}]`).join('; ')})`)

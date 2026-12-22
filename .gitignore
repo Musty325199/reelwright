@@ -43,3 +43,4 @@ Thumbs.db
 core/runs/
 jobs/*/out/
 jobs/models/
+jobs/*/local/

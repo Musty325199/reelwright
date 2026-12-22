@@ -6,7 +6,7 @@ export type RenderFormat = 'short' | 'long'
 export interface FormatSpec { width: number; height: number; fps: number; maxSceneSec: number; captionChars: number }
 export const FORMATS: Record<RenderFormat, FormatSpec> = {
   short: { width: 1080, height: 1920, fps: 30, maxSceneSec: 3.5, captionChars: 22 },
-  long: { width: 1920, height: 1080, fps: 30, maxSceneSec: 6, captionChars: 44 },
+  long: { width: 1920, height: 1080, fps: 30, maxSceneSec: 6, captionChars: 38 },
 }
 export interface RenderSentence { text: string; kind?: 'claim' | 'framing'; beat?: string; factIds?: string[] }
 export interface License { title: string; creator?: string; license: string; url: string; source: string }
@@ -15,6 +15,7 @@ export type Visual =
   | { kind: 'video'; query: string; file?: string; license?: License }
   | { kind: 'clip'; file: string; label: string }
   | { kind: 'graphic'; label: string }
+  | { kind: 'card'; card: 'title' | 'document' | 'quote' | 'counter' | 'drawn' | 'clip_slot'; text: string; kicker?: string }
 export interface CaptionChunk { text: string; start: number; end: number }
 export interface Scene { index: number; start: number; end: number; duration: number; sentence: number; text: string; captions: CaptionChunk[]; visual: Visual }
 export interface PlanOptions { format: RenderFormat; topic: string; /** seconds of voice per sentence, from the TTS engine */ durations: number[]; gap?: number
@@ -34,12 +35,17 @@ export function visualQuery(text: string, topic: string, avoid: string[] = []): 
 }
 
 /** Split a sentence into caption chunks of at most `max` characters, timed in proportion to their length across [start, end]. */
-export function captionChunks(text: string, start: number, end: number, max: number): CaptionChunk[] {
-  const words = text.trim().split(/\s+/).filter(Boolean); const parts: string[] = []; let cur = ''
-  for (const w of words) { if (cur && (cur + ' ' + w).length > max) { parts.push(cur); cur = w } else cur = cur ? `${cur} ${w}` : w }
-  if (cur) parts.push(cur)
-  const total = parts.reduce((s, p) => s + p.length, 0) || 1; let t = start
-  return parts.map((p) => { const d = ((end - start) * p.length) / total; const c = { text: p, start: t, end: t + d }; t += d; return c })
+export function captionChunks(text: string, start: number, end: number, max: number, maxWords = 5): CaptionChunk[] {
+  const words = text.trim().split(/\s+/).filter(Boolean); const parts: string[][] = []; let cur: string[] = []
+  for (const w of words) { if (cur.length && (cur.length >= maxWords || (cur.join(' ') + ' ' + w).length > max)) { parts.push(cur); cur = [w] } else cur.push(w) }
+  if (cur.length) parts.push(cur)
+  // never leave a single word on its own: join it to the previous beat when that still fits, else take a word from it
+  for (let i = parts.length - 1; i > 0; i--) if (parts[i].length === 1) {
+    if (parts[i - 1].length < maxWords && (parts[i - 1].join(' ') + ' ' + parts[i][0]).length <= max * 1.3) { parts[i - 1].push(parts[i][0]); parts.splice(i, 1) }
+    else if (parts[i - 1].length > 2) parts[i].unshift(parts[i - 1].pop() as string)
+  }
+  const strs = parts.map((p) => p.join(' ')); const total = strs.reduce((s, p) => s + p.length, 0) || 1; let t = start
+  return strs.map((p) => { const d = ((end - start) * p.length) / total; const c = { text: p, start: t, end: t + d }; t += d; return c })
 }
 
 /** One scene per sentence; a sentence longer than the format's limit is split into several scenes so no picture stays up too long. Visuals rotate video / image, the user's clip goes where asked. */
@@ -66,8 +72,8 @@ export const totalSeconds = (scenes: Scene[]) => (scenes.length ? scenes[scenes.
 const ts = (s: number) => { const cs = Math.round(s * 100); const h = Math.floor(cs / 360000), m = Math.floor((cs % 360000) / 6000), sec = Math.floor((cs % 6000) / 100); return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}` }
 /** ASS subtitle file for the whole video (captions are burned in by ffmpeg's subtitles filter). */
 export function toAss(scenes: Scene[], format: RenderFormat): string {
-  const { width, height } = FORMATS[format]; const size = format === 'short' ? 74 : 56; const margin = format === 'short' ? 360 : 90
-  const head = `[Script Info]\nScriptType: v4.00+\nPlayResX: ${width}\nPlayResY: ${height}\nWrapStyle: 2\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Cap,Arial,${size},&H00FFFFFF,&H000000FF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,5,1,2,60,60,${margin},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
+  const { width, height } = FORMATS[format]; const size = format === 'short' ? 92 : 62; const margin = format === 'short' ? 420 : 110; const mL = format === 'short' ? 70 : 160; const mR = format === 'short' ? 190 : 160; const outline = format === 'short' ? 9 : 5
+  const head = `[Script Info]\nScriptType: v4.00+\nPlayResX: ${width}\nPlayResY: ${height}\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Cap,Arial,${size},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,${outline},3,2,${mL},${mR},${margin},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
   const esc = (s: string) => s.replace(/\\/g, '').replace(/[{}]/g, '').replace(/\n/g, ' ')
   return head + [...new Map(scenes.flatMap((s) => s.captions).map((c) => [`${c.start}|${c.end}|${c.text}`, c] as const)).values()].map((c) => `Dialogue: 0,${ts(c.start)},${ts(c.end)},Cap,,0,0,0,,${esc(c.text)}`).join('\n') + '\n'
 }

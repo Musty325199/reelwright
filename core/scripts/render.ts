@@ -4,13 +4,13 @@
 import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { createRouter, MemoryStore, planScenes, toAss, creditsText, totalSeconds, FORMATS, scriptHash, type RenderFormat, type RenderSentence, type Scene, type Asset } from '../src'
+import { createRouter, MemoryStore, planScenes, toAss, creditsText, totalSeconds, FORMATS, scriptHash, type RenderFormat, type RenderSentence, type Scene, type Asset, intentFor, judgeAsset, type ShotIntent } from '../src'
 
 const argv = process.argv.slice(2); const jobPath = resolve(argv.find((a) => !a.startsWith('--')) ?? '')
 const flag = (n: string) => { const i = argv.indexOf(`--${n}`); return i < 0 ? undefined : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : 'true') }
 if (!existsSync(jobPath)) { console.error('usage: render.ts <job.json>'); process.exit(2) }
-interface Job { id: string; format: RenderFormat; topic: string; technical_test?: boolean; sentences: (RenderSentence & { kind?: 'claim' | 'framing'; factIds?: string[] })[]
-  avoidNames?: string[]; clip?: { file: string; sentence?: number; label?: string }; voice?: { engine?: string; name?: string }; approval?: { jobId: string; scriptHash: string } }
+interface Job { id: string; format: RenderFormat; topic: string; title?: string; technical_test?: boolean; sentences: (RenderSentence & { kind?: 'claim' | 'framing'; factIds?: string[] })[]
+  avoidNames?: string[]; clip?: { file?: string; sentence?: number; label?: string; trimStart?: number; cropX?: number; keepAudio?: boolean; duck?: number }; voice?: { engine?: string; name?: string }; approval?: { jobId: string; scriptHash: string } }
 const job: Job = JSON.parse(readFileSync(jobPath, 'utf8')); const jobDir = dirname(jobPath); const outDir = join(jobDir, 'out'); const work = join(outDir, 'work')
 mkdirSync(work, { recursive: true })
 const log = (...a: unknown[]) => console.log('[render]', ...a)
@@ -47,63 +47,129 @@ if (engine === 'kokoro') {
 }
 const durations = texts.map((_, i) => probe(wav(i))); log('voice engine:', engine, 'durations', durations.map((d) => d.toFixed(1)).join(' '))
 
-// 4. plan
-const fmt = job.format; const spec = FORMATS[fmt]; const gap = 0.3
-const scenes: Scene[] = planScenes(job.sentences, { format: fmt, topic: job.topic, durations, gap, avoidNames: job.avoidNames, clip: job.clip ? { ...job.clip, file: resolve(jobDir, job.clip.file) } : undefined })
-if (job.clip && !existsSync(resolve(jobDir, job.clip.file))) { log('clip not found, using stock for that scene:', job.clip.file); for (const s of scenes) if (s.visual.kind === 'clip') s.visual = { kind: 'video', query: job.topic } }
-
-// 5. assets through the provider router (Pixabay needs its key; Wikimedia Commons needs none; engine graphic is the last fallback)
+// provider router (Pixabay needs its key; Wikimedia Commons needs none) and a downloader
 const router = createRouter({ store: new MemoryStore(), ctx: { fetch, env, now: () => Date.now() } as never })
 const dl = async (url: string, to: string) => { const r = await fetch(url, { headers: { 'user-agent': 'Reelwright-render/0.1' } }); if (!r.ok) throw new Error(`download ${r.status}`); writeFileSync(to, Buffer.from(await r.arrayBuffer())) }
-const used = new Set<string>()
+
+// 4. plan: timing from the voice, one shot intent per sentence
+const fmt = job.format; const spec = FORMATS[fmt]; const gap = 0.3
+const clipSentence = job.clip ? (job.clip.sentence ?? 1) : -1
+let clipFile: string | undefined
+if (job.clip) {
+  const local = resolve(jobDir, job.clip.file ?? 'local/clip.mp4')
+  if (process.env.CLIP_URL) { clipFile = join(work, 'clip_dl.mp4'); try { await dl(process.env.CLIP_URL, clipFile); log('clip downloaded at render time (address not logged)') } catch { clipFile = undefined; log('clip download failed') } }
+  else if (existsSync(local)) clipFile = local
+}
+const scenes: Scene[] = planScenes(job.sentences, { format: fmt, topic: job.topic, durations, gap, avoidNames: job.avoidNames })
+const intents = job.sentences.map((s, i) => intentFor(s.text, i, { topic: job.topic, avoidNames: job.avoidNames, clipSlot: i === clipSentence }))
+
+// 5. choose a visual for every scene. Stock only when its own title/tags pass the relevance check; otherwise a labelled card.
+interface Choice { scene: number; sentence: number; text: string; mode: string; visual: string; why: string; query?: string; asset?: { id: string; title?: string; tags?: string[]; license: string; creator?: string; page?: string }; matched?: string[]; rejected: { title: string; reason: string }[]; weak?: string; move?: string }
+const choices: Choice[] = []; const used = new Set<string>(); const cache = new Map<string, Asset[]>()
+const search = async (kind: 'stock_video' | 'stock_image', query: string) => { const k = `${kind}|${query}`; if (cache.has(k)) return cache.get(k)!; let r: Asset[] = []; try { r = (await router.run<{ query: string; max: number }, Asset[]>(kind, { query, max: 15 }, { jobId: job.id })).output.filter((a) => a.kind !== 'engine') } catch (e) { log(`${kind} "${query}":`, mask(String((e as Error).message)).slice(0, 120)) } cache.set(k, r); return r }
+const num = (t: string) => /\$\s?\d[\d,.]*(?:\s?(?:million|billion))?|\b\d[\d,.]*\s?(?:%|percent|million|billion)?/.exec(t)?.[0]?.trim()
+const cardFor = (t: Intent, text: string): Scene['visual'] => {
+  const card = t.fallback === 'clip_slot' ? 'clip_slot' : t.fallback
+  if (card === 'clip_slot') return { kind: 'card', card, text: 'nothing uploaded', kicker: 'clip slot' }
+  if (card === 'title') return { kind: 'card', card, text: (job.title ?? job.topic).toUpperCase(), kicker: job.technical_test ? 'pipeline test' : '' }
+  if (card === 'counter') return { kind: 'card', card, text: num(text) ?? '', kicker: 'by the numbers' }
+  if (card === 'quote') return { kind: 'card', card, text: (/["“]([^"”]+)["”]/.exec(text)?.[1] ?? text), kicker: 'quote' }
+  if (card === 'document') return { kind: 'card', card, text: t.proper.filter((p) => !/^\d{4}$/.test(p)).slice(0, 2).join(' · ') || t.subject.slice(0, 2).join(' · '), kicker: 'from the record' }
+  return { kind: 'card', card: 'drawn', text: '', kicker: '' }
+}
+type Intent = ShotIntent
+let moveN = 0
 for (const sc of scenes) {
-  const v = sc.visual; if (v.kind !== 'image' && v.kind !== 'video') continue
-  let done = false
-  for (const kind of v.kind === 'video' ? ['stock_video', 'stock_image'] as const : ['stock_image', 'stock_video'] as const) {
-    if (done) break
-    try {
-      const assets = (await router.run<{ query: string; max: number }, Asset[]>(kind, { query: v.query, max: 6 }, { jobId: job.id })).output.filter((a) => a.kind !== 'engine' && !used.has(a.id))
-      for (const a of assets) {
+  const it = intents[sc.sentence]; const ch: Choice = { scene: sc.index, sentence: sc.sentence, text: sc.text, mode: it.mode, visual: '', why: it.why, rejected: [] }
+  if (it.mode === 'clip_slot') {
+    if (clipFile) { sc.visual = { kind: 'clip', file: clipFile, label: job.clip?.label ?? 'Your clip' }; ch.visual = 'your clip'; ch.why = 'The clip slot: your uploaded clip plays here.' }
+    else { sc.visual = cardFor(it, sc.text); ch.visual = 'placeholder card (clip slot: nothing uploaded)'; ch.why = 'The clip slot, and no clip is uploaded, so a labelled placeholder is shown instead of random stock.' }
+  } else if (it.mode === 'card') { sc.visual = cardFor(it, sc.text); ch.visual = `${it.fallback} card` }
+  else {
+    const order = sc.index % 2 === 0 ? ['stock_video', 'stock_image'] as const : ['stock_image', 'stock_video'] as const
+    let found = false
+    outer: for (const q of it.queries) for (const kind of order) {
+      for (const a of await search(kind, q)) {
+        if (used.has(a.id)) continue
+        const v = judgeAsset(a, it)
+        if (!v.ok) { if (ch.rejected.length < 6) ch.rejected.push({ title: `${a.title ?? a.id}`.slice(0, 70), reason: v.reason }); continue }
         const ext = a.kind === 'video' ? 'mp4' : /\.png/i.test(a.url) ? 'png' : 'jpg'; const f = join(work, `asset${sc.index}.${ext}`)
         try { await dl(a.url, f) } catch { continue }
-        used.add(a.id); sc.visual = { kind: a.kind === 'video' ? 'video' : 'image', query: v.query, file: f, license: { title: `${a.id.split(':')[0][0].toUpperCase()}${a.id.split(':')[0].slice(1)} ${a.kind === 'video' ? 'video' : 'photo'}`, creator: a.creator, license: a.license + (a.attribution ? '' : ''), url: a.pageUrl ?? a.url, source: a.id.split(':')[0] } }; done = true; break
+        used.add(a.id); found = true
+        sc.visual = { kind: a.kind === 'video' ? 'video' : 'image', query: q, file: f, license: { title: `${a.id.split(':')[0][0].toUpperCase()}${a.id.split(':')[0].slice(1)} ${a.kind === 'video' ? 'video' : 'photo'}`, creator: a.creator, license: a.license, url: a.pageUrl ?? a.url, source: a.id.split(':')[0] } }
+        ch.visual = `${a.kind === 'video' ? 'stock video' : 'stock photo'}`; ch.query = q; ch.matched = v.matched; ch.asset = { id: a.id, title: a.title, tags: a.tags?.slice(0, 8), license: a.license, creator: a.creator, page: a.pageUrl }
+        ch.why = `Query "${q}"; ${v.reason}.`
+        if (it.setting.length && !v.matched.some((m) => it.setting.includes(m))) ch.weak = `does not match the setting (${it.setting.join(', ')}); matches ${v.matched.join(', ')}`
+        break outer
       }
-    } catch (e) { log(`scene ${sc.index} ${kind}:`, mask(String((e as Error).message)).slice(0, 140)) }
+    }
+    if (!found) { sc.visual = cardFor(it, sc.text); ch.visual = `${it.fallback} card (fallback)`; ch.why = `No stock result passed the relevance check for ${it.queries.map((q) => `"${q}"`).join(', ')}; used a ${it.fallback} card instead.`; ch.weak = 'no licensed stock matched; card used' }
   }
-  if (!done) { sc.visual = { kind: 'graphic', label: v.query }; log(`scene ${sc.index}: no licensed asset found for "${v.query}", using an original graphic`) }
+  choices.push(ch)
 }
 
-// 6. one segment per scene
+// 6. one segment per scene. Stills and stock clips get a slow move; the same move never runs twice in a row. Cards have their own motion.
 const W = spec.width, H = spec.height, FPS = spec.fps
-const fit = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=${FPS},format=yuv420p`
 const enc = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-an']
+const MOVES = ['push', 'panR', 'pull', 'tiltU', 'panL', 'tiltD'] as const
+const assHead = (extra = '') => `[Script Info]\nScriptType: v4.00+\nPlayResX: ${W}\nPlayResY: ${H}\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: K,Arial,${Math.round(W * 0.04)},&H00D9D9D9,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1\nStyle: T,Arial,${Math.round(W * 0.1)},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,4,2,5,0,0,0,1\nStyle: D,Arial,${Math.round(W * 0.075)},&H00222222,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\nStyle: DK,Arial,${Math.round(W * 0.04)},&H00555555,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1\n${extra}\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
+const hms = (x: number) => `0:00:${x.toFixed(2).padStart(5, '0')}`
+const cardSegment = (sc: Scene, v: Extract<Scene['visual'], { kind: 'card' }>, out: string) => {
+  const d = sc.duration; const paper = v.card === 'document'; const cx = Math.round((W - (fmt === 'short' ? 120 : 0)) / 2) + 35; const cy = Math.round(H * (fmt === 'short' ? 0.40 : 0.42))
+  const esc = (s: string) => s.replace(/[\\{}]/g, '').replace(/\n/g, ' ')
+  const fx = `{\\an5\\pos(${cx},${cy})\\fad(300,0)\\t(0,${d.toFixed(2)},\\fscx106\\fscy106)}`; const kx = `{\\an5\\pos(${cx},${cy - Math.round(H * 0.075)})\\fad(300,0)}`
+  const ev: string[] = []
+  const size = v.card === 'counter' ? Math.round(W * 0.2) : v.card === 'clip_slot' ? Math.round(W * 0.085) : v.text.length > 26 ? Math.round(W * 0.07) : Math.round(W * 0.1)
+  if (v.kicker) ev.push(`Dialogue: 0,${hms(0)},${hms(d)},${paper ? 'DK' : 'K'},,0,0,0,,${kx}${esc(v.kicker.toUpperCase())}`)
+  if (v.text) ev.push(`Dialogue: 0,${hms(0)},${hms(d)},${paper ? 'D' : 'T'},,0,0,0,,${fx}{\\fs${size}}${v.card === 'quote' ? '“' + esc(v.text) + '”' : esc(v.text)}`)
+  if (v.card === 'clip_slot') ev.push(`Dialogue: 0,${hms(0)},${hms(d)},K,,0,0,0,,{\\an5\\pos(${cx},${cy + Math.round(H * 0.1)})}upload a clip to play it here`)
+  writeFileSync(join(work, `card${sc.index}.ass`), assHead() + ev.join('\n') + '\n')
+  const [c0, c1] = paper ? ['0xf2ead8', '0xded3b8'] : v.card === 'clip_slot' ? ['0x2b2b2b', '0x111111'] : v.card === 'drawn' ? ['0x1b2a49', '0x0b132b'] : ['0x14213d', '0x0b132b']
+  const frame = v.card === 'clip_slot' ? `,drawbox=x=${Math.round(W * 0.08)}:y=${Math.round(H * 0.18)}:w=${Math.round(W * 0.84)}:h=${Math.round(H * 0.44)}:color=white@0.6:t=6` : ''
+  ff(['-f', 'lavfi', '-i', `gradients=s=${W}x${H}:d=${d.toFixed(3)}:c0=${c0}:c1=${c1}:speed=0.03:rate=${FPS}`, '-t', d.toFixed(3), '-vf', `format=yuv420p${frame},subtitles=card${sc.index}.ass`, ...enc, out], work)
+}
+const moveFilter = (mv: typeof MOVES[number], d: number, amp: number, still: boolean) => {
+  const D = d.toFixed(3); const cover = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
+  if (mv === 'push' || mv === 'pull') { const z = mv === 'push' ? `(1+${amp}*t/${D})` : `(1+${amp}-${amp}*t/${D})`; return `${cover},scale=w='trunc(iw*${z}/2)*2':h='trunc(ih*${z}/2)*2':eval=frame,crop=${W}:${H}` }
+  const big = `scale=${Math.round(W * (1 + amp))}:${Math.round(H * (1 + amp))}:force_original_aspect_ratio=increase`; void still
+  const xy = { panR: `x='(iw-ow)*t/${D}':y='(ih-oh)/2'`, panL: `x='(iw-ow)*(1-t/${D})':y='(ih-oh)/2'`, tiltU: `x='(iw-ow)/2':y='(ih-oh)*(1-t/${D})'`, tiltD: `x='(iw-ow)/2':y='(ih-oh)*t/${D}'` }[mv]
+  return `${big},crop=${W}:${H}:${xy}`
+}
 scenes.forEach((sc, i) => {
-  const out = join(work, `seg${String(i).padStart(3, '0')}.mp4`); const d = sc.duration.toFixed(3); const v = sc.visual
-  if (v.kind === 'image' && v.file) {
-    const frames = Math.ceil(sc.duration * FPS); const dir = i % 2 === 0 ? 'min(zoom+0.0006,1.18)' : 'if(eq(on,0),1.18,max(zoom-0.0006,1.0))'
-    ff(['-loop', '1', '-i', v.file, '-vf', `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2},zoompan=z='${dir}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${W}x${H}:fps=${FPS},format=yuv420p`, '-frames:v', String(frames), ...enc, out])
-  } else if ((v.kind === 'video' || v.kind === 'clip') && v.file) {
-    ff(['-stream_loop', '-1', '-i', v.file, '-t', d, '-vf', fit, ...enc, out])
-  } else { // original graphic: a dark gradient with the search words, never a stock asset
-    const label = (v.kind === 'graphic' ? v.label : '').replace(/[^\w ]/g, '')
-    ff(['-f', 'lavfi', '-i', `gradients=s=${W}x${H}:d=${d}:c0=0x14213d:c1=0x0b132b:speed=0.02:rate=${FPS}`, '-t', d, '-vf', 'format=yuv420p', ...enc, out])
-    void label
-  }
+  const out = join(work, `seg${String(i).padStart(3, '0')}.mp4`); const d = sc.duration.toFixed(3); const v = sc.visual; const ch = choices[i]
+  if (v.kind === 'card') cardSegment(sc, v, out)
+  else if (v.kind === 'clip') {
+    const c = job.clip!; const ax = Math.min(1, Math.max(0, c.cropX ?? 0.5)); const first = scenes.find((s) => s.visual.kind === 'clip')!; const trim = Math.max(0, c.trimStart ?? 0) + (sc.start - first.start)
+    ff(['-ss', String(trim), '-stream_loop', '-1', '-i', v.file, '-t', d, '-vf', `fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}:x='(iw-ow)*${ax}':y='(ih-oh)/2',setsar=1,format=yuv420p`, ...enc, out])
+  } else if ((v.kind === 'image' || v.kind === 'video') && v.file) {
+    const mv = MOVES[moveN++ % MOVES.length]; ch.move = mv; const amp = v.kind === 'image' ? 0.16 : 0.10
+    const src = v.kind === 'image' ? ['-loop', '1', '-framerate', String(FPS), '-i', v.file] : ['-stream_loop', '-1', '-i', v.file]
+    ff([...src, '-t', d, '-vf', `fps=${FPS},${moveFilter(mv, sc.duration, amp, v.kind === 'image')},setsar=1,format=yuv420p`, ...enc, out])
+  } else throw new Error(`scene ${i} has no visual`)
 })
 writeFileSync(join(work, 'list.txt'), scenes.map((_, i) => `file 'seg${String(i).padStart(3, '0')}.mp4'`).join('\n'))
 ff(['-f', 'concat', '-safe', '0', '-i', join(work, 'list.txt'), '-c', 'copy', join(work, 'video_only.mp4')])
 
-// 7. voice track on the same timeline as the scenes, captions burned in, final mux
+// 7. voice track on the scene timeline; the clip's own sound is ducked under the voice; captions burned in
 const ins = texts.flatMap((_, i) => ['-i', wav(i)]); const filt = texts.map((_, i) => `[${i}:a]aresample=24000,apad=whole_dur=${(durations[i] + gap).toFixed(3)}[a${i}]`).join(';') + ';' + texts.map((_, i) => `[a${i}]`).join('') + `concat=n=${texts.length}:v=0:a=1[aout]`
 ff([...ins, '-filter_complex', filt, '-map', '[aout]', '-ac', '1', join(work, 'voice.wav')])
+let audioIn = 'voice.wav'; const clipScenes = scenes.filter((s) => s.visual.kind === 'clip'); const clipScene = clipScenes[0]
+if (clipScene && clipScene.visual.kind === 'clip' && (job.clip?.keepAudio ?? true) && probeHasAudio(clipScene.visual.file)) {
+  const c = job.clip!; const total = totalSeconds(scenes)
+  ff(['-ss', String(Math.max(0, c.trimStart ?? 0)), '-t', (clipScenes[clipScenes.length - 1].end - clipScene.start).toFixed(3), '-i', clipScene.visual.file, '-af', `aresample=24000,apad=whole_dur=${(clipScenes[clipScenes.length - 1].end - clipScene.start).toFixed(3)},adelay=${Math.round(clipScene.start * 1000)}:all=1,apad=whole_dur=${total.toFixed(3)},atrim=0:${total.toFixed(3)}`, '-ac', '1', join(work, 'clipaudio.wav')])
+  ff(['-i', 'voice.wav', '-i', 'clipaudio.wav', '-filter_complex', `[0:a]asplit=2[v1][v2];[1:a]volume=${c.duck === undefined ? 0.9 : 0.9}[ca];[ca][v2]sidechaincompress=threshold=0.02:ratio=12:attack=15:release=400:makeup=1[duck];[v1][duck]amix=inputs=2:normalize=0:duration=first[m]`, '-map', '[m]', '-ac', '1', 'mixed.wav'], work)
+  audioIn = 'mixed.wav'
+}
 writeFileSync(join(work, 'captions.ass'), toAss(scenes, fmt))
 const finalOut = join(outDir, 'video.mp4')
-ff(['-i', 'video_only.mp4', '-i', 'voice.wav', '-vf', 'subtitles=captions.ass', '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-shortest', '../video.mp4'], work)
+ff(['-i', 'video_only.mp4', '-i', audioIn, '-vf', 'subtitles=captions.ass', '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-shortest', '../video.mp4'], work)
 
-// 8. credits and manifest
+// 8. credits, manifest and the data the contact sheet is built from
 const credits = creditsText(scenes); writeFileSync(join(outDir, 'credits.txt'), credits + (credits ? '\n' : ''))
-const kinds: Record<string, number> = {}; for (const s of scenes) kinds[s.visual.kind] = (kinds[s.visual.kind] ?? 0) + 1
-const manifest = { id: job.id, format: fmt, technical_test: !!job.technical_test, voice_engine: engine, seconds: +probe(finalOut).toFixed(2), planned_seconds: +totalSeconds(scenes).toFixed(2), width: W, height: H, fps: FPS,
-  scenes: scenes.map((s) => ({ i: s.index, start: +s.start.toFixed(2), end: +s.end.toFixed(2), sentence: s.sentence, visual: s.visual.kind, source: 'license' in s.visual && s.visual.license ? s.visual.license : undefined, clip: s.visual.kind === 'clip' ? s.visual.label : undefined })), visual_kinds: kinds }
+const kinds: Record<string, number> = {}; for (const c of choices) kinds[c.visual.replace(/ \(fallback\)/, '')] = (kinds[c.visual.replace(/ \(fallback\)/, '')] ?? 0) + 1
+writeFileSync(join(outDir, 'choices.json'), JSON.stringify(scenes.map((s, i) => ({ ...choices[i], start: +s.start.toFixed(2), end: +s.end.toFixed(2), intent: intents[s.sentence] })), null, 2))
+const manifest = { id: job.id, format: fmt, technical_test: !!job.technical_test, voice_engine: engine, seconds: +probe(finalOut).toFixed(2), planned_seconds: +totalSeconds(scenes).toFixed(2), width: W, height: H, fps: FPS, visual_kinds: kinds, weak_shots: choices.filter((c) => c.weak).length,
+  scenes: scenes.map((s, i) => ({ i, start: +s.start.toFixed(2), end: +s.end.toFixed(2), sentence: s.sentence, visual: choices[i].visual, move: choices[i].move, source: 'license' in s.visual && s.visual.license ? s.visual.license : undefined })) }
 writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2))
 log('done', finalOut, `${manifest.seconds}s`, JSON.stringify(kinds))
+function probeHasAudio(f: string) { return spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', f], { encoding: 'utf8' }).stdout.trim().length > 0 }

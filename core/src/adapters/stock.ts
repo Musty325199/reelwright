@@ -21,7 +21,7 @@ export const pixabayVideo = httpAdapter<StockIn, Asset[]>({
   id: 'pixabay_video', label: 'Pixabay (video)', capability: 'stock_video', envKeys: ['PIXABAY_API_KEY'], cacheTtlMs: 24 * 3600_000,
   limitHint: { limit: 100, period: 'minute', note: '100 requests per 60 s; responses must be cached 24 h' },
   build: (i, env) => ({ url: `https://pixabay.com/api/videos/?key=${env.PIXABAY_API_KEY}&q=${encodeURIComponent(i.query)}&per_page=${Math.max(i.max ?? 8, 3)}` }),
-  parse: (j) => (j.hits ?? []).map((v: any) => { const f = v.videos?.large?.url ? v.videos.large : v.videos?.medium; return f?.url && A({ id: `pixabay:${v.id}`, kind: 'video', url: f.url, pageUrl: v.pageURL, creator: v.user, license: 'Pixabay Content License', licenseUrl: 'https://pixabay.com/service/license-summary/', attribution: `Video by ${v.user} on Pixabay`, width: f.width, height: f.height, duration: v.duration }) }).filter(Boolean),
+  parse: (j) => (j.hits ?? []).map((v: any) => { const f = v.videos?.large?.url ? v.videos.large : v.videos?.medium; return f?.url && A({ id: `pixabay:${v.id}`, kind: 'video', title: String(v.tags ?? ''), tags: String(v.tags ?? '').split(',').map((x: string) => x.trim()).filter(Boolean), url: f.url, pageUrl: v.pageURL, creator: v.user, license: 'Pixabay Content License', licenseUrl: 'https://pixabay.com/service/license-summary/', attribution: `Video by ${v.user} on Pixabay`, width: f.width, height: f.height, duration: v.duration }) }).filter(Boolean),
 })
 /** Always-available last resort: tells the engine to draw motion graphics itself. */
 const engineGraphics = (cap: 'stock_video' | 'stock_image'): Adapter<StockIn, Asset[]> => ({
@@ -38,19 +38,19 @@ export const openverse = httpAdapter<StockIn, Asset[]>({
   // Anonymous use is treated as 10 searches per day (user decision 2026-12-22, from a live smoke run) with 24 h caching until registration is decided. The docs do not publish numbers.
   limitHint: { limit: 10, period: 'day', note: 'anonymous, observed; unverified in the docs' }, cacheTtlMs: 24 * 3600_000,
   build: (i, env) => ({ url: `https://api.openverse.org/v1/images/?q=${encodeURIComponent(i.query)}&page_size=${i.max ?? 8}&license_type=commercial,modification&mature=false`, init: env.OPENVERSE_TOKEN ? { headers: { authorization: `Bearer ${env.OPENVERSE_TOKEN}` } } : undefined }),
-  parse: (j) => (j.results ?? []).map((r: any) => A({ id: `openverse:${r.id}`, kind: 'image', url: r.url, pageUrl: r.foreign_landing_url, thumb: r.thumbnail, creator: r.creator, creatorUrl: r.creator_url, license: `CC ${String(r.license).toUpperCase()} ${r.license_version ?? ''}`.trim(), licenseUrl: r.license_url, attribution: r.attribution ?? `${r.title} by ${r.creator ?? 'unknown'}`, width: r.width, height: r.height })),
+  parse: (j) => (j.results ?? []).map((r: any) => A({ id: `openverse:${r.id}`, kind: 'image', title: r.title, tags: (r.tags ?? []).map((t: any) => t.name).filter(Boolean), url: r.url, pageUrl: r.foreign_landing_url, thumb: r.thumbnail, creator: r.creator, creatorUrl: r.creator_url, license: `CC ${String(r.license).toUpperCase()} ${r.license_version ?? ''}`.trim(), licenseUrl: r.license_url, attribution: r.attribution ?? `${r.title} by ${r.creator ?? 'unknown'}`, width: r.width, height: r.height })),
 })
 export const pexelsImage = httpAdapter<StockIn, Asset[]>({
   id: 'pexels_image', label: 'Pexels (image)', capability: 'stock_image', envKeys: ['PEXELS_API_KEY'],
   limitHint: { limit: 200, period: 'hour' }, quota: pexelsQuota,
   build: (i, env) => ({ url: `https://api.pexels.com/v1/search?query=${encodeURIComponent(i.query)}&per_page=${i.max ?? 8}${i.orientation ? `&orientation=${i.orientation}` : ''}`, init: { headers: { authorization: env.PEXELS_API_KEY! } } }),
-  parse: (j) => (j.photos ?? []).map((p: any) => A({ id: `pexels:${p.id}`, kind: 'image', url: p.src?.large2x ?? p.src?.original, pageUrl: p.url, thumb: p.src?.medium, creator: p.photographer, creatorUrl: p.photographer_url, license: 'Pexels License', licenseUrl: 'https://www.pexels.com/license/', attribution: `Photo by ${p.photographer} on Pexels`, width: p.width, height: p.height })),
+  parse: (j) => (j.photos ?? []).map((p: any) => A({ id: `pexels:${p.id}`, kind: 'image', title: p.alt, tags: [], url: p.src?.large2x ?? p.src?.original, pageUrl: p.url, thumb: p.src?.medium, creator: p.photographer, creatorUrl: p.photographer_url, license: 'Pexels License', licenseUrl: 'https://www.pexels.com/license/', attribution: `Photo by ${p.photographer} on Pexels`, width: p.width, height: p.height })),
 })
 export const pixabayImage = httpAdapter<StockIn, Asset[]>({
   id: 'pixabay_image', label: 'Pixabay (image)', capability: 'stock_image', envKeys: ['PIXABAY_API_KEY'], cacheTtlMs: 24 * 3600_000,
   limitHint: { limit: 100, period: 'minute' },
   build: (i, env) => ({ url: `https://pixabay.com/api/?key=${env.PIXABAY_API_KEY}&q=${encodeURIComponent(i.query)}&image_type=photo&per_page=${Math.max(i.max ?? 8, 3)}` }),
-  parse: (j) => (j.hits ?? []).map((h: any) => A({ id: `pixabay:${h.id}`, kind: 'image', url: h.largeImageURL, pageUrl: h.pageURL, thumb: h.webformatURL, creator: h.user, license: 'Pixabay Content License', licenseUrl: 'https://pixabay.com/service/license-summary/', attribution: `Image by ${h.user} on Pixabay`, width: h.imageWidth, height: h.imageHeight })),
+  parse: (j) => (j.hits ?? []).map((h: any) => A({ id: `pixabay:${h.id}`, kind: 'image', title: String(h.tags ?? ''), tags: String(h.tags ?? '').split(',').map((x: string) => x.trim()).filter(Boolean), url: h.largeImageURL, pageUrl: h.pageURL, thumb: h.webformatURL, creator: h.user, license: 'Pixabay Content License', licenseUrl: 'https://pixabay.com/service/license-summary/', attribution: `Image by ${h.user} on Pixabay`, width: h.imageWidth, height: h.imageHeight })),
 })
 /** Pexels has paused new key issuance and Coverr needs an emailed request: neither is in a chain (user rule: only instant self-serve, no card). Pexels adapters stay for existing-key holders and are reachable only by passing them explicitly. */
 export const DISABLED_STOCK: Adapter[] = [pexelsVideo, pexelsImage]

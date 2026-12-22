@@ -38,7 +38,7 @@ export function parseCommons(j: any, kind: 'image' | 'video', max: number): Asse
     const author = text(v('Attribution')) || text(v('Artist')) || 'unknown author'
     const title = (p.title as string).replace(/^File:/, '')
     out.push({
-      id: `commons:${p.pageid}`, kind, url: kind === 'image' ? (ii.thumburl ?? ii.url) : ii.url, pageUrl: ii.descriptionurl, thumb: ii.thumburl, creator: author, license: licence, licenseUrl: v('LicenseUrl'),
+      id: `commons:${p.pageid}`, kind, title: title.replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' '), tags: (text(v('Categories')) ?? '').split('|').map((x) => x.trim()).filter(Boolean).concat(text(v('ImageDescription')) ? [text(v('ImageDescription')) as string] : []), url: kind === 'image' ? (ii.thumburl ?? ii.url) : ii.url, pageUrl: ii.descriptionurl, thumb: ii.thumburl, creator: author, license: licence, licenseUrl: v('LicenseUrl'),
       attribution: `${title.replace(/\.[a-z0-9]+$/i, '')} by ${author}, ${licence}, via Wikimedia Commons`, width: ii.thumbwidth ?? ii.width, height: ii.thumbheight ?? ii.height,
       label: `Wikimedia Commons · ${licence}${/SA/.test(licence) ? ' (share-alike)' : ''} · ${author.slice(0, 60)}`,
     })

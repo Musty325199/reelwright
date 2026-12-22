@@ -7,6 +7,10 @@ on:
         description: 'Path to the job file'
         default: 'jobs/test20/job.json'
         required: true
+      clip_url:
+        description: 'Optional: direct https link to your clip, fetched at render time (never committed). Leave empty for none.'
+        default: ''
+        required: false
       tts:
         description: 'Voice engine (kokoro, silent)'
         default: 'kokoro'
@@ -33,9 +37,14 @@ jobs:
         uses: actions/cache@v4
         with: { path: jobs/models, key: kokoro-model-files-v1.1 }
       - run: cd core && npm ci
+      - name: Mask the clip link
+        env:
+          CLIP_URL: ${{ inputs.clip_url }}
+        run: if [ -n "$CLIP_URL" ]; then echo "::add-mask::$CLIP_URL"; fi
       - name: Render
         env:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          CLIP_URL: ${{ inputs.clip_url }}
         run: |
           cd core && npx tsx scripts/render.ts ../${{ inputs.job }} --tts ${{ inputs.tts }}
       - uses: actions/upload-artifact@v4
@@ -45,4 +54,5 @@ jobs:
             jobs/**/out/video.mp4
             jobs/**/out/credits.txt
             jobs/**/out/manifest.json
+            jobs/**/out/choices.json
           retention-days: 7
