@@ -81,6 +81,7 @@ jobs:
             jobs/**/out/choices.json
             jobs/**/out/shots.json
             jobs/**/out/contact.html
+            jobs/**/out/thumbs/*.jpg
           retention-days: 7
       - name: Attach to a release
         if: inputs.publish_release

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { TextArea, RadioCards, Segmented } from '../components/controls'
 import { Header, Page } from '../components/Shell'
 import { EmptyState, ErrorState } from '../components/States'
@@ -20,10 +20,11 @@ export const Projects = () => (<><Header kicker="Reelwright" title="Projects" />
   <EmptyState art="strip" title="No real videos yet" body="Your videos will queue up here, with where each one stands." action={start} /></Page></>)
 
 export const NewVideo = () => {
-  const [topic, setTopic] = useState(''); const [fmt, setFmt] = useState<'short' | 'long'>('short'); const [sent, setSent] = useState(false)
+  const [params] = useSearchParams(); const [topic, setTopic] = useState(params.get('topic') ?? ''); const [fmt, setFmt] = useState<'short' | 'long'>('short'); const [sent, setSent] = useState(false)
   return (
     <><Header kicker="Step 1 of 3" title="New video" /><Page>
       <form className="grid gap-5 max-w-xl" onSubmit={(e) => { e.preventDefault(); setSent(true) }}>
+        <Link to="/project/topics" className="btn quiet justify-self-start">Not sure? Find topics for your channel</Link>
         <TextArea label="Topic" value={topic} onChange={setTopic} rows={3} placeholder="What is the video about, in a sentence?" error={sent && !topic.trim() ? 'Write a topic first.' : undefined} />
         <RadioCards label="Format" value={fmt} onChange={setFmt} options={[{ value: 'short', label: 'Short', sub: '9:16 · 25-58s' }, { value: 'long', label: 'Long form', sub: '16:9' }]} />
         <p className="text-muted">Niche profile: research suggests one, you can edit it before anything is written.</p>

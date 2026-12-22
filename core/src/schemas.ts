@@ -27,6 +27,10 @@ export const SCHEMAS = {
       } } },
     },
   },
+  topicIdeas: {
+    type: 'object', required: ['topics'],
+    properties: { topics: { type: 'array', minItems: 3, maxItems: 10, items: { type: 'object', required: ['title', 'story', 'whyFits'], properties: { title: { type: 'string', minLength: 6, maxLength: 120 }, story: { type: 'string', minLength: 12, maxLength: 260 }, whyFits: { type: 'string', minLength: 8, maxLength: 220 } } } } },
+  },
   packaging: {
     type: 'object', required: ['hooks', 'titles'],
     properties: {

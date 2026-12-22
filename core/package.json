@@ -7,6 +7,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "smoke": "tsx scripts/smoke.ts",
+    "topics": "tsx scripts/topics.ts",
     "diag:gemini": "tsx scripts/gemini-diag.ts",
     "live": "tsx scripts/live-research.ts",
     "replay": "tsx scripts/replay-kodak.ts",
