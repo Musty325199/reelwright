@@ -66,7 +66,18 @@ Legend: [x] done and verified by running it, [~] in progress (only one), [ ] lef
 - [x] Settings: Fonts option (Studio / Easy to read = Atkinson Hyperlegible body), persisted.
 - [ ] Bottom bar vs home indicator from Home Screen icon, airplane-mode offline: you will report. Bar unchanged.
 - [x] Live research run (Kodak, Tavily + Gemini + Groq): worked end to end. Found and fixed: Gemini rejected our claims schema ("too many states" - size constraints now stripped for the request, Ajv still enforces them), Groq output cut at 3000 tokens (8 claims max per page, 4000 cap), YouTube watch page was fetched as a source (now blocked + test), a fact could show 0 origins. Known gaps: disputes not detected across differently-worded topics (Legal500 $6.24B assets vs two sources $5.1B); same figure in different wording is not merged, so most facts stay single-source; frameandfocal.com looks low quality. Raw run in core/runs (git-ignored).
-- [ ] Phase 4: script + approval (next).
+- [x] Launch images: 393x852 @3x is in the list (exact media queries in app/index.html lines 23-24, light and dark). Waiting for your delete-and-re-add check.
+
+## Fact-engine fixes before Phase 4 (your 9-point list, 2026-12-22)
+- [x] 1 Disputes by entity + metric + period (program finds them from the quote, not the model's topic wording): facts become `disputed`, both values and sources shown, script check blocks either as fact and allows only "sources differ: X says A, Y says B" with both values.
+- [x] 2 Number/date/percent normalisation (core/src/values.ts): "$6.75 billion" = "6.751 billion dollars" = "$6,751,000,000"; dates in any notation; merged within rounding, original wording kept; values that truly differ stay separate.
+- [x] 3 Source tiers (core/src/sources.ts, editable lists): primary / major / reference / not rated / low quality; low never counts as an origin and never confirms alone (status `low_quality`, left out of the script); tier shown on every fact; extra queries for filings, court records and official releases; primary sources read first.
+- [x] 4 Thin pages (<500 chars) flagged and not counted as an origin.
+- [x] 5 Offline replay of the saved Kodak run (`npm run replay`, 0 provider calls) + labelled fixtures (tests/factrules.test.ts, tests/values.test.ts); mutation-checked (thin rule, dispute rule).
+- [x] 6 Gemini: second 503 skips to the next provider and puts Gemini on a 90 s cooldown, counted in its counters (test).
+- [x] 7 docs/LIMITS.md + KEYS.md updated (Groq per-model limits, Commons).
+- [x] 8 see above.
+- [ ] 9 Phase 4: script + approval (next, in progress after commit).
 
 ## Phase 6 SPEC (from you, 2026-12-22; supersedes every earlier Phase 6 / image note)
 Goal: videos that look made for their niche, with real imagery and footage; charts/diagrams only as support; long form driven by pictures and clips cut to narration.

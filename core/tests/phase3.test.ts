@@ -48,7 +48,7 @@ describe('manual LLM mode', () => {
       expect(reply.ok).toBe(true); if (reply.ok) s.cache.answers[e.key] = reply.value
     }
     const table = await s.run()
-    expect(byAnchor(table, '$480,000').status).toBe('confirmed')
+    expect(byAnchor(table, '$480,000').status).toBe('disputed'); expect(byAnchor(table, '310').status).toBe('confirmed')
     expect(s.log.search).toBe(searchesBefore); expect(s.log.fetch).toBe(fetchesBefore) // resume never re-searched or re-fetched
   })
   it('one automatic repair attempt, then manual', async () => {
@@ -72,7 +72,7 @@ describe('research verification (business fixture)', () => {
   })
   it('confirms only when two INDEPENDENT sources state it; a syndicated copy is not a second source', async () => {
     const t = await setup(BUSINESS).run(); const sale = byAnchor(t, '$480,000')
-    expect(sale.status).toBe('confirmed')
+    expect(sale.status).toBe('disputed') // still two independent origins, but a rival figure exists
     const groups = new Set(sale.support.map((s) => s.group)); expect(groups.size).toBe(2); expect(sale.support.length).toBe(3)
     const founded = byAnchor(t, '2014'); expect(founded.status).toBe('single_source') // newswire + its syndicated copy only
     expect(t.risks.some((r) => r.kind === 'syndicated')).toBe(true)
@@ -83,8 +83,8 @@ describe('research verification (business fixture)', () => {
     expect(t.rejected).toEqual([expect.objectContaining({ reason: expect.stringContaining('quote does not appear') })]); expect(t.risks.some((r) => r.kind === 'rejected_claims')).toBe(true)
   })
   it('flags the $480,000 vs $500,000 disagreement instead of picking one', async () => {
-    const t = await setup(BUSINESS).run(); expect(t.disputes).toHaveLength(1); expect(t.disputes[0].topic).toBe('sale price')
-    expect(t.risks.some((r) => r.kind === 'disputed' && r.message.includes('$500,000'))).toBe(true); expect(byAnchor(t, '$500,000').status).toBe('single_source')
+    const t = await setup(BUSINESS).run(); expect(t.disputes).toHaveLength(1); expect(t.disputes[0].topic).toContain('sale price')
+    expect(t.risks.some((r) => r.kind === 'disputed' && r.message.includes('$500,000'))).toBe(true); expect(byAnchor(t, '$500,000').status).toBe('disputed'); expect(byAnchor(t, '$480,000').status).toBe('disputed')
   })
   it('a bare year on a thin page is not confirmed by pages that merely mention that year', async () => {
     const t = await setup(BUSINESS).run(); const f = byAnchor(t, '2021') ; expect(f.status).not.toBe('confirmed'); expect(f.issues.join(' ')).toMatch(/very short/)
@@ -109,8 +109,8 @@ describe('script check (business fixture)', () => {
   const framing = (text: string): ScriptSentence => ({ text, factIds: [], kind: 'framing' })
   const rule = (r: ReturnType<typeof checkScript>, name: string) => r.errors.filter((e) => e.rule === name)
   it('passes a clean script and lists nothing', async () => {
-    const t = await setup(BUSINESS).run(); const sale = byAnchor(t, '$480,000'); const staff = byAnchor(t, '310')
-    const r = checkScript([framing('So what actually happened next?'), claim('Lantern Holdings bought StreamNest for $480,000 on March 3, 2021.', [sale.id]), claim(`The company laid off 310 employees, as reported by ${staff.reportedBy}.`, [staff.id])], t)
+    const t = await setup(BUSINESS).run(); const sale = byAnchor(t, '$480,000'); const rival = byAnchor(t, '$500,000'); const staff = byAnchor(t, '310')
+    const r = checkScript([framing('So what actually happened next?'), claim('Sources differ on the price: Newswire Example says $480,000 and Cloud Ledger Example says $500,000.', [sale.id, rival.id]), claim(`The company laid off 310 employees, as reported by ${staff.reportedBy}.`, [staff.id])], t)
     expect(r.errors).toEqual([]); expect(r.ok).toBe(true)
   })
   it('blocks a number that is not in the cited facts, and says which', async () => {
@@ -126,9 +126,9 @@ describe('script check (business fixture)', () => {
     expect(rule(checkScript([claim('Lantern Holdings bought StreamNest.', [sale.id])], unv), 'unverified_fact')).toHaveLength(1)
   })
   it('requires "reported by <publisher>" for single-source facts', async () => {
-    const t = await setup(BUSINESS).run(); const staff = byAnchor(t, '310')
-    expect(rule(checkScript([claim('The company laid off 310 employees.', [staff.id])], t), 'single_source_wording')).toHaveLength(1)
-    expect(rule(checkScript([claim(`The company laid off 310 employees, reported by ${staff.reportedBy}.`, [staff.id])], t), 'single_source_wording')).toHaveLength(0)
+    const t = await setup(BUSINESS).run(); const users = byAnchor(t, '2.4 million'); expect(users.status).toBe('single_source')
+    expect(rule(checkScript([claim('At its peak it had 2.4 million registered users.', [users.id])], t), 'single_source_wording')).toHaveLength(1)
+    expect(rule(checkScript([claim(`At its peak it had 2.4 million registered users, reported by ${users.reportedBy}.`, [users.id])], t), 'single_source_wording')).toHaveLength(0)
   })
   it('blocks an invented name and an invented quote', async () => {
     const t = await setup(BUSINESS).run(); const sale = byAnchor(t, '$480,000')

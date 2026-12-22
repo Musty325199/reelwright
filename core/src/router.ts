@@ -29,7 +29,7 @@ export interface RunResult<O> { output: O; provider: string; label: string; cach
 export interface ProviderStatus {
   id: string; label: string; capability: Capability
   state: 'ok' | 'cooling' | 'no_key' | 'disabled'
-  quota: QuotaInfo; lastError?: Counter['lastError']; coolingUntil?: number; calls: number; failures: number; note?: string
+  quota: QuotaInfo; lastError?: Counter['lastError']; coolingUntil?: number; calls: number; failures: number; cooldowns?: number; note?: string
 }
 
 async function hash(s: string): Promise<string> {
@@ -79,6 +79,7 @@ export class Router {
       case 'quota': until = err.opts.retryAfterMs ? now + err.opts.retryAfterMs : a.limitHint ? nextReset(a.limitHint, now) : now + 60 * 60_000; break
       case 'auth': until = now + 60 * 60_000; break
       case 'timeout': case 'server': case 'network':
+        if (err.opts.cooldownMs) { until = now + err.opts.cooldownMs; break }
         if (consecutive >= (this.o.transientThreshold ?? 2)) until = now + (this.o.transientCooldownMs ?? 2 * 60_000)
         break
       default: break // empty / bad_request / unavailable: try next, do not cool the provider
@@ -149,6 +150,7 @@ export class Router {
         const err = e instanceof ProviderError ? e : new ProviderError(isAbort(e) ? 'timeout' : 'network', (e as Error)?.message ?? String(e))
         c.calls++; c.fail++; c.lastError = { kind: err.kind, message: err.message, at: this.now() }
         if (err.kind === 'rate_limit' || err.kind === 'quota') c.usedInPeriod++ // a 429 still consumed a slot on most providers
+        if (err.opts.cooldownMs) { c.cooldowns = (c.cooldowns ?? 0) + 1; c.lastCooldownUntil = this.now() + err.opts.cooldownMs }
         await this.o.store.set(`counter:${a.id}`, c)
         await this.openBreaker(a, err)
         await this.log({ at: this.now(), jobId: opts.jobId, capability: cap, provider: a.id, ok: false, kind: err.kind, reason: err.message, ms: this.now() - t0, inputHash })
@@ -170,7 +172,7 @@ export class Router {
       const c = await this.counter(a); const br = await this.o.store.get<BreakerState>(`breaker:${a.id}`)
       const cooling = !!br && br.openUntil > this.now()
       const state: ProviderStatus['state'] = !this.configured(a) ? 'no_key' : a.enabled && !a.enabled(this.o.ctx.env) ? 'disabled' : cooling ? 'cooling' : 'ok'
-      out.push({ id: a.id, label: a.label, capability: cap, state, quota: this.quotaFor(a, c), lastError: c.lastError, coolingUntil: cooling ? br!.openUntil : undefined, calls: c.calls, failures: c.fail, note: state === 'disabled' ? a.disabledReason : a.limitHint?.note })
+      out.push({ id: a.id, label: a.label, capability: cap, state, quota: this.quotaFor(a, c), lastError: c.lastError, coolingUntil: cooling ? br!.openUntil : undefined, calls: c.calls, failures: c.fail, cooldowns: c.cooldowns, note: state === 'disabled' ? a.disabledReason : a.limitHint?.note })
     }
     return out
   }

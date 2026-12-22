@@ -24,7 +24,7 @@ export const FixtureBanner = () => (
 export default function Research() {
   const st = useStage(); const { state, submit } = useResearch(st.niche, st.manual); const [detail, setDetail] = useState<Fact | null>(null)
   const table = state.phase === 'ready' ? state.table : null
-  const counts = useMemo(() => table ? { c: table.facts.filter((f) => f.status === 'confirmed').length, s: table.facts.filter((f) => f.status === 'single_source').length, u: table.facts.filter((f) => f.status === 'unverified').length } : null, [table])
+  const counts = useMemo(() => table ? { c: table.facts.filter((f) => f.status === 'confirmed').length, s: table.facts.filter((f) => f.status === 'single_source').length, u: table.facts.filter((f) => f.status === 'unverified' || f.status === 'low_quality').length, d: table.facts.filter((f) => f.status === 'disputed').length } : null, [table])
   return (
     <><Header kicker={NICHES[st.niche].name} title="Research" back="/" /><Page>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 max-w-3xl">
@@ -36,9 +36,10 @@ export default function Research() {
         {state.phase === 'error' && <ErrorState what="Research stopped" why={state.message} fix="Try again, or switch on manual model mode." />}
         {state.phase === 'manual' && <ManualPaste request={state.request} reason={state.reason} done={state.done} onSubmit={submit} fixtureReply={() => fixtureReplyFor(st.niche, state.request)} />}
         {table && counts && (<>
-          <div className="card grid grid-cols-3 divide-x-2 divide-[var(--c-line)]" role="group" aria-label="Fact counts">
+          <div className="card grid grid-cols-2 min-[400px]:grid-cols-4 divide-x-2 divide-[var(--c-line)] [&>.stat:nth-child(3)]:max-[399px]:border-l-0 [&>.stat:nth-child(n+3)]:max-[399px]:border-t-2 [&>.stat:nth-child(n+3)]:max-[399px]:border-[var(--c-line)]" role="group" aria-label="Fact counts">
             <div className="stat"><b style={{ color: 'var(--c-success)' }}>{counts.c}</b><span className="label-caps">Confirmed</span></div>
             <div className="stat"><b style={{ color: 'var(--c-warning)' }}>{counts.s}</b><span className="label-caps">One source</span></div>
+            <div className="stat"><b style={{ color: 'var(--c-error)' }}>{counts.d}</b><span className="label-caps">Disputed</span></div>
             <div className="stat"><b style={{ color: 'var(--c-error)' }}>{counts.u}</b><span className="label-caps">Unverified</span></div>
           </div>
           <WhatCouldBeWrong table={table} />

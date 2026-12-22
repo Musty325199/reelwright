@@ -104,9 +104,30 @@ Every adapter's request/response shape was re-read from the official reference; 
 - Wikimedia pageviews: endpoint and mandatory User-Agent documented; response field names and rate limits were NOT shown on the page read, so the demand adapter's `items[].views` is unverified.
 
 ## Stock chains (2026-12-22, user rule: instant self-serve, no card, no email)
-stock_video = Pixabay -> engine-drawn graphics. stock_image = Openverse -> Pixabay -> engine-drawn graphics.
+stock_video = Pixabay -> Wikimedia Commons -> engine-drawn graphics. stock_image = Pixabay -> Wikimedia Commons -> Openverse (treated as 10 searches/day, cached) -> engine-drawn graphics.
 
 ## Gemini live check (2026-12-22, real key, masked output)
 - Network fine (DNS 17 ms, TCP 46-152 ms, ListModels 200 in 631 ms, 54 models support generateContent). The earlier smoke timeout was NOT network or the adapter: the big Flash models are overloaded. gemini-3.8-flash answered 503 "high demand" after 38 s; gemini-3.7-flash and gemini-3.5-flash also 503; gemini-flash-latest hung over 30 s; gemini-2.5-flash is 404 "no longer available to new users".
 - gemini-3.5-flash-lite and gemini-3.1-flash-lite answered in under 1 s (one 4 s). Default model is now gemini-3.5-flash-lite (override with GEMINI_MODEL). Adapter: 45 s per attempt, one retry on a hang or 503, 100 s total. Smoke PASS took 15.1 s on one call, so latency varies a lot.
 - Gemini TTS default model changed to gemini-3.1-flash-tts-preview (name seen in ListModels); TTS stays OFF until confirmed.
+
+## Measured on the user's keys, 2026-12-22
+
+### Groq (measured with real calls; the docs pages disagree with each other, the account's own response headers are the truth)
+- Models this key can call for chat: `openai/gpt-oss-20b`, `openai/gpt-oss-120b`, `openai/gpt-oss-safeguard-20b`, `qwen/qwen3.8-27b`, `allam-2-7b`. **Llama models are NOT available on this key.**
+- **Every chat model: 100 requests per DAY, each model with its own counter.** Tokens per MINUTE: 8,000 (gpt-oss-20b, gpt-oss-120b, qwen3.8-27b), 6,000 (allam-2-7b), 2,000 (gpt-oss-safeguard-20b, too small for research). Header meaning: `x-ratelimit-*-requests` = per day, `x-ratelimit-*-tokens` = per minute.
+- Registered as three providers with separate counters: `groq` (gpt-oss-20b), `groq_120b` (gpt-oss-120b), `groq_qwen` (qwen3.8-27b) = about 300 requests/day in total. allam (Arabic-focused) and safeguard (2K TPM) are not used. No model has a higher daily limit than another.
+- Real cost of one claim-extraction call (live Kodak run): about 2,100 tokens in and 2,600 out, so at most ONE such call per minute per Groq model (8K TPM). A second call inside the same minute got a 429 and the router moved to the next Groq model.
+- One full video needs about 15-20 model calls (about 6 claim extractions, 1 niche profile, 1 script plus up to 3 repairs, 1-2 metadata, 1 thumbnail brief). Order when a provider is out: Gemini -> Groq 20b -> Groq 120b -> Groq qwen -> OpenRouter (needs OPENROUTER_MODEL) / Workers AI -> manual mode (paste the reply).
+
+### Gemini (measured)
+- `gemini-3.5-flash-lite` answers in 1-20 s; the big Flash models return 503 "high demand" often. A 503 is retried once; on the second 503 the provider is put on a 90 s cooldown at once (counted in `cooldowns` on its counter, shown as "cooling" on the Providers screen) and the router moves on without paying two more slow tries per call.
+- Gemini rejects JSON schemas with many size constraints ("too many states for serving"); the request schema has minLength/maxItems/pattern/additionalProperties removed and our own Ajv check still enforces them on the reply.
+
+### Wikimedia Commons (no key)
+- API: `commons.wikimedia.org/w/api.php`, `action=query`, `generator=search`, namespace 6, `prop=imageinfo` with `extmetadata`. Policy: send a descriptive `User-Agent` and `Api-User-Agent` with contact info; with a compliant UA about 200 requests/minute, without one about 10/minute; at most 3 concurrent requests. Used here: `Reelwright/0.1 (https://github.com/Musty325199/reelwright; video studio tool)`.
+- Accepted licences only: CC BY, CC BY-SA, CC0, public domain. Everything else is dropped. Files with a "personality" restriction or in person categories are dropped. Each asset gets a label "Wikimedia Commons - licence - author" that goes to the provenance log and the video description. CC BY-SA is labelled "share-alike" (the label travels with the asset; do not remove it).
+- Not verified: the exact list of `mediatype` values for video; whether `origin=*` is needed in a browser (server-side calls do not need it).
+
+### Openverse registration (read, nothing registered)
+Registering needs a name, a description and a contact email; the application is limited like an anonymous user until the email is verified. Not stated anywhere I could read: approval wait, card, phone, numeric limits. Treated as 10 searches/day with 24 h caching; smoke test skips it unless `--only openverse`.

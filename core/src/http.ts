@@ -6,6 +6,8 @@ export function parseRetryAfter(h: Headers, now: number): number | undefined {
   const d = Date.parse(v); return Number.isNaN(d) ? undefined : Math.max(d - now, 0)
 }
 
+/** A provider that answers 503 twice in a row (original try + the one retry) is overloaded: skip it for this long instead of paying two more slow tries on every call. */
+export const OVERLOAD_COOLDOWN_MS = 90_000
 export interface HttpSpec<I, O> {
   id: string; label: string; capability: Capability; envKeys: string[]
   limitHint?: LimitHint; cacheTtlMs?: number; timeoutMs?: number
@@ -62,7 +64,7 @@ export function httpAdapter<I, O>(s: HttpSpec<I, O>): Adapter<I, O> {
       if (!res.ok) {
         const body = (await res.text().catch(() => '')).slice(0, 300)
         const kind = s.classify?.(res.status, body) ?? classifyStatus(res.status, body)
-        throw new ProviderError(kind, `${s.label} HTTP ${res.status}${body ? `: ${body}` : ''}`, { status: res.status, retryAfterMs: parseRetryAfter(res.headers, ctx.now()) })
+        throw new ProviderError(kind, `${s.label} HTTP ${res.status}${body ? `: ${body}` : ''}`, { status: res.status, retryAfterMs: parseRetryAfter(res.headers, ctx.now()), ...(s.retry && res.status === 503 ? { cooldownMs: OVERLOAD_COOLDOWN_MS } : {}) })
       }
       let json: any
       try { json = await res.json() } catch { throw new ProviderError('server', `${s.label} returned invalid JSON`) }

@@ -1,5 +1,6 @@
 import type { Fact, FactsTable, LegalStatus } from './research'
 import { includesLiteral, norm, numbersIn } from './text'
+import { containsValue } from './values'
 
 export interface ScriptSentence { text: string; factIds: string[]; kind: 'claim' | 'framing'; beat?: string; intent?: string }
 export interface Issue { sentence: number; rule: string; message: string }
@@ -50,8 +51,17 @@ export function checkScript(sentences: ScriptSentence[], table: FactsTable, o: {
     } else {
       if (!facts.length && s.factIds.length === 0) err(n, 'no_fact_ids', 'Claim sentence cites no fact IDs.')
       for (const f of facts) if (f.status === 'unverified') err(n, 'unverified_fact', `Cites ${f.id}, which is unverified and must be left out.`)
-      const ft = facts.map(factText).join(' ')
-      for (const x of new Set(nums)) if (!includesLiteral(ft, x)) err(n, 'number_not_in_facts', `"${x}" does not appear in the cited facts (${s.factIds.join(', ') || 'none'}).`)
+      for (const f of facts) if (f.status === 'low_quality') err(n, 'low_quality_fact', `Cites ${f.id}, which rests only on low-quality sources (${f.support.map((x) => x.domain).join(', ')}). It must be left out.`)
+      // A disputed fact may only be written as "sources differ: A says X, B says Y" with BOTH values.
+      for (const f of facts) if (f.status === 'disputed') {
+        const d = table.disputes.find((x) => x.topic === f.dispute)
+        const both = d ? d.values.filter((v) => includesLiteral(s.text, v.display) || containsValue(s.text, v.display)).length >= 2 : false
+        if (!(d && both && /\bsources? (?:differ|disagree)\b/i.test(s.text) && /\b(?:says|said|reports|reported|reads|puts|gives|lists)\b/i.test(s.text)))
+          err(n, 'disputed_fact', `${f.id} is disputed (${d ? d.values.map((v) => `${v.sources[0].domain} says ${v.display}`).join('; ') : 'sources disagree'}). Do not state either value as fact; write "sources differ: ${d ? d.values.map((v) => `${v.sources[0].domain} says ${v.display}`).join(', ') : 'X says A, Y says B'}".`)
+      }
+      const dtext = facts.map((f) => (f.status === 'disputed' ? table.disputes.find((x) => x.topic === f.dispute) : undefined)).filter(Boolean).map((d) => d!.values.map((v) => `${v.display} ${v.sources.map((z) => z.domain).join(' ')}`).join(' ')).join(' ')
+      const ft = `${facts.map(factText).join(' ')} ${dtext}`
+      for (const x of new Set(nums)) if (!includesLiteral(ft, x) && !containsValue(ft, x)) err(n, 'number_not_in_facts', `"${x}" does not appear in the cited facts (${s.factIds.join(', ') || 'none'}).`)
       for (const q of quotes) if (!facts.some((f) => includesLiteral(f.quote, q))) err(n, 'quote_not_in_facts', `Quoted text "${q.slice(0, 60)}" is not a verbatim quote in a cited fact.`)
       const needsAttribution = facts.length > 0 && facts.every((f) => f.status === 'single_source')
       if (needsAttribution) {

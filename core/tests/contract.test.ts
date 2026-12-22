@@ -1,7 +1,7 @@
 // Pins every adapter's REQUEST to what the official docs say (read 2026-12-21/22; URLs are in each adapter file's header comment).
 // These are mock-based: they prove we send what the docs describe, not that a live API accepts it.
 import { describe, expect, it } from 'vitest'
-import { gemini, openverse, pexelsVideo, ProviderError } from '../src'
+import { gemini, openverse, pexelsVideo, ProviderError, Router, MemoryStore, type Adapter } from '../src'
 import { CHAINS, makeWorld } from './world'
 
 const body = (r?: { init?: RequestInit }) => JSON.parse(String(r?.init?.body))
@@ -91,6 +91,16 @@ describe('Gemini retry (live check 2026-12-22: big Flash models answer 503 after
   })
   it('gives up after the second 503 with a server error (router then fails over)', async () => {
     const c = ctxWith(async () => new Response('x', { status: 503 })); await expect(gemini.call({ prompt: 'p' }, c, new AbortController().signal)).rejects.toMatchObject({ kind: 'server' }); expect(c.count()).toBe(2)
+  })
+  it('after the second 503 the router skips to the next provider AND cools Gemini down for later calls, recorded in its counters', async () => {
+    let geminiCalls = 0; let t = 1_000_000
+    const fetchMock = (async () => { geminiCalls++; return new Response('x', { status: 503 }) }) as unknown as typeof fetch
+    const fake: Adapter = { id: 'fake', label: 'Fake', capability: 'llm', envKeys: [], localNoQuota: true, call: async () => ({ output: { text: 'ok' } }) }
+    const r = new Router({ llm: [gemini, fake] }, { store: new MemoryStore(), ctx: { fetch: fetchMock, env: { GEMINI_API_KEY: 'k' }, now: () => t } })
+    expect((await r.run('llm', { prompt: 'a' })).provider).toBe('fake'); expect(geminiCalls).toBe(2) // original try + the one retry, then straight on
+    expect((await r.run('llm', { prompt: 'b' })).provider).toBe('fake'); expect(geminiCalls).toBe(2) // cooling: Gemini is not even tried
+    const st = (await r.status()).find((x) => x.id === 'gemini')!; expect(st.state).toBe('cooling'); expect(st.cooldowns).toBe(1)
+    t += 91_000; await r.run('llm', { prompt: 'c' }); expect(geminiCalls).toBe(4) // cooldown over: tried again
   })
   it('does not retry a 400 or a 500', async () => {
     for (const status of [400, 500]) { const c = ctxWith(async () => new Response('x', { status })); await expect(gemini.call({ prompt: 'p' }, c, new AbortController().signal)).rejects.toBeInstanceOf(ProviderError); expect(c.count()).toBe(1) }

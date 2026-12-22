@@ -22,7 +22,7 @@ Never paste a key into chat. Never commit `.env`. The browser app never receives
 | `DIFFBOT_TOKEN` | Diffbot | optional | yes | no | yes |
 | `SEARXNG_URL` | your own SearXNG instance | optional | yes | no | yes |
 | `GEMINI_API_KEY` | Google AI Studio (LLM; TTS later) | recommended | yes | only if Gemini TTS is used in the job | yes |
-| `GROQ_API_KEY` | Groq | recommended | yes | no | yes |
+| `GROQ_API_KEY` | Groq (one key serves three registered models: gpt-oss-20b, gpt-oss-120b, qwen3.8-27b; each has its own 100 requests/day and 8,000 tokens/minute) | recommended | yes | no | yes |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | OpenRouter (model id must end in `:free`) | optional | yes | no | yes |
 | `CF_ACCOUNT_ID`, `CF_API_TOKEN` | Cloudflare Workers AI | optional | yes | no | not needed (Worker has a native AI binding) |
 | `PIXABAY_API_KEY` | Pixabay (video + images) | recommended | yes | yes | yes |
@@ -61,3 +61,9 @@ npm run smoke -- --only groq --verbose
 ```
 
 Each line shows PASS/FAIL/SKIP, the HTTP status and what came back. A missing key is SKIP, not a failure. Output never contains a key: values from `.env` are masked and URLs are printed without their query string. `--verbose` shows the start of a provider's error body and the top-level field names of a successful response, which is how I will check the open mismatches (429 bodies for Exa, Firecrawl and Gemini; OpenRouter rate-limit headers; Workers AI response field) once your first keys work. Render is a read-only check and never starts a workflow.
+
+## Provider facts measured with the first real keys (2026-12-22)
+- **Groq**: 100 requests per DAY per model (separate counters), 8,000 tokens per MINUTE; Llama models are not available on this key. Registered: `groq` = gpt-oss-20b, `groq_120b`, `groq_qwen`. See LIMITS.md for the call budget of one video.
+- **Wikimedia Commons**: no key. Needs the descriptive User-Agent already set in the adapter; accepts only CC BY, CC BY-SA, CC0 and public domain.
+- **Openverse**: not registered; works anonymously at about 10 searches/day. `npm run smoke` skips it unless you pass `--only openverse`.
+- **Replay without spending quota**: `cd core && npm run replay` re-runs the fact checks on the pages saved by the last live run (`core/runs/`, git-ignored). It makes no provider calls.

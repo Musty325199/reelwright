@@ -2,7 +2,7 @@ export type Capability = 'search' | 'fetch' | 'llm' | 'stock_video' | 'stock_ima
 export type ErrorKind = 'rate_limit' | 'quota' | 'timeout' | 'empty' | 'auth' | 'server' | 'network' | 'bad_request' | 'unavailable'
 
 export class ProviderError extends Error {
-  constructor(public kind: ErrorKind, message: string, public opts: { status?: number; retryAfterMs?: number } = {}) { super(message); this.name = 'ProviderError' }
+  constructor(public kind: ErrorKind, message: string, public opts: { status?: number; retryAfterMs?: number; /** open the provider's breaker for this long straight away (overloaded provider) */ cooldownMs?: number } = {}) { super(message); this.name = 'ProviderError' }
 }
 
 export type Period = 'minute' | 'hour' | 'day' | 'month'
@@ -69,6 +69,8 @@ export interface Counter {
   periodStart: number; usedInPeriod: number
   lastError?: { kind: ErrorKind; message: string; at: number }
   lastOkAt?: number; quota?: QuotaInfo
+  /** times the provider was put on cooldown at once (second 503 in a row) and until when the latest one lasts */
+  cooldowns?: number; lastCooldownUntil?: number
 }
 export interface Provenance {
   at: number; jobId?: string; capability: Capability; provider: string; ok: boolean

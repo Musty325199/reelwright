@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { AlertTriangle, Check, ChevronDown, CircleDot, Copy, FileWarning, Link2Off, ShieldQuestion, UserRound, Ban } from 'lucide-react'
-import { isNeutralRole, type Fact, type FactsTable, type Person, type Risk, type Source } from '@core'
+import { isNeutralRole, TIER_LABEL, type Tier, type Fact, type FactsTable, type Person, type Risk, type Source } from '@core'
 
 export function Chip({ tone, icon, children }: { tone: 'ok' | 'warn' | 'bad' | 'plain'; icon?: ReactNode; children: ReactNode }) {
   return <span className={`chip chip-${tone}`}>{icon}{children}</span>
@@ -8,7 +8,10 @@ export function Chip({ tone, icon, children }: { tone: 'ok' | 'warn' | 'bad' | '
 export const StatusChip = ({ s, groups }: { s: Fact['status']; groups?: number }) =>
   s === 'confirmed' ? <Chip tone="ok" icon={<Check size={14} strokeWidth={3} aria-hidden />}>Confirmed{groups ? ` · ${groups} sources` : ''}</Chip>
   : s === 'single_source' ? <Chip tone="warn" icon={<CircleDot size={14} aria-hidden />}>One source</Chip>
+  : s === 'disputed' ? <Chip tone="bad" icon={<AlertTriangle size={14} aria-hidden />}>Disputed</Chip>
+  : s === 'low_quality' ? <Chip tone="bad" icon={<Ban size={14} aria-hidden />}>Low quality only</Chip>
   : <Chip tone="bad" icon={<ShieldQuestion size={14} aria-hidden />}>Unverified</Chip>
+export const TierChip = ({ tier }: { tier: Tier }) => <Chip tone={tier === 'low' ? 'bad' : tier === 'primary' || tier === 'major' ? 'ok' : 'plain'}>{TIER_LABEL[tier]}</Chip>
 
 export function Disclosure({ label, count, defaultOpen, children, tone }: { label: string; count?: number; defaultOpen?: boolean; children: ReactNode; tone?: 'warn' }) {
   const [open, setOpen] = useState(!!defaultOpen)
@@ -34,10 +37,10 @@ function Highlight({ text, anchors }: { text: string; anchors: string[] }) {
 const host = (u: string) => { try { const x = new URL(u); return x.host + x.pathname } catch { return u } }
 
 export function FactCard({ fact, onOpen }: { fact: Fact; onOpen?: () => void }) {
-  const [open, setOpen] = useState(false); const groups = new Set(fact.support.map((s) => s.group)).size
+  const [open, setOpen] = useState(false); const groups = new Set(fact.support.filter((s) => s.counts).map((s) => s.group)).size
   return (
     <article className="card p-4 grid gap-3" aria-label={`${fact.id}: ${fact.claim}`}>
-      <div className="flex items-start justify-between gap-3"><span className="mono text-sm font-bold bg-surface2 px-2 py-0.5 rounded-md border border-line">{fact.id}</span><StatusChip s={fact.status} groups={fact.status === 'confirmed' ? groups : undefined} /></div>
+      <div className="flex items-start justify-between gap-3"><span className="mono text-sm font-bold bg-surface2 px-2 py-0.5 rounded-md border border-line">{fact.id}</span><span className="flex gap-1.5 flex-wrap justify-end"><StatusChip s={fact.status} groups={fact.status === 'confirmed' ? groups : undefined} /><TierChip tier={fact.tier} /></span></div>
       <p className="font-semibold text-[1.0625rem] leading-snug">{fact.claim}</p>
       <blockquote className="quote"><Highlight text={fact.quote} anchors={fact.anchors} /></blockquote>
       <p className="mono text-sm text-muted break-words">Quote from {fact.reportedBy}<br />{host(fact.url)}</p>
@@ -46,16 +49,16 @@ export function FactCard({ fact, onOpen }: { fact: Fact; onOpen?: () => void }) 
         <button type="button" className="btn quiet !min-h-11 !text-sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'} {fact.support.length} page{fact.support.length === 1 ? '' : 's'} that state it</button>
         {onOpen && <button type="button" className="btn quiet !min-h-11 !text-sm" onClick={onOpen}>Details</button>}
       </div>
-      {open && <ul className="m-0 p-0 list-none grid gap-1.5">{fact.support.map((s) => <li key={s.sourceId} className="mono text-sm break-words flex gap-2"><span className="chip chip-plain shrink-0">origin {s.group}</span><span>{host(s.url)}</span></li>)}</ul>}
+      {open && <ul className="m-0 p-0 list-none grid gap-1.5">{fact.support.map((s) => <li key={s.sourceId} className="mono text-sm break-words flex gap-2"><span className="chip chip-plain shrink-0">{s.counts ? `origin ${s.group}` : 'not counted'}</span><span>{host(s.url)} · {TIER_LABEL[s.tier]}</span></li>)}</ul>}
     </article>
   )
 }
 
 const RISK_ICON: Record<Risk['kind'], ReactNode> = {
   disputed: <AlertTriangle size={18} aria-hidden />, missing_source: <Link2Off size={18} aria-hidden />, unverified: <ShieldQuestion size={18} aria-hidden />, single_source: <CircleDot size={18} aria-hidden />,
-  syndicated: <Copy size={18} aria-hidden />, thin_page: <FileWarning size={18} aria-hidden />, rejected_claims: <Ban size={18} aria-hidden />, fixture: <AlertTriangle size={18} aria-hidden />,
+  low_quality: <Ban size={18} aria-hidden />, syndicated: <Copy size={18} aria-hidden />, thin_page: <FileWarning size={18} aria-hidden />, rejected_claims: <Ban size={18} aria-hidden />, fixture: <AlertTriangle size={18} aria-hidden />,
 }
-const RISK_LABEL: Record<Risk['kind'], string> = { disputed: 'Sources disagree', missing_source: 'Missing source', unverified: 'Unverified', single_source: 'One source only', syndicated: 'Same origin', thin_page: 'Thin page', rejected_claims: 'Rejected by the check', fixture: 'Fixture' }
+const RISK_LABEL: Record<Risk['kind'], string> = { disputed: 'Sources disagree', missing_source: 'Missing source', unverified: 'Unverified', low_quality: 'Low quality', single_source: 'One source only', syndicated: 'Same origin', thin_page: 'Thin page', rejected_claims: 'Rejected by the check', fixture: 'Fixture' }
 
 export function WhatCouldBeWrong({ table }: { table: FactsTable }) {
   const risks = table.risks.filter((r) => r.kind !== 'fixture')
@@ -64,8 +67,8 @@ export function WhatCouldBeWrong({ table }: { table: FactsTable }) {
       {table.disputes.map((d) => (
         <div key={d.topic} className="card p-4 grid gap-3" style={{ borderColor: 'var(--c-warning)' }}>
           <p className="flex items-center gap-2 font-semibold"><AlertTriangle size={18} aria-hidden style={{ color: 'var(--c-warning)' }} />Sources disagree: {d.topic}</p>
-          <div className="grid gap-2 sm:grid-cols-2">{d.values.map((v) => <div key={v.url} className="grid gap-1"><blockquote className="quote"><Highlight text={v.quote} anchors={v.anchors} /></blockquote><p className="mono text-sm text-muted break-words">{host(v.url)}</p></div>)}</div>
-          <p className="text-sm text-muted">Nothing here picks a winner. The script can say the figures differ, or leave the number out.</p>
+          <div className="grid gap-2 sm:grid-cols-2">{d.values.map((v) => <div key={v.url + v.display} className="grid gap-1"><p className="font-semibold">{v.display}</p><blockquote className="quote"><Highlight text={v.quote} anchors={v.anchors} /></blockquote><p className="mono text-sm text-muted break-words">{v.sources.map((x) => `${x.domain} (${TIER_LABEL[x.tier]})`).join(', ')}</p></div>)}</div>
+          <p className="text-sm text-muted">Nothing here picks a winner. The script may only say the sources differ and give both figures, or leave the number out.</p>
         </div>
       ))}
       <ul className="m-0 p-0 list-none grid grid-cols-[minmax(0,1fr)] gap-2">

@@ -1,16 +1,17 @@
+import { anchorPositions } from './values'
+
 /** Normalisation used for every "literally appears" check: case-insensitive, whitespace collapsed, typographic quotes/dashes flattened. No fuzzy matching. */
 export const norm = (s: string) => s
   .replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D\u201E]/g, '"').replace(/[\u2013\u2014\u2212]/g, '-')
   .replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
 export const includesLiteral = (haystack: string, needle: string) => norm(needle).length > 0 && norm(haystack).includes(norm(needle))
 
-/** all anchors occur within `window` characters of the first anchor (stops a stray "2012" elsewhere on the page counting as support) */
+/** all anchors occur within `window` characters of the first anchor (stops a stray "2012" elsewhere on the page counting as support). An anchor matches literally or as an equivalent value ("$6.75 billion" = "6.751 billion dollars"). */
 export function anchorsCoOccur(text: string, anchors: string[], window = 400): boolean {
-  const t = norm(text); const a = anchors.map(norm).filter(Boolean)
+  const t = norm(text); const a = anchors.filter((x) => norm(x))
   if (!a.length) return false
-  const pos = (needle: string) => { const out: number[] = []; let i = t.indexOf(needle); while (i >= 0 && out.length < 200) { out.push(i); i = t.indexOf(needle, i + 1) } return out }
-  const first = pos(a[0]); if (!first.length) return false
-  const rest = a.slice(1).map(pos); if (rest.some((r) => !r.length)) return false
+  const first = anchorPositions(t, a[0], norm); if (!first.length) return false
+  const rest = a.slice(1).map((x) => anchorPositions(t, x, norm)); if (rest.some((r) => !r.length)) return false
   return first.some((p) => rest.every((r) => r.some((q) => Math.abs(q - p) <= window)))
 }
 
@@ -46,7 +47,7 @@ export function contentWords(claim: string, anchors: string[]): string[] {
 export function supports(text: string, claim: string, anchors: string[], window = 400, minShare = 0.6): boolean {
   if (!anchorsCoOccur(text, anchors, window)) return false
   const words = contentWords(claim, anchors); if (!words.length) return true
-  const t = norm(text); const first = norm(anchors[0]); let ok = false; let i = t.indexOf(first)
-  while (i >= 0 && !ok) { const w = t.slice(Math.max(0, i - window), i + first.length + window); ok = words.filter((x) => w.includes(x)).length / words.length >= minShare; i = t.indexOf(first, i + 1) }
+  const t = norm(text); let ok = false
+  for (const i of anchorPositions(t, anchors[0], norm)) { if (ok) break; const w = t.slice(Math.max(0, i - window), i + norm(anchors[0]).length + window); ok = words.filter((x) => w.includes(x)).length / words.length >= minShare }
   return ok
 }

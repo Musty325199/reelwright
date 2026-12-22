@@ -57,10 +57,9 @@ export function draftScript(niche: NicheKey, kind: DraftKind, t: FactsTable): Sc
   const C = (text: string, factIds: string[], beat = 'body'): ScriptSentence => ({ text, factIds, kind: 'claim', beat }); const F = (text: string): ScriptSentence => ({ text, factIds: [], kind: 'framing', beat: 'hook' })
   if (niche === 'business') return kind === 'clean' ? [
     F('So what actually happened to StreamNest?'),
-    C('Lantern Holdings bought StreamNest for $480,000 on March 3, 2021.', id('$480,000')),
+    C(`Sources differ on the price: ${by('$480,000')} says $480,000 and ${by('$500,000')} says $500,000.`, [...id('$480,000'), ...id('$500,000')]),
     C(`The company laid off 310 employees, as reported by ${by('310')}.`, id('310')),
     C(`At its peak it had 2.4 million registered users, according to ${by('2.4 million')}.`, id('2.4 million')),
-    C(`One blog put the price at $500,000, reported by ${by('$500,000')}.`, id('$500,000')),
     F('That is the part the headlines skipped.'),
   ] : [
     F('In just 3 days everything changed.'),

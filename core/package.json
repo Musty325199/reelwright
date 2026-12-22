@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit",
     "smoke": "tsx scripts/smoke.ts",
     "diag:gemini": "tsx scripts/gemini-diag.ts",
-    "live": "tsx scripts/live-research.ts"
+    "live": "tsx scripts/live-research.ts",
+    "replay": "tsx scripts/replay-kodak.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

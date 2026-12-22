@@ -27,7 +27,7 @@ export const BUSINESS: FixtureNiche = {
   topic: 'Why StreamNest collapsed after its sale',
   publishers: { 'newswire.example': 'Newswire Example', 'businessdaily.example': 'Business Daily Example', 'syndicate.example': 'Syndicate Example', 'cloudledger.example': 'Cloud Ledger Example', 'paywalled.example': 'Paywalled Example' },
   pages: [
-    { url: 'https://newswire.example/streamnest-sale', title: 'StreamNest sold', text: `[FIXTURE] ${bq.sale} ${bq.founded} ${filler.wire}` },
+    { url: 'https://newswire.example/streamnest-sale', title: 'StreamNest sold', text: `[FIXTURE] ${bq.sale} ${bq.founded} ${bq.staff} ${filler.wire}` },
     { url: 'https://businessdaily.example/streamnest', title: 'What went wrong at StreamNest', text: `[FIXTURE] Business Daily reports that ${bq.sale} ${bq.staff} ${bq.users} ${filler.daily}` },
     // a syndicated copy of the first page under another domain: must NOT count as a second source
     { url: 'https://syndicate.example/news/streamnest-sale', title: 'StreamNest sold (syndicated)', text: `[FIXTURE] ${bq.sale} ${bq.founded} ${filler.wire}` },
@@ -39,6 +39,7 @@ export const BUSINESS: FixtureNiche = {
     'https://newswire.example/streamnest-sale': { claims: [
       { claim: 'Lantern Holdings bought StreamNest for $480,000 on March 3, 2021.', topic: 'sale price', anchors: ['$480,000', 'March 3, 2021'], quote: bq.sale },
       { claim: 'StreamNest was founded in 2014.', topic: 'founding year', anchors: ['2014'], quote: bq.founded },
+      { claim: '310 employees were laid off in the month after the sale.', topic: 'layoffs', anchors: ['310'], quote: bq.staff },
       // INVENTED by the "model": the quote is not on the page. Must be rejected.
       { claim: 'The CEO said the sale was a mistake.', anchors: ['mistake'], quote: 'The chief executive later admitted the sale was a mistake.' },
     ] },

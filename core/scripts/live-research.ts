@@ -59,7 +59,7 @@ if (table) {
   console.log('\n--- rejected by the check'); for (const x of table.rejected) console.log(`${x.sourceId}: ${x.claim.slice(0, 90)}  => ${x.reason}`)
   console.log('\n--- disputes'); for (const d of table.disputes) console.log(`${d.topic}: ${d.values.map((v) => v.anchors.join('/')).join(' vs ')}`)
   console.log('\n--- risks'); for (const r of table.risks) console.log(`[${r.kind}] ${r.message.slice(0, 150)}`)
-  mkdirSync(resolve(process.cwd(), 'runs'), { recursive: true }); writeFileSync(resolve(process.cwd(), 'runs', 'live1.json'), JSON.stringify({ topic, table, cacheKeys: Object.keys(cache.answers) }, null, 1))
+  mkdirSync(resolve(process.cwd(), 'runs'), { recursive: true }); writeFileSync(resolve(process.cwd(), 'runs', 'live1.json'), JSON.stringify({ topic, table, cache: { hits: cache.hits, pages: cache.pages, answers: cache.answers } }, null, 1))
 
   // Groq-only probe on the first fetched page: real token cost + limits for one extraction call
   const page = table.sources.find((s) => s.kind === 'page')
