@@ -65,7 +65,7 @@ describe('round 10: word gaps, long-form size, encoder cap', () => {
     expect(2 * g.lineH + 2 * pad).toBeLessThanOrEqual(H * (SAFE.long.bottom - SAFE.long.top))
     expect(g.size).toBeGreaterThanOrEqual(74) // about 7% of the frame height or more: the old 58 to 62 px looked small
   })
-  it('E1 the final encode is capped at 8 Mbps (VBV) and the manifest records the measured rate', () => {
-    const src = read('../scripts/render.ts'); expect(src).toMatch(/FINAL_ENC = \[[^\]]*'-maxrate', '8M', '-bufsize', '16M'/); expect(src).toContain('video_mbps')
+  it('E1 the final encode is video-capped at 7.5 Mbps (VBV, about 8 Mbps for the whole file) and the manifest records the measured rate', () => {
+    const src = read('../scripts/render.ts'); expect(src).toMatch(/FINAL_ENC = \[[^\]]*'-maxrate', '7500k', '-bufsize', '15M'/); expect(src).toContain('video_mbps')
   })
 })
