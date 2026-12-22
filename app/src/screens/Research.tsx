@@ -11,8 +11,8 @@ import { NICHES, fixtureReplyFor, useResearch, type NicheKey } from '../lib/phas
 import { FILTER_LABEL, filterOf, summarise, type FactFilter } from '../lib/plain'
 
 export function useStage() {
-  const [sp, setSp] = useSearchParams(); const n = sp.get('n'); const niche: NicheKey = n === 'crime' ? 'crime' : n === 'antwerp' ? 'antwerp' : 'business'; const manual = sp.get('manual') === '1' && niche !== 'antwerp'
-  const set = (p: { n?: NicheKey; manual?: boolean }) => { const x = new URLSearchParams(sp); if (p.n) { x.set('n', p.n); if (p.n === 'antwerp') x.delete('manual') } if (p.manual != null) { if (p.manual) x.set('manual', '1'); else x.delete('manual') } setSp(x, { replace: true }) }
+  const [sp, setSp] = useSearchParams(); const n = sp.get('n'); const niche: NicheKey = n === 'crime' || n === 'antwerp' || n === 'moviepass' ? n : 'business'; const manual = sp.get('manual') === '1' && !NICHES[niche].real
+  const set = (p: { n?: NicheKey; manual?: boolean }) => { const x = new URLSearchParams(sp); if (p.n) { x.set('n', p.n); if (NICHES[p.n].real) x.delete('manual') } if (p.manual != null) { if (p.manual) x.set('manual', '1'); else x.delete('manual') } setSp(x, { replace: true }) }
   return { niche, manual, set, qs: sp.toString() ? `?${sp.toString()}` : '' }
 }
 export function StageNav({ qs, extra }: { qs: string; extra?: boolean }) {
@@ -20,7 +20,7 @@ export function StageNav({ qs, extra }: { qs: string; extra?: boolean }) {
 }
 /** Says what the data on screen is. Practice examples are invented; the Antwerp example is a saved real run. */
 export const ExampleNote = ({ niche }: { niche: NicheKey }) => NICHES[niche].real
-  ? <div className="fixture-banner" role="note" style={{ background: 'var(--c-surface-2)', color: 'var(--c-text)', borderColor: 'var(--c-line-strong)' }}><FileSearch size={20} className="shrink-0 mt-0.5" aria-hidden /><p className="m-0 text-[0.9375rem]"><b>Saved real run.</b> Real web pages, read and checked on 22 Dec 2026. The script was written by a real model. Nothing is fetched or sent when you open this.</p></div>
+  ? <div className="fixture-banner" role="note" style={{ background: 'var(--c-surface-2)', color: 'var(--c-text)', borderColor: 'var(--c-line-strong)' }}><FileSearch size={20} className="shrink-0 mt-0.5" aria-hidden /><p className="m-0 text-[0.9375rem]"><b>Saved real run.</b> Real web pages, read and checked on 22 Dec 2026. {niche === 'moviepass' ? 'Research only: no script has been written. ' : 'The script was written by a real model. '}Nothing is fetched or sent when you open this.</p></div>
   : <div className="fixture-banner" role="note"><FlaskConical size={20} className="shrink-0 mt-0.5" aria-hidden /><p className="m-0 text-[0.9375rem]"><b>Practice data.</b> These pages and people are invented to test the pipeline. Nothing here is real, and nothing is sent to a model or a website.</p></div>
 export const ExamplePicker = ({ niche, onChange }: { niche: NicheKey; onChange: (n: NicheKey) => void }) => (
   <Picker label="Example" value={niche} onChange={onChange} options={(Object.keys(NICHES) as NicheKey[]).map((k) => ({ value: k, label: NICHES[k].name, sub: NICHES[k].sub }))} />

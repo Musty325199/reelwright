@@ -86,7 +86,15 @@ export interface Spread { providers: string[]; weights?: Record<string, number>;
 export interface ResearchOptions { topic: string; spread?: Spread; tiers?: Record<string, Tier>; primaryQueries?: boolean; urls?: string[]; maxSources?: number; fixture?: boolean; publishers?: Record<string, string>; jobId?: string; maxChars?: number }
 
 const EXTRACT_SYSTEM = 'Reply with ONE JSON object only, no markdown. You extract checkable claims from ONE web page. Copy quotes exactly. Never add facts, numbers, names or sources that are not in the page text. If unsure, omit the claim.'
-const claimPrompt = (src: Source, topic: string, max: number, n = 8) => `Topic: ${topic}\nsourceId: ${src.id}\nURL: ${src.url}\n\nExtract up to ${n} specific factual claims relevant to the topic from the PAGE TEXT below. For each claim give:\n- claim: one plain sentence\n- topic: a short key naming what the number/date is about (e.g. "sale price")\n- anchors: the exact strings (numbers, dates, key names) that appear in your quote\n- quote: the SHORTEST stretch of one sentence (a single clause, under 200 characters) copied word for word from the page, containing every anchor. Never join two pieces with \"...\", never reorder, never leave out words in the middle\n- sourceId: "${src.id}"\nKeep every string short. Also list in "people" (at most 6) every named person with their role and legal status as stated on the page (convicted only if the page says convicted/found guilty/sentenced), each with the quote.\n\nPAGE TEXT\n"""\n${src.text.slice(0, max)}\n"""`
+/** The part of a long page the model reads: the start for short pages; for long filings and orders the stretch richest in the topic's own words (a 10-K opens with a cover page and contents, not the story). */
+export function windowFor(text: string, topic: string, n: number): string {
+  if (text.length <= n * 1.5) return text.slice(0, n)
+  const words = [...new Set(norm(topic).split(/[^a-z0-9]+/).filter((w) => w.length >= 5 && !['collapse', 'company', 'parent', 'story'].includes(w)))].map((w) => w.slice(0, Math.max(5, w.length - 2)))
+  const low = norm(text); let best = 0, at = 0; const step = Math.max(500, Math.floor(n / 3))
+  for (let i = 0; i + n <= low.length + step; i += step) { const w = low.slice(i, i + n); const sc = words.reduce((a, x) => a + Math.min(12, w.split(x).length - 1), 0) + (/(net loss|subscri|restat|going concern|bankruptcy|chapter 7|complaint|order)/.test(w) ? 2 : 0); if (sc > best) { best = sc; at = i } }
+  return text.slice(at, at + n)
+}
+const claimPrompt = (src: Source, topic: string, max: number, n = 8) => `Topic: ${topic}\nsourceId: ${src.id}\nURL: ${src.url}\n\nExtract up to ${n} specific factual claims relevant to the topic from the PAGE TEXT below. For each claim give:\n- claim: one plain sentence\n- topic: a short key naming what the number/date is about (e.g. "sale price")\n- anchors: the exact strings (numbers, dates, key names) that appear in your quote\n- quote: the SHORTEST stretch of one sentence (a single clause, under 200 characters) copied word for word from the page, containing every anchor. Never join two pieces with \"...\", never reorder, never leave out words in the middle\n- sourceId: "${src.id}"\nKeep every string short. Also list in "people" (at most 6) every named person with their role and legal status as stated on the page (convicted only if the page says convicted/found guilty/sentenced), each with the quote.\n\nPAGE TEXT\n"""\n${windowFor(src.text, topic, max)}\n"""`
 
 function mkSource(n: number, url: string, title: string | undefined, text: string, kind: 'page' | 'snippet', o: ResearchOptions): Source {
   const c = classifySource(url, o.tiers); const thin = kind === 'page' && text.length < MIN_USEFUL_CHARS
@@ -123,10 +131,10 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
         } catch { /* optional step: the topic search already has its results */ }
       }
     }
-    // URLs the user supplied are always candidates, whichever search provider answered (the direct-fetch adapter is only a last resort)
-    if (o.urls?.length) { const have = new Set(all.map((h) => pageKey(h.url))); all.unshift(...o.urls.filter((u) => /^https?:\/\//.test(u) && !have.has(pageKey(u))).map((u) => ({ title: 'Supplied by you', url: u, snippet: '' }))) }
     cache.hits = all
   }
+  // URLs the user supplied are always candidates, whichever search provider answered (the direct-fetch adapter is only a last resort); also on a replay
+  if (o.urls?.length) { const hits = cache.hits ?? []; const have = new Set(hits.map((h) => pageKey(h.url))); const add = o.urls.filter((u) => /^https?:\/\//.test(u) && !have.has(pageKey(u))).map((u) => ({ title: 'Supplied by you', url: u, snippet: '' })); cache.hits = [...add, ...hits] }
   // Studio rule: never read YouTube pages (no scraping YouTube). Dropped before any fetch. Then primary sources first, low quality last.
   const rank = (h: SearchHit) => TIER_RANK[classifySource(h.url, o.tiers).tier]
   const uniq = [...new Map(cache.hits.filter((h) => !BLOCKED_HOSTS.test(registrableDomain(h.url)) && !/\/(audio|video|podcasts?)\//i.test(h.url)).map((h) => [pageKey(h.url), h])).values()]

@@ -1,0 +1,16 @@
+import { test, expect } from '@playwright/test'
+for (const w of [320, 390, 430]) for (const mode of ['light', 'dark'] as const) {
+  test(`MoviePass saved run @${w} ${mode}: facts, people with exact status wording`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: mode }); await page.setViewportSize({ width: w, height: 800 })
+    await page.goto('/#/project/research?n=moviepass'); await page.waitForTimeout(600)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'no horizontal overflow').toBeLessThanOrEqual(0)
+    await expect(page.getByText('Research only: no script has been written')).toBeVisible()
+    await page.screenshot({ path: `shots/moviepass-${w}-${mode}-top.png` })
+    await page.getByRole('button', { name: /People named/ }).click()
+    await expect(page.getByText('Pleaded guilty (September 16, 2024); no sentence stated on the pages read').first()).toBeVisible()
+    await expect(page.getByText(/Also written: .*Mitch Lowe/)).toBeVisible()
+    expect(await page.locator('select, input[type=checkbox]:not([aria-hidden=true]), input[type=radio]:not([aria-hidden=true])').count()).toBe(0)
+    await page.getByText('J. Mitchell Lowe').first().scrollIntoViewIfNeeded(); await page.screenshot({ path: `shots/moviepass-${w}-${mode}-people.png` })
+    await page.goto('/#/project/script?n=moviepass'); await page.waitForTimeout(500); await expect(page.getByText(/No script has been written/)).toBeVisible()
+  })
+}

@@ -101,15 +101,18 @@ export function WhatCouldBeWrong({ table }: { table: FactsTable }) {
   )
 }
 
-export const LegalChip = ({ p }: { p: Person }) => isNeutralRole(p.role) ? <Chip tone="plain">{p.role}: not accused</Chip> : p.legalStatus === 'convicted' ? <Chip tone="ok" icon={<Check size={14} strokeWidth={3} aria-hidden />}>Convicted (stated in the record)</Chip>
+export const LegalChip = ({ p }: { p: Person }) => isNeutralRole(p.role) ? <Chip tone="plain">{p.role}: not accused</Chip> : p.legalStatus === 'convicted' ? <Chip tone="ok" icon={<Check size={14} strokeWidth={3} aria-hidden />}>{p.statusText ? p.statusText.replace(/^./, (c) => c.toUpperCase()) : 'Convicted (stated in the record)'}</Chip>
   : p.legalStatus === 'acquitted' ? <Chip tone="plain">Acquitted</Chip> : <Chip tone="warn" icon={<UserRound size={14} aria-hidden />}>{p.legalStatus === 'charged' ? 'Charged' : 'Not convicted'} · say "alleged"</Chip>
 
 export function People({ people }: { people: Person[] }) {
   return (
     <Disclosure label="People named" count={people.length} hint="Their legal status, from the quote only">
       {people.map((p) => (
-        <article key={p.name} className="card p-4 grid gap-2"><p className="font-semibold m-0">{p.name} <span className="text-muted font-normal">· {p.role}</span></p>
-          <LegalChip p={p} /><blockquote className="quote">{p.quote}</blockquote></article>))}
+        <article key={p.name} className="card p-4 grid grid-cols-[minmax(0,1fr)] gap-2"><p className="font-semibold m-0">{p.name} <span className="text-muted font-normal">· {p.role}</span></p>
+          <LegalChip p={p} />{p.statusText && p.legalStatus !== 'convicted' && <p className="text-sm m-0">{p.statusText.replace(/^./, (c) => c.toUpperCase())}</p>}{p.aliases && p.aliases.length > 0 && <p className="text-sm text-muted m-0">Also written: {p.aliases.join(', ')}</p>}
+          <blockquote className="quote">{p.quote}</blockquote>
+          {p.sourceUrl && <p className="text-sm text-muted m-0 break-all">Source: {host(p.sourceUrl)}{p.statusDate ? ` · ${p.statusDate}` : ''}</p>}
+          {p.history && p.history.length > 1 && <ul className="m-0 p-0 list-none grid gap-1.5" aria-label="All status lines found">{p.history.slice(0, 5).map((h, i) => <li key={i} className="text-sm text-muted break-words"><b>{h.kind}</b> · {h.tier} · {host(h.url)} · {h.date ?? 'no date'}: “{h.sentence.slice(0, 90)}…”</li>)}</ul>}</article>))}
       <p className="text-sm text-muted m-0">"Convicted" is shown only when the quote says so, never on a model's say-so.</p>
     </Disclosure>
   )

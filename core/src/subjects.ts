@@ -140,9 +140,11 @@ export function resolvePeople(mentions: PersonMention[], sources: Source[], fact
     const history = [...shown, ...all.filter((e) => !shown.includes(e))].map((e) => ({ kind: e.kind, sourceId: e.sourceId, url: e.url, tier: e.tier, date: e.date, sentence: e.sentence }))
     const name = [...g.names].sort((a, b) => (parseName(b)?.given.length ?? 0) - (parseName(a)?.given.length ?? 0) || b.length - a.length)[0]
     const best = [...g.roles].sort((a, b) => rankTier(b.tier) - rankTier(a.tier))[0]
-    const lastRe = new RegExp(`\\b${esc(last)}\\b`, 'i'); const first = win ? win.sentence : (g.quotes.find((q) => q && lastRe.test(q)) ?? g.src[0].title ?? g.names[0])
+    const lastRe = new RegExp(`\\b${esc(last)}\\b`, 'i'); const first = win ? win.sentence : ([...g.quotes].filter((q) => q && lastRe.test(q)).sort((x, y) => y.length - x.length)[0] ?? g.src[0].title ?? g.names[0])
     people.push({ name, aliases: g.names.filter((n) => n !== name), role: best.role, legalStatus, statusText, quote: first, sourceId: win?.sourceId ?? g.src[0].id, sourceUrl: win?.url ?? g.src[0].url, statusDate: win?.date, history })
   }
+  const order = { convicted: 0, acquitted: 1, charged: 2, unconvicted: 3, unknown: 4 } as Record<string, number>
+  people.sort((a, b) => order[a.legalStatus] - order[b.legalStatus])
   return { people, excluded }
 }
 export { norm as _norm }

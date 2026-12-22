@@ -5,16 +5,20 @@ import {
 } from '@core'
 import { BUSINESS, TRUE_CRIME, ctx, fixtureChains, type FixtureNiche } from '@fixtures'
 import antwerpRun from '../data/antwerp.json'
+import moviepassRun from '../data/moviepass.json'
 
-export type NicheKey = 'business' | 'crime' | 'antwerp'
+export type NicheKey = 'business' | 'crime' | 'antwerp' | 'moviepass'
 /** `fx` is set for the invented practice examples. `real` is the saved live run on the Antwerp diamond heist (no model or website is called when it is shown). */
 export const NICHES: Record<NicheKey, { fx?: FixtureNiche; real?: boolean; topic: string; name: string; sub: string; safety: 'standard' | 'true_crime' }> = {
   business: { fx: BUSINESS, topic: BUSINESS.topic, name: 'Business collapse', sub: 'Practice example: invented company "StreamNest"', safety: 'standard' },
   crime: { fx: TRUE_CRIME, topic: TRUE_CRIME.topic, name: 'True crime', sub: 'Practice example: invented case "Harlow Creek"', safety: 'true_crime' },
+  moviepass: { real: true, topic: moviepassRun.topic, name: 'MoviePass collapse', sub: 'Real run, saved 22 Dec 2026 · research only, no script yet', safety: 'standard' },
   antwerp: { real: true, topic: antwerpRun.topic, name: 'Antwerp diamond heist', sub: 'Real run, saved 22 Dec 2026: real pages and a real model', safety: 'true_crime' },
 }
 /** The saved real run (core/runs/crime1.json, page text removed). */
 export const ANTWERP = antwerpRun as unknown as { topic: string; table: FactsTable; draft: ScriptDraft }
+export const MOVIEPASS = moviepassRun as unknown as { topic: string; table: FactsTable; draft: ScriptDraft | null }
+export const REAL_RUNS: Partial<Record<NicheKey, { table: FactsTable; draft: ScriptDraft | null }>> = { antwerp: ANTWERP, moviepass: MOVIEPASS }
 
 export type ResearchState =
   | { phase: 'loading' } | { phase: 'ready'; table: FactsTable }
@@ -26,7 +30,7 @@ export function useResearch(niche: NicheKey, manual: boolean) {
   const cache = useRef(newCache()); const router = useRef<Router | null>(null); const seq = useRef(0)
   const run = useCallback(async () => {
     const my = ++seq.current; const fx = NICHES[niche].fx
-    if (!fx) { setState({ phase: 'ready', table: ANTWERP.table }); return }
+    if (!fx) { setState({ phase: 'ready', table: REAL_RUNS[niche]!.table }); return }
     router.current ??= new Router(fixtureChains(fx), { store: new MemoryStore(), ctx: ctx() })
     try {
       const table = await runResearch(router.current, makeAsk(router.current, cache.current, { manual }), cache.current, { topic: fx.topic, fixture: true, publishers: fx.publishers })
@@ -100,7 +104,7 @@ export function useGenerated(niche: NicheKey, table: FactsTable | null, enabled:
   const [state, setState] = useState<GenState>({ phase: 'idle' })
   useEffect(() => {
     if (!enabled || !table) return; let live = true
-    if (!NICHES[niche].fx) { setState({ phase: 'ready', draft: ANTWERP.draft, raw: [] }); return }
+    if (!NICHES[niche].fx) { const d = REAL_RUNS[niche]?.draft; if (d) setState({ phase: 'ready', draft: d, raw: [] }); else setState({ phase: 'error', message: 'No script has been written for this run. The facts come first: you review them, then I write the script.' }); return }
     setState({ phase: 'running' })
     const fx = NICHES[niche].fx!; const router = new Router(fixtureChains(fx), { store: new MemoryStore(), ctx: ctx() }); const raw: RawReply[] = []
     const ask = makeAsk(router, newCache(), { onRaw: (r) => raw.push(r) }); const profile = STARTER_PRESETS.find((p) => p.id === (niche === 'crime' ? 'starter-true-crime' : 'starter-business-collapse'))!

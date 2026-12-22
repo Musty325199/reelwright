@@ -14,8 +14,8 @@ const start = <Link to="/new" className="btn accent no-underline">Start a video<
 export const Projects = () => (<><Header kicker="Reelwright" title="Projects" /><Page>
   <section className="grid gap-3 max-w-xl" aria-label="Example projects">
     <p className="label-caps">Examples: two invented, one saved real run</p>
-    {[['business', 'Why StreamNest collapsed after its sale', 'Business collapse'], ['crime', 'The Harlow Creek astrolabe theft', 'True crime'], ['antwerp', 'The 2003 Antwerp diamond heist', 'True crime · real run']].map(([n, t, k]) => (
-      <Link key={n} to={`/project/research?n=${n}`} className="card p-4 no-underline text-inherit grid gap-1 active:translate-y-0.5"><span className="label-caps">{k === 'True crime · real run' ? k : `${k} · practice`}</span><span className="font-display font-bold text-xl leading-tight">{t}</span><span className="text-muted">Research, facts table, script check</span></Link>))}
+    {[['moviepass', 'The collapse of MoviePass', 'Business collapse · real run, facts to review'], ['business', 'Why StreamNest collapsed after its sale', 'Business collapse'], ['crime', 'The Harlow Creek astrolabe theft', 'True crime'], ['antwerp', 'The 2003 Antwerp diamond heist', 'True crime · real run']].map(([n, t, k]) => (
+      <Link key={n} to={`/project/research?n=${n}`} className="card p-4 no-underline text-inherit grid gap-1 active:translate-y-0.5"><span className="label-caps">{/real run/.test(k) ? k : `${k} · practice`}</span><span className="font-display font-bold text-xl leading-tight">{t}</span><span className="text-muted">Research, facts table, script check</span></Link>))}
   </section>
   <EmptyState art="strip" title="No real videos yet" body="Your videos will queue up here, with where each one stands." action={start} /></Page></>)
 

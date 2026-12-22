@@ -1,0 +1,25 @@
+name: Voice samples
+# Renders one short neutral sentence in each listed Kokoro voice and attaches the WAV files to a release, so they can be played on a phone. Nothing about any video is used.
+on:
+  workflow_dispatch:
+    inputs:
+      voices: { description: 'Comma-separated Kokoro voice ids', required: true, default: 'af_heart,af_bella' }
+      text: { description: 'Sentence to read', required: false, default: 'This is a short sample of the narration voice, read at the speed the video will use. It says nothing about any real person or event.' }
+permissions:
+  contents: write
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: sudo apt-get update -q && sudo apt-get install -y -q espeak-ng
+      - run: pip install -q -U kokoro-onnx soundfile
+      - uses: actions/cache@v4
+        with: { path: models, key: kokoro-model-files-v1.1 }
+      - env: { TEXT: '${{ inputs.text }}', VOICES: '${{ inputs.voices }}' }
+        run: python render/voice_samples.py "$TEXT" out "$VOICES"
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "voice-samples-${{ github.run_id }}" out/*.wav --title "Voice samples ${{ github.run_id }}" --notes "Kokoro voices: ${{ inputs.voices }}. Judge by ear; the model docs give only training-data grades."
