@@ -8,14 +8,14 @@ export const FORMATS: Record<RenderFormat, FormatSpec> = {
   short: { width: 1080, height: 1920, fps: 30, maxSceneSec: 3.5, captionChars: 22 },
   long: { width: 1920, height: 1080, fps: 30, maxSceneSec: 6, captionChars: 38 },
 }
-export interface RenderSentence { text: string; kind?: 'claim' | 'framing'; beat?: string; factIds?: string[] }
+export interface RenderSentence { /** where the sentence's fact came from, shown on document and quote cards as "Source: ..." */ source?: string; text: string; kind?: 'claim' | 'framing'; beat?: string; factIds?: string[] }
 export interface License { title: string; creator?: string; license: string; url: string; source: string }
 export type Visual =
   | { kind: 'image'; query: string; file?: string; license?: License }
   | { kind: 'video'; query: string; file?: string; license?: License }
   | { kind: 'clip'; file: string; label: string }
   | { kind: 'graphic'; label: string }
-  | { kind: 'card'; card: 'title' | 'document' | 'quote' | 'counter' | 'drawn' | 'clip_slot'; text: string; kicker?: string }
+  | { kind: 'card'; spec: import('./cards').CardSpec }
 export interface CaptionChunk { text: string; start: number; end: number }
 export interface Scene { index: number; start: number; end: number; duration: number; sentence: number; text: string; captions: CaptionChunk[]; visual: Visual }
 export interface PlanOptions { format: RenderFormat; topic: string; /** seconds of voice per sentence, from the TTS engine */ durations: number[]; gap?: number
@@ -73,7 +73,7 @@ const ts = (s: number) => { const cs = Math.round(s * 100); const h = Math.floor
 /** ASS subtitle file for the whole video (captions are burned in by ffmpeg's subtitles filter). */
 export function toAss(scenes: Scene[], format: RenderFormat): string {
   const { width, height } = FORMATS[format]; const size = format === 'short' ? 92 : 62; const margin = format === 'short' ? 420 : 110; const mL = format === 'short' ? 70 : 160; const mR = format === 'short' ? 190 : 160; const outline = format === 'short' ? 9 : 5
-  const head = `[Script Info]\nScriptType: v4.00+\nPlayResX: ${width}\nPlayResY: ${height}\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Cap,Arial,${size},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,${outline},3,2,${mL},${mR},${margin},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
+  const head = `[Script Info]\nScriptType: v4.00+\nPlayResX: ${width}\nPlayResY: ${height}\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Cap,RW Body,${size},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,${outline},3,2,${mL},${mR},${margin},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
   const esc = (s: string) => s.replace(/\\/g, '').replace(/[{}]/g, '').replace(/\n/g, ' ')
   return head + [...new Map(scenes.flatMap((s) => s.captions).map((c) => [`${c.start}|${c.end}|${c.text}`, c] as const)).values()].map((c) => `Dialogue: 0,${ts(c.start)},${ts(c.end)},Cap,,0,0,0,,${esc(c.text)}`).join('\n') + '\n'
 }

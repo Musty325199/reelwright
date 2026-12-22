@@ -1,0 +1,1 @@
+Static instances (Latin subset) of the app's brand fonts, made from the variable fonts in @fontsource-variable (Bricolage Grotesque ExtraBold, Instrument Sans Bold, JetBrains Mono SemiBold). All three are SIL Open Font License 1.1. Bundled so burned-in captions and cards look the same on every machine. Internal family names: RW Display, RW Body, RW Mono.

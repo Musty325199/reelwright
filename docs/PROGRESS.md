@@ -179,3 +179,20 @@ Goal: videos that look made for their niche, with real imagery and footage; char
 - [ ] No native/default form controls anywhere: every select/dropdown, checkbox, radio, toggle, input, textarea, date/number picker, file picker is a custom Radix-based component in the Cutting Room style (own focus ring, 44 px targets, keyboard + screen-reader correct). Lint rule to block raw `<select>`, `<input type=checkbox|radio|date|range|file>` outside the control components.
 - [ ] Mobile top bar and bottom bar designed to a high standard (not a generic template): safe-area aware, scroll-linked compact title, distinct raised New button, press/active states, haptic-feel motion, tested at 320/390/430 with notch in light and dark.
 - [ ] Nothing in the app may look like a generic AI/template UI; review every screen against docs/DESIGN.md do/don't list before a phase is called done.
+
+## Round 4 (Phase 6 steps 1-3 in progress)
+
+**Done (run and verified):** designed card set in `core/src/cards.ts` (title, document, quote, counter, timeline, place, 3 drawn variants, placeholder cards) in the Cutting Room palette with grain; bundled render fonts (`render/fonts`, OFL); caption/panel/card boxes never intersect the caption zone (new vitest block; core suite 272 passed); placeholder refusal (exit 5) in `core/scripts/render.ts`.
+
+**Known defects found in the long (16:9) card frames (open):** title kicker underline strikes through the kicker text; timeline middle year collides with the body text; document text bars touch the frame edge. Short (9:16) frames look correct. The caption test does not catch collisions inside a card.
+
+**In progress:** NEW REQUIREMENT, style per video (see below).
+
+**Left (in order):** (a) fix the long-card defects + self-collision test; (b) style system: looks + caption styles actually read by the render; (c) recommendation package after script approval; (d) transitions by meaning; (e) first-frame/hook rules; (f) quality gate additions; (g) true-crime safety rules; (h) private repo token walkthrough + release test; (i) SETUP.md for Worker/Supabase.
+
+### New requirement (user, round 4): styles per video, caption styles, recommendations
+- Render does NOT yet read the niche style fields (palette, grain, transitions, fonts, caption look are hard-coded). To wire.
+- 4-6 looks per niche, side-by-side frames, pick per video in New video flow; honest about weak looks.
+- 6+ genuinely different caption designs, each with its own open-licence font bundled in `render/fonts`, licences recorded in docs, tested on light/dark/busy frames.
+- Rule-based recommendation package after approval (look, caption, voice, pacing/transitions, hook), labelled as not proven; no vidIQ without quoted cost + approval.
+- Self-sourcing: see report. Generated images: docs checked, nothing built (user decides).

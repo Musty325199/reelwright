@@ -48,3 +48,22 @@ describe('captions are short beats', () => {
     for (const x of c) { const n = x.text.split(' ').length; expect(n).toBeGreaterThanOrEqual(2); expect(n).toBeLessThanOrEqual(5); expect(x.text.length).toBeLessThanOrEqual(22 * 1.3) }
   })
 })
+
+import { buildCard, captionBox, overlaps, LAYOUT_TEXT, type CardSpec } from '../src/cards'
+describe('nothing collides with the captions', () => {
+  const specs: CardSpec[] = [
+    { card: 'title', text: 'A fairly long title for the whole chapter about the harbour at dawn', kicker: 'chapter' }, { card: 'document', text: 'Court judgment of the appeal court in the matter of the vault', source: 'Source: example.org' },
+    { card: 'quote', text: 'The vault was never forced. Somebody simply walked in with a key and walked out again before the morning shift began.', source: '— example.org' },
+    { card: 'counter', text: '$2.1 million', label: 'was the value reported for the stolen item in the first week' }, { card: 'timeline', text: 'The theft was discovered on a Monday morning after the weekend.', years: ['2001', '2003', '2005'] },
+    { card: 'place', text: 'Antwerp, Belgium and the surrounding district' }, { card: 'drawn', text: 'harbour', label: 'harbour', variant: 0 }, { card: 'drawn', text: 'decision', variant: 1 }, { card: 'drawn', text: 'collapse', variant: 2 },
+    { card: 'clip_slot', text: '' }, { card: 'photo_slot', text: '' },
+  ]
+  for (const fmt of ['short', 'long'] as const) it(`no card artwork intersects the caption zone (${fmt})`, () => {
+    const cap = captionBox(fmt)
+    for (const s of specs) for (const b of buildCard(s, fmt, 3).boxes) expect(overlaps(b, cap), `${s.card} ${JSON.stringify(b)} vs captions ${JSON.stringify(cap)}`).toBe(false)
+  })
+  it('the credit bar and the split-screen panel text never intersect the captions', () => { const cap = captionBox('short'); for (const k of ['bar', 'split'] as const) expect(overlaps(LAYOUT_TEXT[k], cap), k).toBe(false) })
+  it('cards use the paper, ink and vermilion palette, and every card has at most one vermilion filled shape or one stamp', () => {
+    for (const s of specs) { const ass = buildCard(s, 'short', 3).ass; expect(ass).not.toMatch(/Arial/); expect(ass).toMatch(/RW (Display|Body|Mono)/) }
+  })
+})

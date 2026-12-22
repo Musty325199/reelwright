@@ -3,7 +3,7 @@
  *  title/tags match the intent on at least two distinct ideas, one of them the subject or setting. Otherwise the fallback card is used and the reason is recorded. */
 import type { Asset } from './types'
 
-export type FallbackType = 'title' | 'document' | 'quote' | 'counter' | 'drawn' | 'clip_slot'
+export type FallbackType = 'title' | 'document' | 'quote' | 'counter' | 'timeline' | 'place' | 'drawn' | 'clip_slot'
 export type ShotMode = 'stock' | 'card' | 'clip_slot'
 export interface ShotIntent {
   sentence: number; mode: ShotMode; text: string
@@ -48,7 +48,8 @@ export function intentFor(text: string, sentence: number, o: IntentOptions = {})
   const avoid = new Set((o.avoidNames ?? []).flatMap((n) => n.toLowerCase().split(/\s+/)))
   const proper = properNouns(text); const people = proper.filter((p) => avoid.has(p.toLowerCase()))
   const quoted = /["“”]/.test(text); const num = /\$\s?\d|\b\d[\d,.]*\s?(?:million|billion|percent|%|people|boxes|years|days)\b/i.test(text)
-  const fallbackFor = (): FallbackType => quoted ? 'quote' : num ? 'counter' : proper.length ? 'document' : 'drawn'
+  const yrs = proper.filter((x) => /^\d{4}$/.test(x)); const placey = /\b(?:in|at|near|from|outside|inside|across|to)\s+(?:the\s+)?\p{Lu}/u.test(text)
+  const fallbackFor = (): FallbackType => quoted ? 'quote' : num ? 'counter' : yrs.length ? 'timeline' : proper.length ? (placey ? 'place' : 'document') : 'drawn'
   const ws = words(text).filter((w, i) => !(i > 0 && /^\p{Lu}/u.test(w)) && !(avoid.has(w.toLowerCase())))
   const low = ws.map((w) => w.toLowerCase())
   const setting = [...new Set(low.filter((w) => SETTINGS.includes(w)))]; const mood = [...new Set(low.filter((w) => MOODS.includes(w)))]
