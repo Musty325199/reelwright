@@ -1,6 +1,6 @@
 import { AllProvidersExhausted, NoProviderConfigured, type Router } from './router'
 import { buildManualRequest, type ManualRequest } from './manual'
-import { parseModelJson, type SchemaName } from './schemas'
+import { parseModelJson, SCHEMAS, type SchemaName } from './schemas'
 import { supports, includesLiteral, norm, numbersIn, overlap, registrableDomain, shingles } from './text'
 import type { FetchOut, LlmIn, SearchHit } from './types'
 
@@ -23,6 +23,8 @@ export class ManualInputRequired extends Error {
 }
 /** Mutated in place so a paused/resumed run never repeats searches, fetches or model calls already done. */
 export interface ResearchCache { hits?: SearchHit[]; pages: Record<string, FetchOut | { error: string }>; answers: Record<string, unknown> }
+/** Hosts the studio never reads. */
+export const BLOCKED_HOSTS = /^(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i
 export const newCache = (): ResearchCache => ({ pages: {}, answers: {} })
 
 export type Ask = <T>(key: string, schema: SchemaName, input: LlmIn) => Promise<T>
@@ -33,29 +35,31 @@ export function makeAsk(router: Router, cache: ResearchCache, o: { manual?: bool
     if (key in cache.answers) return cache.answers[key] as T
     const manualReq = (why: string) => new ManualInputRequired(buildManualRequest(key, input, schema, Date.now()), key, why)
     if (o.manual) throw manualReq('manual mode is on')
-    let prompt = input.prompt
+    let prompt = input.prompt; let lastErrors = ''
     for (let attempt = 0; attempt < 2; attempt++) {
       let text: string
       try { text = (await router.run<LlmIn, { text: string }>('llm', { ...input, prompt }, { jobId: o.jobId })).output.text }
       catch (e) { if (e instanceof AllProvidersExhausted || e instanceof NoProviderConfigured) throw manualReq('every model provider is exhausted or has no key'); throw e }
       const r = parseModelJson<T>(text, schema)
       if (r.ok) { cache.answers[key] = r.value; return r.value as T }
+      lastErrors = r.errors.join('; ')
       prompt = `${input.prompt}\n\nYour previous reply was rejected: ${r.errors.join('; ')}. Reply again with ONE valid JSON object only.`
     }
-    throw manualReq('the model did not return valid JSON twice')
+    throw manualReq(`the model did not return valid JSON twice (${lastErrors.slice(0, 300)})`)
   }
 }
 
 export interface ResearchOptions { topic: string; urls?: string[]; maxSources?: number; fixture?: boolean; publishers?: Record<string, string>; jobId?: string; maxChars?: number }
 
 const EXTRACT_SYSTEM = 'You extract checkable claims from ONE web page. Copy quotes exactly. Never add facts, numbers, names or sources that are not in the page text. If unsure, omit the claim.'
-const claimPrompt = (src: Source, topic: string, max: number) => `Topic: ${topic}\nsourceId: ${src.id}\nURL: ${src.url}\n\nExtract up to 15 specific factual claims relevant to the topic from the PAGE TEXT below. For each claim give:\n- claim: one plain sentence\n- topic: a short key naming what the number/date is about (e.g. "sale price")\n- anchors: the exact strings (numbers, dates, key names) that appear in your quote\n- quote: ONE sentence copied word for word from the page\n- sourceId: "${src.id}"\nAlso list in "people" every named person with their role and legal status as stated on the page (convicted only if the page says convicted/found guilty/sentenced), each with the quote.\n\nPAGE TEXT\n"""\n${src.text.slice(0, max)}\n"""`
+const claimPrompt = (src: Source, topic: string, max: number) => `Topic: ${topic}\nsourceId: ${src.id}\nURL: ${src.url}\n\nExtract up to 8 specific factual claims relevant to the topic from the PAGE TEXT below. For each claim give:\n- claim: one plain sentence\n- topic: a short key naming what the number/date is about (e.g. "sale price")\n- anchors: the exact strings (numbers, dates, key names) that appear in your quote\n- quote: ONE sentence copied word for word from the page\n- sourceId: "${src.id}"\nKeep every string short. Also list in "people" (at most 6) every named person with their role and legal status as stated on the page (convicted only if the page says convicted/found guilty/sentenced), each with the quote.\n\nPAGE TEXT\n"""\n${src.text.slice(0, max)}\n"""`
 
 export async function runResearch(router: Router, ask: Ask, cache: ResearchCache, o: ResearchOptions): Promise<FactsTable> {
   const maxSources = o.maxSources ?? 6; const jobId = o.jobId
   // 1 search
   if (!cache.hits) { const r = await router.run<unknown, SearchHit[]>('search', { query: o.topic, urls: o.urls, max: maxSources + 2 }, { jobId }); cache.hits = r.output }
-  const hits = [...new Map(cache.hits.map((h) => [h.url, h])).values()].slice(0, maxSources)
+  // Studio rule: never read YouTube pages (no scraping YouTube). Dropped before any fetch.
+  const hits = [...new Map(cache.hits.filter((h) => !BLOCKED_HOSTS.test(registrableDomain(h.url))).map((h) => [h.url, h])).values()].slice(0, maxSources)
   // 2 fetch real pages
   const sources: Source[] = []; const fetchFailures: { url: string; reason: string }[] = []
   for (const h of hits) {
@@ -74,7 +78,7 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
   type RawClaims = { claims: { claim: string; topic?: string; anchors: string[]; quote: string; sourceId: string }[]; people?: { name: string; role: string; legalStatus: LegalStatus; quote: string }[] }
   const raw: { src: Source; claims: RawClaims['claims']; people: NonNullable<RawClaims['people']> }[] = []
   for (const src of sources) {
-    const out = await ask<RawClaims>(`claims:${src.url}`, 'claims', { system: EXTRACT_SYSTEM, prompt: claimPrompt(src, o.topic, o.maxChars ?? 12000), maxTokens: 3000, jsonSchema: undefined })
+    const out = await ask<RawClaims>(`claims:${src.url}`, 'claims', { system: EXTRACT_SYSTEM, prompt: claimPrompt(src, o.topic, o.maxChars ?? 12000), maxTokens: 4000, jsonSchema: SCHEMAS.claims })
     raw.push({ src, claims: out.claims ?? [], people: out.people ?? [] })
   }
   // 4 programmatic verification: nothing the model says is trusted
@@ -89,7 +93,7 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
   const byKey = new Map<string, Fact>(); const facts: Fact[] = []
   for (const { src, c } of cands) {
     const key = [...c.anchors].map(norm).sort().join('|'); const existing = byKey.get(key)
-    const support = sources.filter((s) => s.kind === 'page' && supports(s.text, c.claim, c.anchors)).map((s) => ({ sourceId: s.id, url: s.url, domain: s.domain, group: s.group }))
+    const support = sources.filter((s) => s.id === src.id || (s.kind === 'page' && supports(s.text, c.claim, c.anchors))).map((s) => ({ sourceId: s.id, url: s.url, domain: s.domain, group: s.group }))
     if (existing) { for (const sp of support) if (!existing.support.some((x) => x.sourceId === sp.sourceId)) existing.support.push(sp); continue }
     const f: Fact = { id: `F${facts.length + 1}`, claim: c.claim, topic: c.topic, anchors: c.anchors, quote: c.quote, sourceId: src.id, url: src.url, reportedBy: label(src), status: 'unverified', support, issues: [], fixture: o.fixture }
     byKey.set(key, f); facts.push(f)

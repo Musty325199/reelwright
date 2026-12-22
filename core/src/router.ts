@@ -4,6 +4,7 @@ import {
   type QuotaInfo, type RouterEvent, type StateStore, ProviderError, type Asset,
 } from './types'
 
+import { PersonQueryBlocked, personWord } from './people'
 export class AllProvidersExhausted extends Error {
   constructor(public capability: Capability, public attempts: { provider: string; reason: string }[], public resumeAt: number | null) {
     super(`All ${capability} providers failed or are unavailable`); this.name = 'AllProvidersExhausted'
@@ -93,6 +94,7 @@ export class Router {
   async provenance(jobId?: string) { return (await this.o.store.get<Provenance[]>(`prov:${jobId ?? '_'}`)) ?? [] }
 
   async run<I, O>(cap: Capability, input: I, opts: { jobId?: string } = {}): Promise<RunResult<O>> {
+    if (cap === 'stock_image' || cap === 'stock_video') { const q = (input as { query?: string })?.query ?? ''; const w = personWord(q); if (w) throw new PersonQueryBlocked(q, w) }
     const chain = this.chains[cap] as Adapter<I, O>[]
     const inputHash = await hash(JSON.stringify(input))
     const attempts: { provider: string; reason: string }[] = []

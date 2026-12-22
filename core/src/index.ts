@@ -13,6 +13,8 @@ export * from './adapters/search'
 export * from './adapters/fetch'
 export * from './adapters/llm'
 export * from './adapters/stock'
+export * from './adapters/commons'
+export * from './people'
 export * from './adapters/tts_render'
 export const DEFAULT_CHAINS = { search: SEARCH_CHAIN, fetch: FETCH_CHAIN, llm: LLM_CHAIN, stock_video: STOCK_VIDEO_CHAIN, stock_image: STOCK_IMAGE_CHAIN, tts: TTS_CHAIN, render: RENDER_CHAIN }
 export const createRouter = (o: RouterOptions) => new Router(DEFAULT_CHAINS, o)

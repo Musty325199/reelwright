@@ -37,7 +37,7 @@ describe('whole job completes with the FIRST provider of every capability failin
 describe('whole job completes with EVERY remote provider failing (engine graphics, local TTS, self-hosted render rescue it)', () => {
   it('worst case', async () => {
     const w = makeWorld()
-    for (const id of ['tavily', 'exa', 'firecrawl', 'diffbot', 'searxng', 'wikipedia', 'gemini', 'groq', 'openrouter', 'workers_ai', 'pexels_video', 'pixabay_video', 'coverr', 'openverse', 'pexels_image', 'pixabay_image', 'gemini_tts', 'github_actions', 'fetch_tavily']) w.modes[id] = '429'
+    for (const id of ['tavily', 'exa', 'firecrawl', 'diffbot', 'searxng', 'wikipedia', 'gemini', 'groq', 'openrouter', 'workers_ai', 'pexels_video', 'pixabay_video', 'coverr', 'openverse', 'pexels_image', 'pixabay_image', 'commons_image', 'commons_video', 'gemini_tts', 'github_actions', 'fetch_tavily']) w.modes[id] = '429'
     const st = await runPipeline(w.router(), STEPS.filter((s) => s.cap !== 'llm'), 'j2')
     expect(st.status).toBe('done')
     expect(Object.fromEntries(st.steps.map((s) => [s.id, s.provider]))).toEqual({ search: 'direct', fetch: 'fetch_direct', stock_video: 'engine_graphics_video', stock_image: 'engine_graphics_image', tts: 'kokoro', render: 'self_hosted' })
@@ -113,7 +113,7 @@ describe('honest failure and quota reporting', () => {
     const px = w.router({}, { stock_video: [pexelsVideo] }); await px.run('stock_video', INPUT.stock_video)
     expect((await px.status()).find((s) => s.id === 'pexels_video')!.quota).toMatchObject({ source: 'reported', remaining: 19000, limit: 20000 })
     expect(by.tavily.quota).toMatchObject({ source: 'estimated', remaining: 999, limit: 1000 })
-    expect(by.openverse.quota.source).toBe('unknown'); expect(by.openverse.quota.remaining).toBeNull()
+    expect(by.openverse.quota).toMatchObject({ source: 'estimated', limit: 10 }) // anonymous use treated as 10/day until registration is decided
     expect(by.workers_ai.quota.source).toBe('unknown')
     expect(by.kokoro.quota.source).toBe('none')
     expect(by.coverr).toBeUndefined()
@@ -130,7 +130,7 @@ describe('honest failure and quota reporting', () => {
     const w = makeWorld(); const v = await w.router().run<unknown, any[]>('stock_video', INPUT.stock_video)
     expect(v.output[0]).toMatchObject({ license: 'Pixabay Content License', attribution: 'Video by Bob on Pixabay' })
     const i = await w.router().run<unknown, any[]>('stock_image', INPUT.stock_image)
-    expect(i.output[0]).toMatchObject({ license: 'CC BY 4.0', creator: 'Cy' })
+    expect(i.output[0]).toMatchObject({ license: 'Pixabay Content License', creator: 'Ed', label: 'Pixabay · Pixabay Content License · Ed' })
   })
   it('direct fetch with no supplied URLs is reported as unavailable, not as an empty result', async () => {
     const w = makeWorld(); for (const id of ['tavily', 'exa', 'firecrawl', 'diffbot', 'searxng', 'wikipedia']) w.modes[id] = '429'

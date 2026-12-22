@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { TextArea, RadioCards, Segmented } from '../components/controls'
 import { Header, Page } from '../components/Shell'
-import { EmptyState, SkeletonRows, ErrorState } from '../components/States'
+import { EmptyState, ErrorState } from '../components/States'
 import { Checklist } from '../components/Checklist'
 import { STEP_TITLES, type Step } from '../lib/types'
-import { useSettings, setSettings, type Theme, type Motion } from '../lib/settings'
+import { useSettings, setSettings, type Theme, type Motion, type Font } from '../lib/settings'
 
 const pending: Step[] = STEP_TITLES.map(([id, title]) => ({ id, title, state: 'pending' }))
 const start = <Link to="/new" className="btn accent no-underline">Start a video</Link>
@@ -37,15 +37,13 @@ export const Live = () => (<><Header kicker="Active job" title="Live" /><Page>
 
 export const Packages = () => (<><Header kicker="Finished" title="Packages" /><Page><EmptyState art="reel" title="No packages yet" body="Finished videos, thumbnails and metadata land here, with credits and sources." /></Page></>)
 
-export const Providers = () => (<><Header kicker="More" title="Providers" /><Page>
-  <p className="text-muted mb-4">Quota is shown only when a provider reports it. Limits are verified on their official pages and dated in the limits file.</p>
-  <SkeletonRows n={4} /></Page></>)
-
 export const Settings = () => { const s = useSettings(); return (<><Header kicker="More" title="Settings" /><Page>
   <div className="grid gap-6 max-w-xl">
     <section className="grid gap-2"><h2 className="text-lg">Theme</h2><Segmented label="Theme" value={s.theme} onChange={(theme: Theme) => setSettings({ theme })} options={[{ value: 'auto', label: 'Auto' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} /></section>
     <section className="grid gap-2"><h2 className="text-lg">Motion</h2><Segmented label="Motion" value={s.motion} onChange={(motion: Motion) => setSettings({ motion })} options={[{ value: 'balanced', label: 'Balanced' }, { value: 'reduced', label: 'Reduced' }, { value: 'off', label: 'Off' }]} />
       <p className="text-muted">Your system's reduce-motion setting is always respected.</p></section>
+    <section className="grid gap-2"><h2 className="text-lg">Fonts</h2><Segmented label="Fonts" value={s.font} onChange={(font: Font) => setSettings({ font })} options={[{ value: 'studio', label: 'Studio' }, { value: 'readable', label: 'Easy to read' }]} />
+      <p className="text-muted">Easy to read uses Atkinson Hyperlegible for body text. Headings keep their shape.</p></section>
   </div></Page></>) }
 
 export const Offline = () => (<><Header kicker="More" title="Offline" /><Page><p className="max-w-[44ch]">This device keeps the app, job states, facts, scripts and thumbnails so you can read them without a connection. Videos are never stored here. Starting or resuming a job needs a connection.</p></Page></>)

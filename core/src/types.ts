@@ -46,6 +46,8 @@ export interface Asset {
   id: string; kind: 'video' | 'image' | 'engine'; url: string; pageUrl?: string; thumb?: string
   creator?: string; creatorUrl?: string; license: string; licenseUrl?: string; attribution: string
   width?: number; height?: number; duration?: number
+  /** short human label for the contact sheet and provenance log, e.g. "Wikimedia Commons · CC BY-SA 4.0 · Jane Doe". A label, never a block. */
+  label?: string
 }
 export interface TtsPart { text: string; start: number; end: number }
 export interface TtsOut { parts: TtsPart[]; sampleRate: number; audioRef: string; voice: string }

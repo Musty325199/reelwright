@@ -27,7 +27,7 @@ export default defineConfig({
         ],
       },
       // App shell + fonts only. Never cache video/media (metadata-only offline).
-      workbox: { globPatterns: ['**/*.{js,css,html,woff2,svg,png}'], navigateFallback: 'index.html' },
+      workbox: { globPatterns: ['**/*.{js,css,html,woff2,svg,png}'], globIgnores: ['splash/**'], navigateFallback: 'index.html' },
     }),
   ],
 })

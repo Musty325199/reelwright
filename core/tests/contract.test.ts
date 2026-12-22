@@ -1,7 +1,7 @@
 // Pins every adapter's REQUEST to what the official docs say (read 2026-12-21/22; URLs are in each adapter file's header comment).
 // These are mock-based: they prove we send what the docs describe, not that a live API accepts it.
 import { describe, expect, it } from 'vitest'
-import { gemini, pexelsVideo, ProviderError } from '../src'
+import { gemini, openverse, pexelsVideo, ProviderError } from '../src'
 import { CHAINS, makeWorld } from './world'
 
 const body = (r?: { init?: RequestInit }) => JSON.parse(String(r?.init?.body))
@@ -45,11 +45,11 @@ describe('request contracts', () => {
   })
   it('OpenRouter: stays disabled (no stale default model) until OPENROUTER_MODEL is set', async () => {
     const w = makeWorld(); const st = await w.router({ OPENROUTER_MODEL: undefined }).status(); expect(st.find((s) => s.id === 'openrouter')!.state).toBe('disabled')
-    w.modes.gemini = '429'; w.modes.groq = '429'; const r = w.router(); await r.run('llm', { prompt: 'p' })
+    w.modes.gemini = '429'; w.modes.groq = '429'; w.modes.groq_120b = '429'; w.modes.groq_qwen = '429'; const r = w.router(); await r.run('llm', { prompt: 'p' })
     const req = w.requests.find((x) => x.id === 'openrouter')!; expect(body(req)).toMatchObject({ model: 'vendor/model:free', max_completion_tokens: 2048 })
   })
   it('Workers AI: messages + max_tokens with @cf/openai/gpt-oss-20b; tolerant of both response shapes', async () => {
-    const w = makeWorld(); for (const id of ['gemini', 'groq']) w.modes[id] = '429'
+    const w = makeWorld(); for (const id of ['gemini', 'groq', 'groq_120b', 'groq_qwen']) w.modes[id] = '429'
     const r = await w.router({ OPENROUTER_MODEL: undefined }).run<any, any>('llm', { prompt: 'p', system: 's' }) // openrouter disabled here
     expect(r.provider).toBe('workers_ai'); const req = w.requests.find((x) => x.id === 'workers_ai')!
     expect(req.url).toBe('https://api.cloudflare.com/client/v4/accounts/a/ai/run/@cf/openai/gpt-oss-20b'); expect(body(req).messages[0]).toEqual({ role: 'system', content: 's' })
@@ -63,14 +63,14 @@ describe('request contracts', () => {
   })
   it('Pexels and Coverr are in no default chain (paused issuance / key by email)', () => {
     const ids = Object.values(CHAINS).flat().map((a) => a.id); for (const x of ['pexels_video', 'pexels_image', 'coverr']) expect(ids).not.toContain(x)
-    expect(CHAINS.stock_video.map((a) => a.id)).toEqual(['pixabay_video', 'engine_graphics_video']); expect(CHAINS.stock_image.map((a) => a.id)).toEqual(['openverse', 'pixabay_image', 'engine_graphics_image'])
+    expect(CHAINS.stock_video.map((a) => a.id)).toEqual(['pixabay_video', 'commons_video', 'engine_graphics_video']); expect(CHAINS.stock_image.map((a) => a.id)).toEqual(['pixabay_image', 'commons_image', 'openverse', 'engine_graphics_image'])
   })
   it('Pixabay: key param, per_page >= 3', async () => {
     const w = makeWorld(); await w.router().run('stock_video', { query: 'x', max: 1 })
     expect(w.requests.find((x) => x.id === 'pixabay_video')!.url).toBe('https://pixabay.com/api/videos/?key=k&q=x&per_page=3')
   })
   it('Openverse: /v1/images/ with license_type=commercial,modification, no key needed', async () => {
-    const { req } = await call('stock_image', { query: 'x' }, 'openverse')
+    const w = makeWorld(); await w.router({}, { stock_image: [openverse] }).run('stock_image', { query: 'x' }); const req = w.requests.find((x) => x.id === 'openverse')!
     expect(req.url).toContain('https://api.openverse.org/v1/images/?q=x'); expect(req.url).toContain('license_type=commercial,modification')
   })
   it('GitHub dispatch: current API returns 200 + workflow_run_id (older: 204); both accepted; 2026-03-10 API version', async () => {

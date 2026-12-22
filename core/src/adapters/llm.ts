@@ -14,22 +14,33 @@ const oaiBody = (model: string, i: LlmIn) => JSON.stringify({ model, max_complet
 const oaiParse = (model: string) => (j: any): LlmOut => ({ text: String(j.choices?.[0]?.message?.content ?? ''), model: j.model ?? model })
 
 // Model names change often; all are overridable by env. Defaults are unverified against live APIs until keys exist (Phase 3 smoke test).
+/** Gemini rejects schemas with many size constraints ("too many states for serving"). Strip them for the request; our own Ajv validation still enforces them on the reply. */
+export function relaxSchema(x: unknown): unknown {
+  if (Array.isArray(x)) return x.map(relaxSchema)
+  if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).filter(([k]) => !['minLength', 'maxLength', 'minItems', 'maxItems', 'pattern', 'additionalProperties'].includes(k)).map(([k, v]) => [k, relaxSchema(v)]))
+  return x
+}
+
 export const gemini = httpAdapter<LlmIn, LlmOut>({
   id: 'gemini', label: 'Gemini', capability: 'llm', envKeys: ['GEMINI_API_KEY'], timeoutMs: 100_000, retry: { perAttemptMs: 45_000, backoffMs: 2_000 },
   limitHint: { limit: 20, period: 'day', tz: 'pacific', note: 'free text limits are not published on the docs page; learn from 429s. Free-tier prompts may be used by Google: public content only' },
   build: (i, env) => {
     const model = env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite'
-    return { url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, init: { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! }, body: JSON.stringify({ ...(i.system ? { systemInstruction: { parts: [{ text: i.system }] } } : {}), contents: [{ role: 'user', parts: [{ text: i.prompt }] }], generationConfig: { maxOutputTokens: i.maxTokens ?? 2048, ...(i.jsonSchema ? { responseMimeType: 'application/json', responseJsonSchema: i.jsonSchema } : {}) } }) } }
+    return { url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, init: { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! }, body: JSON.stringify({ ...(i.system ? { systemInstruction: { parts: [{ text: i.system }] } } : {}), contents: [{ role: 'user', parts: [{ text: i.prompt }] }], generationConfig: { maxOutputTokens: i.maxTokens ?? 2048, ...(i.jsonSchema ? { responseMimeType: 'application/json', responseJsonSchema: relaxSchema(i.jsonSchema) } : {}) } }) } }
   },
   parse: (j, _i, env) => ({ text: (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join(''), model: env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite' }),
 })
-export const groq = httpAdapter<LlmIn, LlmOut>({
-  id: 'groq', label: 'Groq', capability: 'llm', envKeys: ['GROQ_API_KEY'], timeoutMs: 45_000,
-  limitHint: { limit: 100, period: 'day', note: 'published table shows 100 requests/day; plan not stated on the page' },
-  build: (i, env) => ({ url: 'https://api.groq.com/openai/v1/chat/completions', init: { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.GROQ_API_KEY}` }, body: oaiBody(env.GROQ_MODEL ?? 'openai/gpt-oss-20b', i) } }),
-  parse: (j, _i, env) => oaiParse(env.GROQ_MODEL ?? 'openai/gpt-oss-20b')(j),
+/** Groq. Measured on a real free key 2026-12-22: EVERY chat model it lists has its OWN limit of 100 requests/day and 6-8K tokens/minute (gpt-oss-20b, gpt-oss-120b, qwen3.8-27b 8K TPM; allam-2-7b 6K). Llama models are not on the key. Each model is its own provider here, so rotating gives about 300 requests/day. Headers: x-ratelimit-*-requests = per DAY, *-tokens = per MINUTE. */
+const groqModel = (suffix: string, label: string, model: string, envOverride?: string) => httpAdapter<LlmIn, LlmOut>({
+  id: suffix ? `groq_${suffix}` : 'groq', label: `Groq ${label}`, capability: 'llm', envKeys: ['GROQ_API_KEY'], timeoutMs: 45_000,
+  limitHint: { limit: 100, period: 'day', note: 'measured: 100 requests/day per model on the free key, 8K tokens/minute' },
+  build: (i, env) => ({ url: 'https://api.groq.com/openai/v1/chat/completions', init: { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.GROQ_API_KEY}` }, body: oaiBody((envOverride && env[envOverride]) || model, i) } }),
+  parse: (j, _i, env) => oaiParse((envOverride && env[envOverride]) || model)(j),
   quota: (h) => ({ remaining: num(h, 'x-ratelimit-remaining-requests'), limit: num(h, 'x-ratelimit-limit-requests'), resetAt: null }),
 })
+export const groq = groqModel('', 'gpt-oss-20b', 'openai/gpt-oss-20b', 'GROQ_MODEL')
+export const groq120 = groqModel('120b', 'gpt-oss-120b', 'openai/gpt-oss-120b')
+export const groqQwen = groqModel('qwen', 'qwen3.8-27b', 'qwen/qwen3.8-27b')
 export const openrouter = httpAdapter<LlmIn, LlmOut>({
   id: 'openrouter', label: 'OpenRouter (free)', capability: 'llm', envKeys: ['OPENROUTER_API_KEY'], timeoutMs: 60_000,
   enabled: (env) => !!env.OPENROUTER_MODEL, disabledReason: 'Set OPENROUTER_MODEL to a :free model id listed at openrouter.ai/collections/free-models (the list rotates)',
@@ -46,4 +57,4 @@ export const workersAi = httpAdapter<LlmIn, LlmOut>({
   parse: (j, _i, env) => { if (j.success === false) throw new ProviderError('server', `Workers AI: ${JSON.stringify(j.errors ?? []).slice(0, 200)}`); const r = j.result ?? {}; return { text: String(r.response ?? r.choices?.[0]?.message?.content ?? ''), model: env.WORKERS_AI_MODEL ?? CF_MODEL } },
   classify: (s, b) => (s === 403 && /5035|upgrade|paid/i.test(b) ? 'unavailable' : undefined),
 })
-export const LLM_CHAIN: Adapter[] = [gemini, groq, openrouter, workersAi]
+export const LLM_CHAIN: Adapter[] = [gemini, groq, groq120, groqQwen, openrouter, workersAi]

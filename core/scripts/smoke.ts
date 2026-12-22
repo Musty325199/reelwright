@@ -5,6 +5,7 @@
  *   npm run smoke                  run every adapter whose keys are present (missing keys are SKIPPED, not failed)
  *   npm run smoke -- --list        show what would run and which variable is missing; makes NO network calls
  *   npm run smoke -- --only tavily,groq
+ *   Openverse is skipped unless you pass --only openverse (anonymous use allows only ~10 searches a day).
  *   npm run smoke -- --tts         also test Gemini TTS (spends a little TTS quota; off by default)
  *   npm run smoke -- --verbose     on failure also show the first 300 chars of the provider's error body (masked) and, on success, the top-level keys of the response (for shape checks)
  *
@@ -88,6 +89,7 @@ const col = (s: string, n: number) => s.padEnd(n).slice(0, n)
 console.log(`\nReelwright smoke test${file ? ` (keys from ${file.replace(/^.*[\\/]/, '')})` : ' (NO .env file found: copy .env.example to .env at the repo root)'}\n`)
 let pass = 0, fail = 0, skip = 0
 for (const p of selected) {
+  if (p.id === 'openverse' && !only.includes('openverse')) { skip++; console.log(`${col('SKIP', 5)} ${col(p.id, 18)} ${col(p.cap, 12)} anonymous use is limited to ~10 searches per day: run with --only openverse to test it`); continue }
   const missing = p.need.filter((k) => !env[k])
   if (missing.length) { skip++; console.log(`${col('SKIP', 5)} ${col(p.id, 18)} ${col(p.cap, 12)} missing ${missing.join(', ')}`); continue }
   if (flag('list')) { console.log(`${col('READY', 5)} ${col(p.id, 18)} ${col(p.cap, 12)} would use ${p.note}`); continue }

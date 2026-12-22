@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { makeWorld, CHAINS } from './world'
 import { BUSINESS, TRUE_CRIME, SENTENCES, ctx, fixtureChains, type FixtureNiche } from '../fixtures/phase3'
 import {
   MemoryStore, ManualInputRequired, Router, buildManualRequest, checkScript, makeAsk, newCache, parseModelJson, runResearch, submitManualReply,
-  PresetStore, STARTER_PRESETS, requireVidiqApproval, VidiqNotApproved, type FactsTable, type ScriptSentence, type SchemaName,
+  PresetStore, STARTER_PRESETS, acceptLicense, parseCommons, commonsImage, commonsVideo, PersonQueryBlocked, requireVidiqApproval, VidiqNotApproved, type FactsTable, type ScriptSentence, type SchemaName,
 } from '../src'
 
 const setup = (n: FixtureNiche, o: Parameters<typeof fixtureChains>[1] = {}, manual = false) => {
@@ -60,6 +61,12 @@ describe('manual LLM mode', () => {
 })
 
 describe('research verification (business fixture)', () => {
+  it('never fetches YouTube pages (found by the live run)', async () => {
+    const s = setup(BUSINESS); const fetched: string[] = []
+    s.cache.hits = [{ title: 'video', url: 'https://www.youtube.com/watch?v=abc', snippet: 'x'.repeat(80) }, { title: 'short link', url: 'https://youtu.be/abc', snippet: 'y'.repeat(80) }, ...BUSINESS.pages.slice(0, 2).map((p) => ({ title: p.title ?? 't', url: p.url, snippet: '' }))]
+    const t = await s.run(); for (const x of t.sources) fetched.push(x.url)
+    expect(fetched.some((u) => /youtu/.test(u))).toBe(false); expect(t.sources.length).toBe(2)
+  })
   it('labels everything as fixture', async () => {
     const t = await setup(BUSINESS).run(); expect(t.fixture).toBe(true); expect(t.risks[0].kind).toBe('fixture'); expect(t.facts.every((f) => f.fixture)).toBe(true)
   })
@@ -186,5 +193,35 @@ describe('niche presets and demand gate', () => {
     expect(() => requireVidiqApproval(undefined, 't')).toThrow(VidiqNotApproved)
     expect(() => requireVidiqApproval({ quotedCredits: 5, approvedAt: 1, approvedFor: 'other' }, 't')).toThrow(VidiqNotApproved)
     expect(requireVidiqApproval({ quotedCredits: 5, approvedAt: 1, approvedFor: 't' }, 't').quotedCredits).toBe(5)
+  })
+})
+
+describe('stock sources: Commons, person guard, Openverse', () => {
+  const page = (id: number, over: Record<string, unknown> = {}, md: Record<string, string> = {}, mediatype = 'BITMAP') => ({ pageid: id, index: id, title: `File:Thing ${id}.jpg`, imageinfo: [{ url: `https://u.test/${id}.jpg`, descriptionurl: `https://c.test/${id}`, mediatype, width: 4000, height: 3000, extmetadata: Object.fromEntries(Object.entries({ LicenseShortName: 'CC BY 4.0', Artist: 'A. Author', ...md }).map(([k, v]) => [k, { value: v }])), ...over }] })
+  const j = (...p: unknown[]) => ({ query: { pages: Object.fromEntries(p.map((x: any) => [x.pageid, x])) } })
+  it('accepts only CC BY, CC BY-SA, CC0 and public domain', () => {
+    for (const ok of ['CC BY 4.0', 'CC BY-SA 3.0', 'cc-by-sa-4.0', 'CC0', 'CC0 1.0 Universal', 'Public domain', 'PD-old-70']) expect(acceptLicense(ok), ok).toBeTruthy()
+    for (const no of ['CC BY-NC 4.0', 'CC BY-ND 2.0', 'Fair use', 'All rights reserved', '', undefined]) expect(acceptLicense(no as string), String(no)).toBeNull()
+  })
+  it('keeps licence + author as a short label and drops unaccepted, personality-rights and people-category files', () => {
+    const out = parseCommons(j(page(1), page(2, {}, { LicenseShortName: 'CC BY-NC 4.0' }), page(3, {}, { Restrictions: 'trademarked|personality' }), page(4, {}, { Categories: 'Buildings|Portrait photographs' }), page(5, {}, { LicenseShortName: 'CC BY-SA 4.0', Artist: '<a href="u">Jane &amp; Co</a>' }), page(6, {}, {}, 'VIDEO')), 'image', 10)
+    expect(out.map((a) => a.id)).toEqual(['commons:1', 'commons:5']); expect(out[1].label).toBe('Wikimedia Commons · CC BY-SA 4.0 (share-alike) · Jane & Co'); expect(out[1].attribution).toContain('via Wikimedia Commons')
+  })
+  it('sends a compliant User-Agent, searches the File namespace and filters by type', async () => {
+    const w = makeWorld(); await w.router({}, { stock_image: [commonsImage] }).run('stock_image', { query: 'old brass lock', max: 3 })
+    const req = w.requests.find((x) => x.id === 'commons_image')!; const u = decodeURIComponent(req.url).replace(/\+/g, ' ')
+    expect(u).toContain('generator=search'); expect(u).toContain('gsrnamespace=6'); expect(u).toContain('old brass lock filetype:bitmap'); expect(u).toContain('iiextmetadatafilter=LicenseShortName')
+    const h = req.init!.headers as Record<string, string>; expect(h['user-agent']).toMatch(/Reelwright\/.*\(https:\/\//); expect(h['api-user-agent']).toBeTruthy()
+    const v = makeWorld(); await v.router({}, { stock_video: [commonsVideo] }).run('stock_video', { query: 'rain window' }); expect(decodeURIComponent(v.requests[0].url)).toContain('filetype:video')
+  })
+  it('blocks person queries before any provider is called', async () => {
+    const w = makeWorld(); const r = w.router()
+    for (const q of ['portrait of the suspect', 'a woman walking', 'crowd at the courthouse', 'CEO speech']) await expect(r.run('stock_image', { query: q })).rejects.toBeInstanceOf(PersonQueryBlocked)
+    expect(w.requests.length).toBe(0)
+    for (const q of ['old brass lock', 'courthouse exterior at night', 'museum gallery', 'rain on window']) await expect(r.run('stock_image', { query: q })).resolves.toBeTruthy()
+  })
+  it('chains: Pixabay is first, Commons next, Openverse is third and treated as 10 per day', () => {
+    expect(CHAINS.stock_image.map((a) => a.id)).toEqual(['pixabay_image', 'commons_image', 'openverse', 'engine_graphics_image']); expect(CHAINS.stock_video.map((a) => a.id)).toEqual(['pixabay_video', 'commons_video', 'engine_graphics_video'])
+    expect(CHAINS.stock_image.find((a) => a.id === 'openverse')!.limitHint).toMatchObject({ limit: 10, period: 'day' })
   })
 })

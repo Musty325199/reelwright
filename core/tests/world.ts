@@ -14,13 +14,14 @@ export function idFor(url: string, init?: RequestInit): string {
   if (h === 'en.wikipedia.org') return 'wikipedia'
   if (h === 'example.com') return 'direct'
   if (h === 'generativelanguage.googleapis.com') return u.pathname.includes('tts') ? 'gemini_tts' : 'gemini'
-  if (h === 'api.groq.com') return 'groq'
+  if (h === 'api.groq.com') return body.includes('gpt-oss-120b') ? 'groq_120b' : body.includes('qwen') ? 'groq_qwen' : 'groq'
   if (h === 'openrouter.ai') return 'openrouter'
   if (h === 'api.cloudflare.com') return 'workers_ai'
   if (h === 'api.pexels.com') return u.pathname.includes('/videos') ? 'pexels_video' : 'pexels_image'
   if (h === 'pixabay.com') return u.pathname.startsWith('/api/videos') ? 'pixabay_video' : 'pixabay_image'
   if (h === 'api.coverr.co') return 'coverr'
   if (h === 'api.openverse.org') return 'openverse'
+  if (h === 'commons.wikimedia.org') return decodeURIComponent(u.search).includes('filetype:video') ? 'commons_video' : 'commons_image'
   if (h === 'api.github.com') return u.pathname.endsWith('/runners') || body.includes('"self-hosted"') ? 'self_hosted' : 'github_actions'
   throw new Error('unmapped url ' + url)
 }
@@ -32,11 +33,13 @@ export const OK: Record<string, () => unknown> = {
   tavily: () => ({ results: [hit] }), exa: () => ({ results: [hit] }), firecrawl: () => ({ success: true, data: { web: [hit] } }), diffbot: () => ({ search_results: [hit] }),
   searxng: () => ({ results: [hit] }), wikipedia: () => ({ query: { search: [{ title: 'W', pageid: 1, snippet: 'x' }] } }),
   gemini: () => ({ candidates: [{ content: { parts: [{ text: 'script text' }] } }] }),
-  groq: () => ({ choices: [{ message: { content: 'script text' } }] }), openrouter: () => ({ choices: [{ message: { content: 'script text' } }] }),
+  groq: () => ({ choices: [{ message: { content: 'script text' } }] }), groq_120b: () => ({ choices: [{ message: { content: 'script text' } }] }), groq_qwen: () => ({ choices: [{ message: { content: 'script text' } }] }), openrouter: () => ({ choices: [{ message: { content: 'script text' } }] }),
   workers_ai: () => ({ success: true, result: { response: 'script text' } }),
   pexels_video: () => ({ videos: [vid] }),
   pixabay_video: () => ({ hits: [{ id: 2, pageURL: 'p', user: 'Bob', duration: 8, videos: { large: { url: 'https://px.test/v.mp4', width: 1920, height: 1080 } } }] }),
   coverr: () => ({ hits: [{ id: 'c1', thumbnail: 't', duration: 7, max_width: 1920, max_height: 1080, urls: { mp4: 'https://cv.test/v.mp4' } }] }),
+  commons_image: () => ({ query: { pages: { '11': { pageid: 11, index: 1, title: 'File:Old brass lock.jpg', imageinfo: [{ url: 'https://upload.test/o.jpg', thumburl: 'https://upload.test/t.jpg', thumbwidth: 3000, thumbheight: 2000, descriptionurl: 'https://commons.test/File:Old_brass_lock.jpg', mediatype: 'BITMAP', extmetadata: { LicenseShortName: { value: 'CC BY-SA 4.0' }, LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' }, Artist: { value: '<a href="x">Jane &amp; Co</a>' }, Categories: { value: 'Locks|Brass' } } }] } } } }),
+  commons_video: () => ({ query: { pages: { '12': { pageid: 12, index: 1, title: 'File:Rain on a window.webm', imageinfo: [{ url: 'https://upload.test/r.webm', width: 1920, height: 1080, descriptionurl: 'https://commons.test/File:Rain.webm', mediatype: 'VIDEO', extmetadata: { LicenseShortName: { value: 'CC0' }, Artist: { value: 'Sam' } } }] } } } }),
   openverse: () => ({ results: [{ id: 'o1', url: 'https://ov.test/i.jpg', foreign_landing_url: 'f', creator: 'Cy', license: 'by', license_version: '4.0', license_url: 'l', title: 'Pic', width: 800, height: 600 }] }),
   pexels_image: () => ({ photos: [{ id: 3, url: 'u', photographer: 'Di', photographer_url: 'pu', src: { large2x: 'https://p.test/i.jpg', medium: 'm' }, width: 100, height: 100 }] }),
   pixabay_image: () => ({ hits: [{ id: 4, pageURL: 'p', user: 'Ed', largeImageURL: 'https://px.test/i.jpg', webformatURL: 'w', imageWidth: 100, imageHeight: 100 }] }),

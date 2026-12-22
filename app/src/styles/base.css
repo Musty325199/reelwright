@@ -3,6 +3,7 @@
 @import "@fontsource-variable/bricolage-grotesque/wght.css";
 @import "@fontsource-variable/instrument-sans/wght.css";
 @import "@fontsource-variable/jetbrains-mono/wght.css";
+@import "@fontsource/atkinson-hyperlegible/latin-400.css";
 @import "@fontsource/atkinson-hyperlegible/latin-700.css";
 
 :root {
@@ -38,6 +39,7 @@
 
 html, body, #root { height: 100%; }
 body { margin: 0; background: var(--c-bg); color: var(--c-text); font: 400 1rem/1.5 var(--f-body); -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+html[data-font="readable"] { --f-body: "Atkinson Hyperlegible", ui-sans-serif, system-ui, sans-serif; }
 h1, h2, h3 { font-family: var(--f-display); line-height: 1.1; letter-spacing: -0.02em; margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: none; box-shadow: var(--sh-focus); border-radius: var(--r-sm); }

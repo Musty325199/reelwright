@@ -71,3 +71,32 @@ test.describe('phase 3 behaviour', () => {
       expect(await page.locator('select, input[type=checkbox]:not([aria-hidden=true]), input[type=radio]:not([aria-hidden=true]), input[type=date], input[type=range]').count(), r).toBe(0) }
   })
 })
+
+test.describe('loading states always end', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+  for (const r of routes) test(`no skeleton or busy region after 3 s: ${slug(r)}`, async ({ page }) => {
+    await page.goto(`/#/${r}`); await page.waitForSelector('h1')
+    await page.waitForTimeout(3000)
+    await expect(page.locator('.skeleton, [aria-busy="true"]'), `still loading on ${r}`).toHaveCount(0)
+  })
+  test('providers: every provider is listed with an honest quota label, no job needed', async ({ page }) => {
+    await page.goto('/#/providers'); await page.waitForSelector('[data-testid="providers-ready"]', { timeout: 3000 })
+    for (const name of ['Tavily', 'Gemini', 'Groq gpt-oss-20b', 'Pixabay', 'Wikimedia Commons']) await expect(page.getByText(name).first()).toBeVisible()
+    const items = page.locator('[data-testid="providers-ready"] li'); expect(await items.count()).toBeGreaterThan(15)
+    for (const li of await items.all()) await expect(li.getByText(/^(Reported|Estimated|Unknown|No quota)$/)).toHaveCount(1)
+  })
+  test('settings: fonts option changes the body font and persists', async ({ page }) => {
+    await page.goto('/#/settings'); await page.waitForSelector('h1')
+    await page.getByRole('radio', { name: 'Easy to read' }).click()
+    expect(await page.evaluate(() => document.documentElement.dataset.font)).toBe('readable')
+    await page.reload(); await page.waitForSelector('h1')
+    expect(await page.evaluate(() => document.documentElement.dataset.font)).toBe('readable')
+  })
+  test('first paint colours come from the saved theme before any script bundle runs', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('rw.theme', 'dark'))
+    await page.route('**/assets/*.js', (r) => r.abort()) // JS never loads: the inline CSS alone must paint
+    await page.goto('/'); await page.waitForTimeout(500)
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe('rgb(18, 17, 14)')
+    expect(await page.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute('content'))).toBe('#12110E')
+  })
+})

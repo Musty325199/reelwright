@@ -6,7 +6,9 @@
 import { httpAdapter, num } from '../http'
 import { type Adapter, type Asset, type StockIn, ProviderError } from '../types'
 
-const A = (a: Asset) => a
+import { commonsImage, commonsVideo } from './commons'
+/** adds a short contact-sheet label when an adapter did not set one */
+const A = (a: Asset): Asset => ({ ...a, label: a.label ?? `${({ pixabay: 'Pixabay', openverse: 'Openverse', pexels: 'Pexels' } as Record<string, string>)[a.id.split(':')[0]] ?? a.id.split(':')[0]} · ${a.license} · ${a.creator ?? 'unknown'}` })
 const pexelsQuota = (h: Headers) => ({ remaining: num(h, 'x-ratelimit-remaining'), limit: num(h, 'x-ratelimit-limit'), resetAt: num(h, 'x-ratelimit-reset') ? num(h, 'x-ratelimit-reset')! * 1000 : null })
 
 export const pexelsVideo = httpAdapter<StockIn, Asset[]>({
@@ -33,7 +35,8 @@ export const engineGraphicsVideo = engineGraphics('stock_video'), engineGraphics
 
 export const openverse = httpAdapter<StockIn, Asset[]>({
   id: 'openverse', label: 'Openverse', capability: 'stock_image', envKeys: [],
-  limitHint: undefined, // numeric limits are not published on the docs page: quota stays "unknown" and is learned from 429s
+  // Anonymous use is treated as 10 searches per day (user decision 2026-12-22, from a live smoke run) with 24 h caching until registration is decided. The docs do not publish numbers.
+  limitHint: { limit: 10, period: 'day', note: 'anonymous, observed; unverified in the docs' }, cacheTtlMs: 24 * 3600_000,
   build: (i, env) => ({ url: `https://api.openverse.org/v1/images/?q=${encodeURIComponent(i.query)}&page_size=${i.max ?? 8}&license_type=commercial,modification&mature=false`, init: env.OPENVERSE_TOKEN ? { headers: { authorization: `Bearer ${env.OPENVERSE_TOKEN}` } } : undefined }),
   parse: (j) => (j.results ?? []).map((r: any) => A({ id: `openverse:${r.id}`, kind: 'image', url: r.url, pageUrl: r.foreign_landing_url, thumb: r.thumbnail, creator: r.creator, creatorUrl: r.creator_url, license: `CC ${String(r.license).toUpperCase()} ${r.license_version ?? ''}`.trim(), licenseUrl: r.license_url, attribution: r.attribution ?? `${r.title} by ${r.creator ?? 'unknown'}`, width: r.width, height: r.height })),
 })
@@ -51,6 +54,6 @@ export const pixabayImage = httpAdapter<StockIn, Asset[]>({
 })
 /** Pexels has paused new key issuance and Coverr needs an emailed request: neither is in a chain (user rule: only instant self-serve, no card). Pexels adapters stay for existing-key holders and are reachable only by passing them explicitly. */
 export const DISABLED_STOCK: Adapter[] = [pexelsVideo, pexelsImage]
-export const STOCK_VIDEO_CHAIN: Adapter[] = [pixabayVideo, engineGraphicsVideo]
-export const STOCK_IMAGE_CHAIN: Adapter[] = [openverse, pixabayImage, engineGraphicsImage]
+export const STOCK_VIDEO_CHAIN: Adapter[] = [pixabayVideo, commonsVideo, engineGraphicsVideo]
+export const STOCK_IMAGE_CHAIN: Adapter[] = [pixabayImage, commonsImage, openverse, engineGraphicsImage]
 void ProviderError
