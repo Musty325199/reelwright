@@ -26,6 +26,7 @@ const SYN: string[][] = [
   ['court', 'courtroom', 'judge', 'trial'], ['money', 'cash', 'coins', 'banknotes', 'currency'], ['gull', 'gulls', 'seagull', 'seagulls', 'bird', 'birds'],
 ]
 const STOPWORDS = new Set('this that with from have been were what when where which while their there these those would could should about after before again also because being between during every first just later more most other over since some still than then them they very will your into onto upon across along around through under until within without while next comes come goes going makes made make takes took take gets got give gave says said saying tells told says like such much many only even ever never always often really quite rather slow slowly fast quickly roll rolls rolled rest rests rested circle circles grow grows grew changes changed change again end ends above below beside near among behind toward towards beyond within inside outside against while stone'.split(' '))
+const ADJ = /^(?:wooden|golden|silver|rusty|ancient|modern|small|large|tall|empty|heavy|rough|smooth|green|yellow|brown|white|black|blue|grey|gray|giant|little|great|dark|bright|distant|narrow|broken|crowded|tiny|huge)$/i
 const VERBISH = /(?:ing|ed|ly)$/i
 const META = /\b(?:this is a test|test of|render pipeline|the pipeline|this video|in this video|next comes|clip supplied|supplied by|channel owner|end of the test|captions? burned|subscribe|welcome back|let'?s begin|before we start)\b/i
 const norm = (w: string) => { const x = w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); return x.length > 3 && x.endsWith('s') && !x.endsWith('ss') ? x.slice(0, -1) : x }
@@ -52,7 +53,7 @@ export function intentFor(text: string, sentence: number, o: IntentOptions = {})
   const low = ws.map((w) => w.toLowerCase())
   const setting = [...new Set(low.filter((w) => SETTINGS.includes(w)))]; const mood = [...new Set(low.filter((w) => MOODS.includes(w)))]
   const abstract = low.filter((w) => ABSTRACT.includes(w))
-  const subject = [...new Set(low.filter((w) => w.length >= 4 && !STOPWORDS.has(w) && !SETTINGS.includes(w) && !MOODS.includes(w) && !ABSTRACT.includes(w) && !VERBISH.test(w)))].slice(0, 3)
+  const subject = [...new Set(low.filter((w) => w.length >= 4 && !STOPWORDS.has(w) && !SETTINGS.includes(w) && !MOODS.includes(w) && !ABSTRACT.includes(w) && !VERBISH.test(w) && !ADJ.test(w)))].slice(0, 3)
   const filled = { ...base, subject, setting, mood, proper }
   if (people.length) return { ...filled, mode: 'card', fallback: fallbackFor(), why: `Names a real person (${people.join(', ')}). The studio never fetches stock for a named person: ${fallbackFor()} card, or upload a photo yourself.` }
   if (abstract.length >= 1 && subject.length + setting.length < 2) return { ...filled, mode: 'card', fallback: num ? 'counter' : 'drawn', why: `Abstract idea (${abstract.join(', ')}): shown as a drawn scene or card, not literal stock.` }
@@ -65,21 +66,58 @@ export function intentFor(text: string, sentence: number, o: IntentOptions = {})
   return { ...filled, mode: 'stock', queries, fallback: fallbackFor(), mustName, why: mustName.length ? `Names a specific place or event (${mustName.join(', ')}): stock only if the file's own title names it.` : 'Concrete scene: stock, checked against its title and tags.' }
 }
 
-/** Does this result really show what the shot needs? */
+/** Does this result really show what the shot needs? The subject (or, with no subject word, the setting) must be in the file's title or its first five tags,
+ *  so a castle photo that lists "pier" as its ninth tag does not pass for a pier shot. At least two distinct ideas must match overall. */
 export function judgeAsset(a: Pick<Asset, 'title' | 'tags'>, it: ShotIntent): Verdict {
-  const hay = [a.title ?? '', ...(a.tags ?? [])].join(' ')
-  const have = new Set(words(hay).map(group)); const hayLow = hay.toLowerCase()
+  const tags = a.tags ?? []; const hay = [a.title ?? '', ...tags].join(' ')
+  const hw = words(hay).map((w) => ({ w: norm(w), g: group(w) })); const have = new Set(hw.map((x) => x.g)); const hayLow = hay.toLowerCase()
+  const strength = (c: string) => Math.min(2, new Set(hw.filter((x) => x.g === c).map((x) => x.w)).size)
+  const head = new Set(words([a.title ?? '', ...tags.slice(0, 5)].join(' ')).map(group))
   if (!hay.trim()) return { ok: false, matched: [], reason: 'the file has no title or tags to check' }
   if (it.mustName.length) {
     const named = it.mustName.filter((n) => hayLow.includes(n.toLowerCase()))
     if (!named.length) return { ok: false, matched: [], reason: `title does not name ${it.mustName.join(' / ')}` }
   }
   const concepts = [...new Set([...it.subject, ...it.setting, ...it.mood].map(group))]
-  const core = new Set([...it.subject, ...it.setting].map(group))
+  const core = new Set([...it.subject, ...it.setting].map(group)); const sett = new Set(it.setting.map(group))
   const matched = concepts.filter((c) => have.has(c)); const coreHit = matched.filter((c) => core.has(c))
   const label = (c: string) => [...it.subject, ...it.setting, ...it.mood].find((w) => group(w) === c) ?? c
-  const need = Math.min(2, concepts.length)
+  const need = Math.min(2, concepts.length); const power = matched.reduce((n, c) => n + strength(c), 0)
   if (coreHit.length === 0) return { ok: false, matched: matched.map(label), reason: matched.length ? 'matches only a mood word' : 'no subject or setting word in its title or tags' }
-  if (matched.length < need) return { ok: false, matched: matched.map(label), reason: `matches only "${label(matched[0])}", the shot needs at least ${need} ideas` }
+  if (power < need) return { ok: false, matched: matched.map(label), reason: `matches only "${label(matched[0])}", the shot needs at least ${need} ideas` }
+  const must = it.subject.length ? [group(it.subject[0])] : [...sett]
+  if (!must.some((c) => head.has(c))) return { ok: false, matched: matched.map(label), reason: `"${must.map(label).join(' / ')}" is only a minor tag, not what the file is about` }
   return { ok: true, matched: matched.map(label), reason: `title/tags match: ${matched.map(label).join(', ')}` }
+}
+
+export interface Candidate { /** small preview saved at plan time (providers forbid permanent hotlinking) */ thumbFile?: string; id: string; kind: 'video' | 'image'; url: string; thumb?: string; title?: string; tags?: string[]; license: string; creator?: string; page?: string; query: string; matched: string[]; score: number }
+export type Choice = { type: 'candidate'; id: string } | { type: 'card' } | { type: 'upload' }
+export interface ShotEntry { sentence: number; text: string; mode: ShotMode; fallback: FallbackType; why: string; intent: ShotIntent; candidates: Candidate[]; rejected: { title: string; reason: string }[]; choice: Choice; locked: boolean; /** sentence is in the user's own slot */ slot?: boolean }
+export interface ShotPlan { jobId: string; createdAt: string; entries: ShotEntry[] }
+export type SearchFn = (kind: 'stock_video' | 'stock_image', query: string) => Promise<Asset[]>
+
+/** Plan the shots for a whole script. Pure given `search`: same search results, same plan, on any machine. Candidates are ranked by how many ideas match, then by query specificity, then by id;
+ *  an asset is chosen for at most one sentence. */
+export async function planShots(sentences: { text: string }[], o: { jobId: string; topic: string; avoidNames?: string[]; clipSentence?: number; keep?: number; now?: string }, search: SearchFn): Promise<ShotPlan> {
+  const entries: ShotEntry[] = []; const taken = new Set<string>()
+  for (let i = 0; i < sentences.length; i++) {
+    const it = intentFor(sentences[i].text, i, { topic: o.topic, avoidNames: o.avoidNames, clipSlot: i === o.clipSentence })
+    const e: ShotEntry = { sentence: i, text: sentences[i].text, mode: it.mode, fallback: it.fallback, why: it.why, intent: it, candidates: [], rejected: [], choice: it.mode === 'clip_slot' ? { type: 'upload' } : { type: 'card' }, locked: false, slot: it.mode === 'clip_slot' }
+    if (it.mode === 'stock') {
+      const seen = new Set<string>()
+      for (let qi = 0; qi < it.queries.length; qi++) for (const kind of ['stock_video', 'stock_image'] as const) {
+        for (const a of await search(kind, it.queries[qi])) {
+          if (seen.has(a.id)) continue; seen.add(a.id)
+          const v = judgeAsset(a, it)
+          if (!v.ok) { e.rejected.push({ title: `${a.title ?? a.id}`.slice(0, 70), reason: v.reason }); continue }
+          e.candidates.push({ id: a.id, kind: a.kind === 'video' ? 'video' : 'image', url: a.url, thumb: a.thumb, title: a.title, tags: a.tags?.slice(0, 8), license: a.license, creator: a.creator, page: a.pageUrl, query: it.queries[qi], matched: v.matched, score: v.matched.length * 10 - qi })
+        }
+      }
+      e.candidates.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1)); e.candidates = e.candidates.slice(0, o.keep ?? 8); e.rejected.sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0)); e.rejected = e.rejected.slice(0, 8)
+      const pick = e.candidates.find((c) => !taken.has(c.id))
+      if (pick) { e.choice = { type: 'candidate', id: pick.id }; taken.add(pick.id) } else e.why = `No stock result passed the relevance check for ${it.queries.map((q) => `"${q}"`).join(', ')}; a ${it.fallback} card is used instead.`
+    }
+    entries.push(e)
+  }
+  return { jobId: o.jobId, createdAt: o.now ?? new Date().toISOString(), entries }
 }

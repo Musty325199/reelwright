@@ -71,3 +71,12 @@ describe('sourcing rules for the spoken script', () => {
   })
 })
 void classifySource
+
+import { pageFocus } from '../src/sources'
+describe('page focus gate', () => {
+  const topic = 'The 2003 Antwerp Diamond Centre heist and the conviction of Leonardo Notarbartolo'
+  it('a page about the heist is about it; a page that mentions it once is loose', () => {
+    expect(pageFocus(topic, 'The Antwerp diamond heist', 'In 2003 thieves broke into the Antwerp Diamond Centre. Notarbartolo led them. '.repeat(6)).about).toBe(true)
+    expect(pageFocus(topic, 'Brussels airport diamond heist', 'Thieves stole diamonds at Brussels airport. A diamond heist at the airport. '.repeat(10) + ' Antwerp is where diamonds are traded.').about).toBe(false)
+  })
+})

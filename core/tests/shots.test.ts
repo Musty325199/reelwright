@@ -30,7 +30,29 @@ describe('relevance check', () => {
     expect(judgeAsset({ title: 'sunrise', tags: ['sunrise', 'sky'] }, i).ok).toBe(false) // a mood word only
     expect(judgeAsset({ title: 'harbour', tags: ['harbour'] }, i).ok).toBe(false) // one idea only
   })
-  it('accepts boats at a pier by the water', () => { expect(judgeAsset({ title: 'boats pier', tags: ['boats', 'pier', 'sunrise', 'sea'] }, i).ok).toBe(true)
+  it('accepts waves at a harbour; boats at a pier lack the subject (waves)', () => { expect(judgeAsset({ title: 'waves,harbor,sea', tags: ['waves', 'harbor', 'sea', 'sunrise'] }, i).ok).toBe(true); expect(judgeAsset({ title: 'boats pier', tags: ['boats', 'pier', 'sunrise', 'sea'] }, i).ok).toBe(false)
     expect(judgeAsset({ title: 'harbour seal', tags: ['seal', 'ocean', 'sea', 'harbour seal'] }, i).ok).toBe(false) })
   it('rejects files with no title or tags', () => { expect(judgeAsset({}, i).ok).toBe(false) })
+})
+
+import { planShots } from '../src/shots'
+describe('stricter relevance and deterministic plan', () => {
+  const pier = intentFor('Old wooden boats rest beside the stone pier.', 0)
+  it('rejects the castle whose tags only list pier and boat far down', () => {
+    const v = judgeAsset({ title: 'Ort Castle,castle,Austria', tags: ['Ort Castle', 'castle', 'Austria', 'Gmunden', 'Traunsee', 'lake', 'island', 'bridge', 'pier', 'wooden pier', 'boat'] }, pier)
+    expect(v.ok).toBe(false); expect(v.reason).toMatch(/minor tag/)
+  })
+  it('accepts a file whose first tags name the boats', () => { expect(judgeAsset({ title: 'boats,pier,wooden', tags: ['boats', 'pier', 'wooden', 'water'] }, pier).ok).toBe(true) })
+  it('same search results give the same plan, whatever the order they arrive in', async () => {
+    const a = (id: string, tags: string[]) => ({ id, kind: 'image' as const, url: `u/${id}`, license: 'L', attribution: '', title: tags.slice(0, 3).join(','), tags })
+    const pool = [a('p:2', ['boats', 'pier', 'water']), a('p:1', ['boats', 'pier', 'sunrise']), a('p:3', ['castle', 'lake'])]
+    const mk = (rev: boolean) => async () => (rev ? [...pool].reverse() : pool)
+    const s = [{ text: 'Old wooden boats rest beside the stone pier.' }]
+    const p1 = await planShots(s, { jobId: 'j', topic: 't', now: 'x' }, mk(false)); const p2 = await planShots(s, { jobId: 'j', topic: 't', now: 'x' }, mk(true))
+    expect(JSON.stringify(p1)).toBe(JSON.stringify(p2)); expect(p1.entries[0].candidates.map((c) => c.id)).toEqual(['p:1', 'p:2'])
+  })
+  it('falls back to a labelled card when nothing passes', async () => {
+    const p = await planShots([{ text: 'Old wooden boats rest beside the stone pier.' }], { jobId: 'j', topic: 't' }, async () => [{ id: 'x:1', kind: 'image', url: 'u', license: 'L', attribution: '', title: 'castle', tags: ['castle'] }])
+    expect(p.entries[0].choice.type).toBe('card'); expect(p.entries[0].why).toMatch(/No stock result passed/)
+  })
 })

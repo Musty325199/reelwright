@@ -4,7 +4,7 @@
 import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { createRouter, MemoryStore, planScenes, toAss, creditsText, totalSeconds, FORMATS, scriptHash, type RenderFormat, type RenderSentence, type Scene, type Asset, intentFor, judgeAsset, type ShotIntent } from '../src'
+import { createRouter, MemoryStore, planScenes, toAss, creditsText, totalSeconds, FORMATS, scriptHash, type RenderFormat, type RenderSentence, type Scene, type Asset, intentFor, planShots, type ShotIntent, type ShotPlan } from '../src'
 
 const argv = process.argv.slice(2); const jobPath = resolve(argv.find((a) => !a.startsWith('--')) ?? '')
 const flag = (n: string) => { const i = argv.indexOf(`--${n}`); return i < 0 ? undefined : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : 'true') }
@@ -65,7 +65,7 @@ const intents = job.sentences.map((s, i) => intentFor(s.text, i, { topic: job.to
 
 // 5. choose a visual for every scene. Stock only when its own title/tags pass the relevance check; otherwise a labelled card.
 interface Choice { scene: number; sentence: number; text: string; mode: string; visual: string; why: string; query?: string; asset?: { id: string; title?: string; tags?: string[]; license: string; creator?: string; page?: string }; matched?: string[]; rejected: { title: string; reason: string }[]; weak?: string; move?: string }
-const choices: Choice[] = []; const used = new Set<string>(); const cache = new Map<string, Asset[]>()
+const choices: Choice[] = []; const cache = new Map<string, Asset[]>()
 const search = async (kind: 'stock_video' | 'stock_image', query: string) => { const k = `${kind}|${query}`; if (cache.has(k)) return cache.get(k)!; let r: Asset[] = []; try { r = (await router.run<{ query: string; max: number }, Asset[]>(kind, { query, max: 15 }, { jobId: job.id })).output.filter((a) => a.kind !== 'engine') } catch (e) { log(`${kind} "${query}":`, mask(String((e as Error).message)).slice(0, 120)) } cache.set(k, r); return r }
 const num = (t: string) => /\$\s?\d[\d,.]*(?:\s?(?:million|billion))?|\b\d[\d,.]*\s?(?:%|percent|million|billion)?/.exec(t)?.[0]?.trim()
 const cardFor = (t: Intent, text: string): Scene['visual'] => {
@@ -79,32 +79,35 @@ const cardFor = (t: Intent, text: string): Scene['visual'] => {
 }
 type Intent = ShotIntent
 let moveN = 0
+// the shot plan: locked file next to the job (same picks on every machine), or planned now. A real video only uses shots you confirmed.
+const planFile = join(jobDir, 'shots.json')
+let plan: ShotPlan
+if (existsSync(planFile)) { plan = JSON.parse(readFileSync(planFile, 'utf8')); log('using the locked shot plan', planFile.split(/[\\/]/).slice(-2).join('/')) }
+else {
+  plan = await planShots(job.sentences, { jobId: job.id, topic: job.topic, avoidNames: job.avoidNames, clipSentence }, (kind, q) => search(kind, q))
+  // small previews for the shot review screen, saved once (never hotlinked)
+  const tdir = join(jobDir, 'thumbs'); mkdirSync(tdir, { recursive: true })
+  for (const e of plan.entries) for (const c of e.candidates) if (c.thumb) { const raw = join(tdir, `${c.id.replace(/[^\w]/g, '_')}.src`); const jpg = join(tdir, `${c.id.replace(/[^\w]/g, '_')}.jpg`); try { await dl(c.thumb, raw); ff(['-i', raw, '-vf', 'scale=240:-2', '-frames:v', '1', '-q:v', '5', jpg]); c.thumbFile = `thumbs/${c.id.replace(/[^\w]/g, '_')}.jpg` } catch { /* no preview: the screen shows the title only */ } }
+  writeFileSync(planFile, JSON.stringify(plan, null, 2)); log('planned shots and wrote', planFile.split(/[\\/]/).slice(-2).join('/'))
+}
+writeFileSync(join(outDir, 'shots.json'), JSON.stringify(plan, null, 2))
+if (!job.technical_test && plan.entries.some((e) => !e.locked)) { console.error('Refused: some shots are not confirmed. Review and lock every shot first.'); process.exit(4) }
+const partOf = new Map<number, number>()
 for (const sc of scenes) {
-  const it = intents[sc.sentence]; const ch: Choice = { scene: sc.index, sentence: sc.sentence, text: sc.text, mode: it.mode, visual: '', why: it.why, rejected: [] }
-  if (it.mode === 'clip_slot') {
-    if (clipFile) { sc.visual = { kind: 'clip', file: clipFile, label: job.clip?.label ?? 'Your clip' }; ch.visual = 'your clip'; ch.why = 'The clip slot: your uploaded clip plays here.' }
-    else { sc.visual = cardFor(it, sc.text); ch.visual = 'placeholder card (clip slot: nothing uploaded)'; ch.why = 'The clip slot, and no clip is uploaded, so a labelled placeholder is shown instead of random stock.' }
-  } else if (it.mode === 'card') { sc.visual = cardFor(it, sc.text); ch.visual = `${it.fallback} card` }
-  else {
-    const order = sc.index % 2 === 0 ? ['stock_video', 'stock_image'] as const : ['stock_image', 'stock_video'] as const
-    let found = false
-    outer: for (const q of it.queries) for (const kind of order) {
-      for (const a of await search(kind, q)) {
-        if (used.has(a.id)) continue
-        const v = judgeAsset(a, it)
-        if (!v.ok) { if (ch.rejected.length < 6) ch.rejected.push({ title: `${a.title ?? a.id}`.slice(0, 70), reason: v.reason }); continue }
-        const ext = a.kind === 'video' ? 'mp4' : /\.png/i.test(a.url) ? 'png' : 'jpg'; const f = join(work, `asset${sc.index}.${ext}`)
-        try { await dl(a.url, f) } catch { continue }
-        used.add(a.id); found = true
-        sc.visual = { kind: a.kind === 'video' ? 'video' : 'image', query: q, file: f, license: { title: `${a.id.split(':')[0][0].toUpperCase()}${a.id.split(':')[0].slice(1)} ${a.kind === 'video' ? 'video' : 'photo'}`, creator: a.creator, license: a.license, url: a.pageUrl ?? a.url, source: a.id.split(':')[0] } }
-        ch.visual = `${a.kind === 'video' ? 'stock video' : 'stock photo'}`; ch.query = q; ch.matched = v.matched; ch.asset = { id: a.id, title: a.title, tags: a.tags?.slice(0, 8), license: a.license, creator: a.creator, page: a.pageUrl }
-        ch.why = `Query "${q}"; ${v.reason}.`
-        if (it.setting.length && !v.matched.some((m) => it.setting.includes(m))) ch.weak = `does not match the setting (${it.setting.join(', ')}); matches ${v.matched.join(', ')}`
-        break outer
-      }
-    }
-    if (!found) { sc.visual = cardFor(it, sc.text); ch.visual = `${it.fallback} card (fallback)`; ch.why = `No stock result passed the relevance check for ${it.queries.map((q) => `"${q}"`).join(', ')}; used a ${it.fallback} card instead.`; ch.weak = 'no licensed stock matched; card used' }
-  }
+  const e = plan.entries[sc.sentence]; const it = e.intent; const k = partOf.get(sc.sentence) ?? 0; partOf.set(sc.sentence, k + 1)
+  const ch: Choice = { scene: sc.index, sentence: sc.sentence, text: sc.text, mode: it.mode, visual: '', why: e.why, rejected: e.rejected.slice(0, 4) }
+  const upload = e.choice.type === 'upload' || it.mode === 'clip_slot'
+  if (upload) {
+    if (clipFile && sc.sentence === clipSentence) { sc.visual = { kind: 'clip', file: clipFile, label: job.clip?.label ?? 'Your clip' }; ch.visual = 'your clip'; ch.why = 'The clip slot: your uploaded clip plays here.' }
+    else { sc.visual = cardFor(it, sc.text); ch.visual = 'placeholder card (clip slot: nothing uploaded)'; ch.why = 'An upload slot with nothing uploaded: a labelled placeholder, never random stock.' }
+  } else if (e.choice.type === 'candidate') {
+    const chosenId = e.choice.id; const ordered = [e.candidates.find((c) => c.id === chosenId), ...e.candidates.filter((c) => c.id !== chosenId)].filter(Boolean) as typeof e.candidates
+    const c = ordered[k] ?? ordered[0]; const ext = c.kind === 'video' ? 'mp4' : /\.png/i.test(c.url) ? 'png' : 'jpg'; const f = join(work, `asset${sc.index}.${ext}`)
+    try { await dl(c.url, f); sc.visual = { kind: c.kind, query: c.query, file: f, license: { title: `${c.id.split(':')[0][0].toUpperCase()}${c.id.split(':')[0].slice(1)} ${c.kind === 'video' ? 'video' : 'photo'}`, creator: c.creator, license: c.license, url: c.page ?? c.url, source: c.id.split(':')[0] } }
+      ch.visual = c.kind === 'video' ? 'stock video' : 'stock photo'; ch.query = c.query; ch.matched = c.matched; ch.asset = { id: c.id, title: c.title, tags: c.tags, license: c.license, creator: c.creator, page: c.page }; ch.why = `Query "${c.query}"; title/tags match: ${c.matched.join(', ')}.`
+      if (it.setting.length && !c.matched.some((m) => it.setting.includes(m))) ch.weak = `does not match the setting (${it.setting.join(', ')}); matches ${c.matched.join(', ')}`
+    } catch { sc.visual = cardFor(it, sc.text); ch.visual = `${it.fallback} card (fallback)`; ch.why = 'The chosen file could not be downloaded; a card is used.'; ch.weak = 'download failed' }
+  } else { sc.visual = cardFor(it, sc.text); ch.visual = `${it.fallback} card`; if (it.mode === 'stock') ch.weak = 'no licensed stock matched; card used' }
   choices.push(ch)
 }
 

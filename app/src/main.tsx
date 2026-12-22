@@ -10,6 +10,7 @@ import { lazy, Suspense } from 'react'
 const Research = lazy(() => import('./screens/Research'))
 const Providers = lazy(() => import('./screens/Providers'))
 const Script = lazy(() => import('./screens/Script'))
+const Shots = lazy(() => import('./screens/Shots'))
 const Lazy = ({ children }: { children: React.ReactNode }) => <Suspense fallback={null}>{children}</Suspense>
 
 createRoot(document.getElementById('root')!).render(
@@ -24,6 +25,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="studio" element={<Presets />} />
           <Route path="project/research" element={<Lazy><Research /></Lazy>} />
           <Route path="project/script" element={<Lazy><Script /></Lazy>} />
+          <Route path="project/shots" element={<Lazy><Shots /></Lazy>} />
           <Route path="providers" element={<Lazy><Providers /></Lazy>} />
           <Route path="settings" element={<S.Settings />} />
           <Route path="offline" element={<S.Offline />} />

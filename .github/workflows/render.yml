@@ -47,6 +47,8 @@ jobs:
           CLIP_URL: ${{ inputs.clip_url }}
         run: |
           cd core && npx tsx scripts/render.ts ../${{ inputs.job }} --tts ${{ inputs.tts }}
+      - name: Contact sheet from this run
+        run: cd core && npx tsx scripts/contact.ts ../$(dirname ${{ inputs.job }})/out
       - uses: actions/upload-artifact@v4
         with:
           name: render-output
@@ -55,4 +57,6 @@ jobs:
             jobs/**/out/credits.txt
             jobs/**/out/manifest.json
             jobs/**/out/choices.json
+            jobs/**/out/shots.json
+            jobs/**/out/contact.html
           retention-days: 7

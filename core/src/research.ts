@@ -3,11 +3,11 @@ import { buildManualRequest, type ManualRequest } from './manual'
 import { parseModelJson, SCHEMAS, type SchemaName } from './schemas'
 import { supports, includesLiteral, norm, numbersIn, overlap, registrableDomain, shingles } from './text'
 import { parseAnchor, scanValues, sameValue, type Value } from './values'
-import { classifySource, topicRelevance, pageKey, primaryQueries, isWikipediaCopy, wikipediaTitle, SOCIAL_DOMAINS, MAJOR_DOMAINS, PRIMARY_DOMAINS, MIN_USEFUL_CHARS, TIER_RANK, type Tier } from './sources'
+import { classifySource, topicRelevance, pageFocus, pageKey, primaryQueries, isWikipediaCopy, wikipediaTitle, SOCIAL_DOMAINS, MAJOR_DOMAINS, PRIMARY_DOMAINS, MIN_USEFUL_CHARS, TIER_RANK, type Tier } from './sources'
 import type { FetchOut, LlmIn, SearchHit } from './types'
 
 export type FactStatus = 'confirmed' | 'single_source' | 'disputed' | 'low_quality' | 'unverified'
-export interface Source { id: string; url: string; title?: string; text: string; kind: 'page' | 'snippet'; domain: string; group: string; fixture?: boolean; thin?: boolean; tier: Tier; tierReason: string; /** Wikipedia itself or a copy of it */ wiki?: boolean
+export interface Source { id: string; url: string; title?: string; text: string; kind: 'page' | 'snippet'; domain: string; group: string; fixture?: boolean; thin?: boolean; /** a real page that only mentions the topic in passing: listed, never counted, no facts taken from it */ loose?: boolean; tier: Tier; tierReason: string; /** Wikipedia itself or a copy of it */ wiki?: boolean
   /** counts as an independent origin: a fetched page that is long enough and not low quality */ counts: boolean }
 export interface Support { sourceId: string; url: string; domain: string; group: string; tier: Tier; counts: boolean }
 export interface Fact {
@@ -88,7 +88,8 @@ function mkSource(n: number, url: string, title: string | undefined, text: strin
   const c = classifySource(url, o.tiers); const thin = kind === 'page' && text.length < MIN_USEFUL_CHARS
   const wiki = kind === 'page' && !o.fixture && isWikipediaCopy(url, text) // Wikipedia and its mirrors: reference tier, one origin
   const tier: Tier = wiki && (c.tier === 'unrated' || c.tier === 'low') ? 'reference' : c.tier; const reason = wiki && tier === 'reference' && c.tier !== 'reference' ? 'a copy of Wikipedia: prefer the sources it cites' : c.reason
-  return { id: `S${n + 1}`, url, title, text, kind, domain: registrableDomain(url), group: '', fixture: o.fixture, thin: kind === 'page' ? thin : undefined, wiki: wiki || undefined, tier, tierReason: reason, counts: kind === 'page' && !thin && tier !== 'low' }
+  const loose = kind === 'page' && !thin && !o.fixture && !pageFocus(o.topic, title, text).about
+  return { id: `S${n + 1}`, url, title, text, kind, domain: registrableDomain(url), group: '', fixture: o.fixture, thin: kind === 'page' ? thin : undefined, loose: loose || undefined, wiki: wiki || undefined, tier, tierReason: loose ? 'loosely related: only mentions the topic in passing' : reason, counts: kind === 'page' && !thin && tier !== 'low' && !loose }
 }
 
 export async function runResearch(router: Router, ask: Ask, cache: ResearchCache, o: ResearchOptions): Promise<FactsTable> {
@@ -150,8 +151,9 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
     const out = await ask<RawClaims>(`claims:${src.url}`, 'claims', { system: EXTRACT_SYSTEM, prompt: claimPrompt(src, o.topic, chars, n), maxTokens: 4000, jsonSchema: SCHEMAS.claims }, { prefer })
     return { src, claims: out.claims ?? [], people: out.people ?? [] }
   }
-  if (!o.spread) for (const src of sources) raw.push(await extract(src))
-  else { const r = await extractSpread(sources, extract, o.spread); raw.push(...r.done); for (const f of r.failed) extractionFailures.push({ url: f.src.url, reason: `the models could not return usable JSON (${f.why})` }) }
+  const forFacts = sources.filter((s) => !s.loose)
+  if (!o.spread) for (const src of forFacts) raw.push(await extract(src))
+  else { const r = await extractSpread(forFacts, extract, o.spread); raw.push(...r.done); for (const f of r.failed) extractionFailures.push({ url: f.src.url, reason: `the models could not return usable JSON (${f.why})` }) }
   // 4 programmatic verification: nothing the model says is trusted
   const rejected: Rejected[] = []; type Cand = { src: Source; c: RawClaims['claims'][number] }; const cands: Cand[] = []
   for (const { src, claims } of raw) for (const c of claims) {
@@ -228,6 +230,7 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
   for (const d of disputes.filter((x) => x.blocking)) risks.push({ kind: 'disputed', message: `Sources disagree on "${d.topic}": ${d.values.map((v) => `${v.display} (${[...new Set(v.sources.map((x) => x.domain))].join(', ')})`).join(' vs ')}`, refs: d.values.map((v) => v.url) })
   for (const f of extractionFailures) risks.push({ kind: 'missing_source', message: `Claims could not be extracted from ${f.url}: ${f.reason}. Its facts are missing from this table.`, refs: [f.url] })
   for (const f of fetchFailures) risks.push({ kind: 'missing_source', message: `Could not fetch ${f.url}: ${f.reason}`, refs: [f.url] })
+  for (const s of sources.filter((x) => x.loose)) risks.push({ kind: 'thin_page', message: `${s.url} is only loosely related to the topic (it mentions it in passing), so no facts were taken from it.`, refs: [s.id] })
   for (const s of sources.filter((x) => x.thin && x.kind === 'page')) risks.push({ kind: 'thin_page', message: `${s.url} returned very little text (${s.text.length} characters); it is not counted as a source.`, refs: [s.url] })
   for (const d of disputes.filter((x) => !x.blocking)) risks.push({ kind: 'low_quality', message: `A low-quality source disagrees on "${d.topic}" (${d.values.map((v) => `${[...new Set(v.sources.map((x) => x.domain))].join(', ')}: ${v.display}`).join(' vs ')}). It does not block the better source, which stays usable.`, refs: d.values.map((v) => v.url) })
   for (const s of sources.filter((x) => x.tier === 'low')) risks.push({ kind: 'low_quality', message: `${s.domain} is rated low quality (${s.tierReason}). It stays visible but never counts as an independent source and never confirms a fact alone.`, refs: [s.url] })

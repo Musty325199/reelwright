@@ -66,5 +66,17 @@ export function topicRelevance(topic: string, h: { title: string; url: string; s
   const hit = words.filter((w) => hay.includes(w)).length
   return (proper.length === 0 || proper.some((w) => hay.includes(w))) && hit >= Math.min(3, words.length)
 }
+/** Is a fetched page ABOUT the topic, or does it only mention it in passing? Entity terms are the proper names and years in the topic (Antwerp, Notarbartolo, 2003 ...).
+ *  "about" = at least two different entity terms in the title or the first 1,500 characters AND at least 6 mentions of the distinctive names in all (or 15 mentions anywhere). A page that fails is "loose": it is listed but no facts are taken from it. */
+export function pageFocus(topic: string, title: string | undefined, text: string): { about: boolean; terms: string[]; mentions: number; inLead: number } {
+  const terms = [...new Set([...(topic.match(/\b\p{Lu}[\p{L}]{3,}/gu) ?? []), ...(topic.match(/\b(?:1[5-9]|20)\d{2}\b/g) ?? [])].map((w) => w.toLowerCase()).filter((w) => !STOP.has(w) && !['leonardo'].includes(w)))]
+  if (terms.length === 0) return { about: true, terms, mentions: 0, inLead: 0 }
+  const low = text.toLowerCase(); const lead = `${title ?? ''} ${low.slice(0, 1500)}`.toLowerCase()
+  const count = (w: string) => low.split(w).length - 1
+  const GENERIC = new Set(['diamond', 'diamonds', 'centre', 'center', 'heist', 'theft', 'robbery', 'conviction', 'story', 'case', 'history', 'trial', 'murder', 'crime'])
+  const rare = terms.filter((w) => !GENERIC.has(w)); const key = rare.length ? rare : terms
+  const mentions = key.reduce((n, w) => n + count(w), 0); const inLead = terms.filter((w) => lead.includes(w)).length
+  return { about: (inLead >= Math.min(2, terms.length) && mentions >= 6) || mentions >= 15, terms, mentions, inLead }
+}
 /** One key per page: drops #fragments, trailing slashes and AMP duplicates. */
 export const pageKey = (u: string) => { try { const x = new URL(u); return (x.host + x.pathname).toLowerCase().replace(/\.amp$|\/amp$/, '').replace(/\/$/, '') + (/(^|&)(id|p|page)=/.test(x.search.slice(1)) ? x.search : '') } catch { return u } }

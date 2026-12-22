@@ -1,0 +1,892 @@
+{
+  "jobId": "test20",
+  "createdAt": "2026-12-22T14:24:38.573Z",
+  "entries": [
+    {
+      "sentence": 0,
+      "text": "This is a test of the render pipeline.",
+      "mode": "card",
+      "fallback": "title",
+      "why": "The sentence is about the video or pipeline itself, so there is nothing real to show: title card.",
+      "intent": {
+        "sentence": 0,
+        "text": "This is a test of the render pipeline.",
+        "subject": [],
+        "setting": [],
+        "mood": [],
+        "proper": [],
+        "queries": [],
+        "mustName": [],
+        "mode": "card",
+        "fallback": "title",
+        "why": "The sentence is about the video or pipeline itself, so there is nothing real to show: title card."
+      },
+      "candidates": [],
+      "rejected": [],
+      "choice": {
+        "type": "card"
+      },
+      "locked": false,
+      "slot": false
+    },
+    {
+      "sentence": 1,
+      "text": "Slow waves roll across a quiet harbour at sunrise.",
+      "mode": "stock",
+      "fallback": "drawn",
+      "why": "Concrete scene: stock, checked against its title and tags.",
+      "intent": {
+        "sentence": 1,
+        "text": "Slow waves roll across a quiet harbour at sunrise.",
+        "subject": [
+          "waves"
+        ],
+        "setting": [
+          "harbour"
+        ],
+        "mood": [
+          "quiet",
+          "sunrise"
+        ],
+        "proper": [],
+        "queries": [
+          "waves harbour quiet",
+          "waves harbour",
+          "harbour"
+        ],
+        "mustName": [],
+        "mode": "stock",
+        "fallback": "drawn",
+        "why": "Concrete scene: stock, checked against its title and tags."
+      },
+      "candidates": [
+        {
+          "id": "pixabay:300196",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2025/08/28/300196_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2025/08/28/300196_tiny.jpg",
+          "title": "beach, shoreline, sea",
+          "tags": [
+            "beach",
+            "shoreline",
+            "sea",
+            "wave",
+            "sunset",
+            "dusk",
+            "twilight",
+            "sky"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "TonyDias7",
+          "page": "https://pixabay.com/videos/id-300196/",
+          "query": "waves harbour quiet",
+          "matched": [
+            "waves",
+            "harbour"
+          ],
+          "score": 20,
+          "thumbFile": "thumbs/pixabay_300196.jpg"
+        },
+        {
+          "id": "pixabay:4006",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2016/07/26/4006-176282263_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2016/07/26/4006-176282263_tiny.jpg",
+          "title": "sea, wave, golden",
+          "tags": [
+            "sea",
+            "wave",
+            "golden",
+            "sand",
+            "sunrise",
+            "ocean",
+            "water",
+            "surf"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "outlinez",
+          "page": "https://pixabay.com/videos/id-4006/",
+          "query": "waves harbour quiet",
+          "matched": [
+            "waves",
+            "sunrise"
+          ],
+          "score": 20,
+          "thumbFile": "thumbs/pixabay_4006.jpg"
+        },
+        {
+          "id": "pixabay:1118474",
+          "kind": "image",
+          "url": "https://pixabay.com/get/g21cb76287da509b83aee300e611ef7c6d60e182e2ec4ec10d7388b88afdfda93e5a0cb3779013884778ce0ff6d30453a46fb0b6ae492368ece1e0792e6b50ba3_1280.jpg",
+          "thumb": "https://pixabay.com/get/g63c97552081ae7833e5e2c4f0bef10bb7b308dbef24425e907e7b5a9ff7db52ebd84c6f06cd0031b73d3e9bea889f56befe9f72644ed392fac04e239380fd635_640.jpg",
+          "title": "lighthouse, harbor, breakwater",
+          "tags": [
+            "lighthouse",
+            "harbor",
+            "breakwater",
+            "wave",
+            "splash",
+            "sea",
+            "coast",
+            "shore"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "WenPhotos",
+          "page": "https://pixabay.com/photos/lighthouse-crashing-waves-tower-1118474/",
+          "query": "waves harbour",
+          "matched": [
+            "waves",
+            "harbour"
+          ],
+          "score": 19,
+          "thumbFile": "thumbs/pixabay_1118474.jpg"
+        },
+        {
+          "id": "pixabay:224732",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2024/08/03/224732_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2024/08/03/224732_tiny.jpg",
+          "title": "sunset, sea, ocean",
+          "tags": [
+            "sunset",
+            "sea",
+            "ocean",
+            "wave",
+            "surf",
+            "beach",
+            "shoreline",
+            "horizon"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "TonyDias7",
+          "page": "https://pixabay.com/videos/id-224732/",
+          "query": "waves harbour",
+          "matched": [
+            "waves",
+            "harbour"
+          ],
+          "score": 19,
+          "thumbFile": "thumbs/pixabay_224732.jpg"
+        },
+        {
+          "id": "pixabay:39788",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2020/05/22/39788-424022649_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2020/05/22/39788-424022649_tiny.jpg",
+          "title": "coastline, ocean, beach",
+          "tags": [
+            "coastline",
+            "ocean",
+            "beach",
+            "wave",
+            "drone",
+            "aerial",
+            "coastal-city",
+            "seaside-town"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "mrahmadmukhtar",
+          "page": "https://pixabay.com/videos/id-39788/",
+          "query": "waves harbour",
+          "matched": [
+            "waves",
+            "harbour"
+          ],
+          "score": 19,
+          "thumbFile": "thumbs/pixabay_39788.jpg"
+        },
+        {
+          "id": "pixabay:84818",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2021/08/12/84818-586490448_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2021/08/12/84818-586490448_tiny.jpg",
+          "title": "ocean, sea, wave",
+          "tags": [
+            "ocean",
+            "sea",
+            "wave",
+            "marina",
+            "harbor",
+            "sailboat",
+            "boat",
+            "pier"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "MAURICIO_BR",
+          "page": "https://pixabay.com/videos/id-84818/",
+          "query": "waves harbour",
+          "matched": [
+            "waves",
+            "harbour"
+          ],
+          "score": 19,
+          "thumbFile": "thumbs/pixabay_84818.jpg"
+        }
+      ],
+      "rejected": [
+        {
+          "title": "Acre, Israel, Mediterranean Sea",
+          "reason": "\"waves\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "Antalya, Turkey, marina",
+          "reason": "\"waves\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "Galata Tower, Istanbul, Turkey",
+          "reason": "\"waves\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "Halifax, Nova Scotia, Canada",
+          "reason": "\"waves\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "Sydney Harbour Bridge, Sydney, Australia",
+          "reason": "\"waves\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "Sydney Opera House, Sydney, Australia",
+          "reason": "matches only \"harbour\", the shot needs at least 2 ideas"
+        },
+        {
+          "title": "Sydney, Australia, harbour",
+          "reason": "\"waves\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "Sydney, Australia, harbour",
+          "reason": "\"waves\" is only a minor tag, not what the file is about"
+        }
+      ],
+      "choice": {
+        "type": "candidate",
+        "id": "pixabay:300196"
+      },
+      "locked": false,
+      "slot": false
+    },
+    {
+      "sentence": 2,
+      "text": "Next comes a clip supplied by the channel owner.",
+      "mode": "clip_slot",
+      "fallback": "clip_slot",
+      "why": "This sentence is the slot for the clip you upload. It never gets stock footage.",
+      "intent": {
+        "sentence": 2,
+        "text": "Next comes a clip supplied by the channel owner.",
+        "subject": [],
+        "setting": [],
+        "mood": [],
+        "proper": [],
+        "queries": [],
+        "mustName": [],
+        "mode": "clip_slot",
+        "fallback": "clip_slot",
+        "why": "This sentence is the slot for the clip you upload. It never gets stock footage."
+      },
+      "candidates": [],
+      "rejected": [],
+      "choice": {
+        "type": "upload"
+      },
+      "locked": false,
+      "slot": true
+    },
+    {
+      "sentence": 3,
+      "text": "Old wooden boats rest beside the stone pier.",
+      "mode": "stock",
+      "fallback": "drawn",
+      "why": "Concrete scene: stock, checked against its title and tags.",
+      "intent": {
+        "sentence": 3,
+        "text": "Old wooden boats rest beside the stone pier.",
+        "subject": [
+          "boats"
+        ],
+        "setting": [
+          "pier"
+        ],
+        "mood": [],
+        "proper": [],
+        "queries": [
+          "boats pier",
+          "pier"
+        ],
+        "mustName": [],
+        "mode": "stock",
+        "fallback": "drawn",
+        "why": "Concrete scene: stock, checked against its title and tags."
+      },
+      "candidates": [
+        {
+          "id": "pixabay:118058",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2022/05/25/118058-713859228_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2022/05/25/118058-713859228_tiny.jpg",
+          "title": "boat, rowboat, recreational-boat",
+          "tags": [
+            "boat",
+            "rowboat",
+            "recreational-boat",
+            "boat-rental",
+            "dock",
+            "wooden-pier",
+            "lake",
+            "water"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "NickyPe",
+          "page": "https://pixabay.com/videos/id-118058/",
+          "query": "boats pier",
+          "matched": [
+            "boats"
+          ],
+          "score": 10,
+          "thumbFile": "thumbs/pixabay_118058.jpg"
+        },
+        {
+          "id": "pixabay:124393",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2022/07/16/124393-730756809_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2022/07/16/124393-730756809_tiny.jpg",
+          "title": "Santorini, Greece, harbor",
+          "tags": [
+            "Santorini",
+            "Greece",
+            "harbor",
+            "caldera",
+            "Aegean Sea",
+            "island",
+            "cliff",
+            "coastline"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "gstathis",
+          "page": "https://pixabay.com/videos/id-124393/",
+          "query": "boats pier",
+          "matched": [
+            "boats"
+          ],
+          "score": 10,
+          "thumbFile": "thumbs/pixabay_124393.jpg"
+        },
+        {
+          "id": "pixabay:154926",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2023/03/16/154926-809859418_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2023/03/16/154926-809859418_tiny.jpg",
+          "title": "harbor, fishing boat, boat",
+          "tags": [
+            "harbor",
+            "fishing boat",
+            "boat",
+            "vessel",
+            "boat wake",
+            "water",
+            "sea",
+            "pier"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "Gylfi",
+          "page": "https://pixabay.com/videos/id-154926/",
+          "query": "boats pier",
+          "matched": [
+            "boats"
+          ],
+          "score": 10,
+          "thumbFile": "thumbs/pixabay_154926.jpg"
+        },
+        {
+          "id": "pixabay:1634197",
+          "kind": "image",
+          "url": "https://pixabay.com/get/g47df19dbd5afb4a01834d438aa2185c28fdbe465a80b6acd1f8cd1fcf28727a97e8c571f04137ea3064f6617e250c9bbb478f239ead2364f0017a9c0e10d5e08_1280.jpg",
+          "thumb": "https://pixabay.com/get/gdac240675e83149f4c03d80e75ca4638ac84670e41c5b66588c08216c9d0526ff7b012559ab080286a42f67dca7740d26323e089f9a8aa79f5cae6e42630c6e4_640.jpg",
+          "title": "sunrise, jetty, pier",
+          "tags": [
+            "sunrise",
+            "jetty",
+            "pier",
+            "lake",
+            "boat",
+            "wooden",
+            "boardwalk",
+            "reflection"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "Pok_Rie",
+          "page": "https://pixabay.com/photos/sunrise-jetty-lake-pier-sky-1634197/",
+          "query": "boats pier",
+          "matched": [
+            "boats"
+          ],
+          "score": 10,
+          "thumbFile": "thumbs/pixabay_1634197.jpg"
+        },
+        {
+          "id": "pixabay:1802340",
+          "kind": "image",
+          "url": "https://pixabay.com/get/gc56738f1ed23cd30ca59470d8dd16fd2428cace61af678773b821c755170bc63a290956837e3bbc96470d4cc8e5bb00bf13abc18ec9888e8976bc224dbdb2a11_1280.jpg",
+          "thumb": "https://pixabay.com/get/gb31b5f1e2823beb8580d9fbb51cadd90399574acf88e15dbaf38b382f4adb94cb01008c4a4151685f351cff79843f5c8fe5500add88b1c95bbd8038b1454ff29_640.jpg",
+          "title": "marina, harbor, boat",
+          "tags": [
+            "marina",
+            "harbor",
+            "boat",
+            "yacht",
+            "sailboat",
+            "mast",
+            "reflection",
+            "water"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "strikers",
+          "page": "https://pixabay.com/photos/boats-port-sunrise-sunset-1802340/",
+          "query": "boats pier",
+          "matched": [
+            "boats"
+          ],
+          "score": 10,
+          "thumbFile": "thumbs/pixabay_1802340.jpg"
+        },
+        {
+          "id": "pixabay:1843",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2016/01/05/1843-150885304_medium.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2016/01/05/1843-150885304_tiny.jpg",
+          "title": "fishing-village, harbor, bay",
+          "tags": [
+            "fishing-village",
+            "harbor",
+            "bay",
+            "coastline",
+            "sea",
+            "fishing-boat",
+            "boat",
+            "pier"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "bellergy",
+          "page": "https://pixabay.com/videos/id-1843/",
+          "query": "boats pier",
+          "matched": [
+            "boats"
+          ],
+          "score": 10,
+          "thumbFile": "thumbs/pixabay_1843.jpg"
+        },
+        {
+          "id": "pixabay:198283",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2024/01/27/198283-907094607_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2024/01/27/198283-907094607_tiny.jpg",
+          "title": "boat, ferry, lake",
+          "tags": [
+            "boat",
+            "ferry",
+            "lake",
+            "Wolfgangsee",
+            "Austria",
+            "St Wolfgang",
+            "Alps",
+            "mountain"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "NickyPe",
+          "page": "https://pixabay.com/videos/id-198283/",
+          "query": "boats pier",
+          "matched": [
+            "boats"
+          ],
+          "score": 10,
+          "thumbFile": "thumbs/pixabay_198283.jpg"
+        },
+        {
+          "id": "pixabay:224749",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2024/08/03/224749_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2024/08/03/224749_tiny.jpg",
+          "title": "ocean, bay, harbor",
+          "tags": [
+            "ocean",
+            "bay",
+            "harbor",
+            "boat",
+            "motorboat",
+            "island",
+            "coastline",
+            "turquoise"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "Javaistan",
+          "page": "https://pixabay.com/videos/id-224749/",
+          "query": "boats pier",
+          "matched": [
+            "boats"
+          ],
+          "score": 10,
+          "thumbFile": "thumbs/pixabay_224749.jpg"
+        }
+      ],
+      "rejected": [
+        {
+          "title": "Ort Castle, castle, Austria",
+          "reason": "\"boats\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "Thailand, Bangkok, canal",
+          "reason": "\"boats\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "aerial view, drone, Koh Samui",
+          "reason": "\"boats\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "aerial view, drone, tropical bay",
+          "reason": "\"boats\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "beach, beautiful wallpaper, sunrise",
+          "reason": "\"boats\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "beach, sunrise, wallpaper",
+          "reason": "\"boats\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "boathouse, lake, landscape",
+          "reason": "\"boats\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "gondola, venice, italy",
+          "reason": "\"boats\" is only a minor tag, not what the file is about"
+        }
+      ],
+      "choice": {
+        "type": "candidate",
+        "id": "pixabay:118058"
+      },
+      "locked": false,
+      "slot": false
+    },
+    {
+      "sentence": 4,
+      "text": "Gulls circle above the water while the morning light grows.",
+      "mode": "stock",
+      "fallback": "drawn",
+      "why": "Concrete scene: stock, checked against its title and tags.",
+      "intent": {
+        "sentence": 4,
+        "text": "Gulls circle above the water while the morning light grows.",
+        "subject": [
+          "gulls",
+          "water",
+          "light"
+        ],
+        "setting": [],
+        "mood": [
+          "morning"
+        ],
+        "proper": [],
+        "queries": [
+          "gulls water morning",
+          "gulls water",
+          "gulls"
+        ],
+        "mustName": [],
+        "mode": "stock",
+        "fallback": "drawn",
+        "why": "Concrete scene: stock, checked against its title and tags."
+      },
+      "candidates": [
+        {
+          "id": "pixabay:2118409",
+          "kind": "image",
+          "url": "https://pixabay.com/get/gc96151b308115169c53bfa1d7ef922b57637ef4eef65fb5c430b980f910526d492286497f777c81e8d30588a3cadbfeacafa9745bd89c5e396f2071522a03da4_1280.jpg",
+          "thumb": "https://pixabay.com/get/g893353fcdb70f95dfb3dd4c2b55a54aa45fae155263aec99df58fa95358e3fe16e056f8f85856cec56228264a4c6d1cb7643481d76b711b185df9c9b6c1001de_640.jpg",
+          "title": "gull, black-headed-gull, bird",
+          "tags": [
+            "gull",
+            "black-headed-gull",
+            "bird",
+            "waterbird",
+            "seabird",
+            "shore",
+            "lake",
+            "water"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "TanteTati",
+          "page": "https://pixabay.com/photos/gull-water-bird-bird-sea-bird-port-2118409/",
+          "query": "gulls water morning",
+          "matched": [
+            "gulls",
+            "water",
+            "morning"
+          ],
+          "score": 30,
+          "thumbFile": "thumbs/pixabay_2118409.jpg"
+        },
+        {
+          "id": "pixabay:2401410",
+          "kind": "image",
+          "url": "https://pixabay.com/get/g758ffa6694cc13a8a647200380a0737372546a68d5968081b24eea01fbe0bf8a0472aaec595ac90bd1c42c130c8c59368992db0fffc1095a715e89eab257196a_1280.jpg",
+          "thumb": "https://pixabay.com/get/g7edc270bcd2bdc9a1c5589691b8d31937565877107434ac7b14759ed3f88437505a6cb6c07e55de93b48879199a33948fec3084a6928be28b1b7a11cf612932f_640.jpg",
+          "title": "seagull, gull, bird",
+          "tags": [
+            "seagull",
+            "gull",
+            "bird",
+            "seabird",
+            "ocean",
+            "sea",
+            "water",
+            "railing"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "nextvoyage",
+          "page": "https://pixabay.com/photos/bird-landscape-ocean-nature-water-2401410/",
+          "query": "gulls water morning",
+          "matched": [
+            "gulls",
+            "water",
+            "morning"
+          ],
+          "score": 30,
+          "thumbFile": "thumbs/pixabay_2401410.jpg"
+        },
+        {
+          "id": "pixabay:3105690",
+          "kind": "image",
+          "url": "https://pixabay.com/get/gba8af5d25b28f59caf4f30c1ea96d397ec8e3dc0a9aa5a1e3223acd42ab4882480b41733ba0abc1c19eaa5a717c11c49f5b5cc5f579acc917662d3da3da090df_1280.jpg",
+          "thumb": "https://pixabay.com/get/gfaba23f8f9726632732f3bd3722fea179deb95ae3a687e43ec8b6ebbbce4b85fbbaf544fae0899bb42b6911d1d9c61d12dfc5ae3bf3fd0f127a1ed731c47f85a_640.jpg",
+          "title": "seagull, gull, seabird",
+          "tags": [
+            "seagull",
+            "gull",
+            "seabird",
+            "bird",
+            "flight",
+            "flying",
+            "wing",
+            "beak"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "jeanvdmeulen",
+          "page": "https://pixabay.com/photos/kelp-gull-in-flight-morning-light-3105690/",
+          "query": "gulls water morning",
+          "matched": [
+            "gulls",
+            "water",
+            "morning"
+          ],
+          "score": 30,
+          "thumbFile": "thumbs/pixabay_3105690.jpg"
+        },
+        {
+          "id": "pixabay:3161397",
+          "kind": "image",
+          "url": "https://pixabay.com/get/gba02543c59d8af17d6f7ddc46f9a3199079f1bcf1e7260396338506d96ebc60e0b6242f9166d5a1bcfdc2ba00bd132d8022213c350cebbad5440b2615356b58c_1280.jpg",
+          "thumb": "https://pixabay.com/get/g6ddff397c72603ba12bbb3706058d979a4bffccec8224de2929ed1877d8b96b9529979f01344f497cdda81a73c3c1ed0916c724256aaf0c65d393c74dd326c9b_640.jpg",
+          "title": "gull, shorebird, beach",
+          "tags": [
+            "gull",
+            "shorebird",
+            "beach",
+            "shoreline",
+            "seashore",
+            "sand",
+            "wet-sand",
+            "reflection"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "Mako_Films",
+          "page": "https://pixabay.com/photos/body-of-water-birds-lake-sea-3161397/",
+          "query": "gulls water morning",
+          "matched": [
+            "gulls",
+            "water",
+            "morning"
+          ],
+          "score": 30,
+          "thumbFile": "thumbs/pixabay_3161397.jpg"
+        },
+        {
+          "id": "pixabay:4305413",
+          "kind": "image",
+          "url": "https://pixabay.com/get/g4525a1995510ba7cbd47b7942eb965b4b2d8e94089a375608c049f97be16e25c642631077ab5a9834accfb2f0dfa54d332535a5b8fafa48f00218510723b12b3_1280.jpg",
+          "thumb": "https://pixabay.com/get/g8046bcf12c4426a4c50b9c975677599fbc50ee70c426704a55b15072462bf781ac29a14207a39b21ae8eb480d56ac8a87a2ac1cae5436e1e8031ff58bcf6a9e2_640.jpg",
+          "title": "seagull, sea, beach",
+          "tags": [
+            "seagull",
+            "sea",
+            "beach",
+            "summer",
+            "nature",
+            "water",
+            "ocean",
+            "birds"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "Arcaion",
+          "page": "https://pixabay.com/photos/seagull-sea-beach-summer-water-4305413/",
+          "query": "gulls water morning",
+          "matched": [
+            "gulls",
+            "water",
+            "morning"
+          ],
+          "score": 30,
+          "thumbFile": "thumbs/pixabay_4305413.jpg"
+        },
+        {
+          "id": "pixabay:107293",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2022/02/10/107293-676158749_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2022/02/10/107293-676158749_tiny.jpg",
+          "title": "gull, bird, waterbird",
+          "tags": [
+            "gull",
+            "bird",
+            "waterbird",
+            "flock",
+            "white",
+            "wildlife",
+            "water",
+            "pond"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "NickyPe",
+          "page": "https://pixabay.com/videos/id-107293/",
+          "query": "gulls water morning",
+          "matched": [
+            "gulls",
+            "water"
+          ],
+          "score": 20,
+          "thumbFile": "thumbs/pixabay_107293.jpg"
+        },
+        {
+          "id": "pixabay:134188",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2022/10/09/134188-760063402_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2022/10/09/134188-760063402_tiny.jpg",
+          "title": "gull, black-headed-gull, bird",
+          "tags": [
+            "gull",
+            "black-headed-gull",
+            "bird",
+            "wildlife",
+            "water",
+            "lake",
+            "wooden-post",
+            "perch"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "Eaktas06",
+          "page": "https://pixabay.com/videos/id-134188/",
+          "query": "gulls water morning",
+          "matched": [
+            "gulls",
+            "water"
+          ],
+          "score": 20,
+          "thumbFile": "thumbs/pixabay_134188.jpg"
+        },
+        {
+          "id": "pixabay:186651",
+          "kind": "video",
+          "url": "https://cdn.pixabay.com/video/2023/10/27/186651-878842434_large.mp4",
+          "thumb": "https://cdn.pixabay.com/video/2023/10/27/186651-878842434_tiny.jpg",
+          "title": "gull, bird, flight",
+          "tags": [
+            "gull",
+            "bird",
+            "flight",
+            "low-flying",
+            "landing",
+            "water",
+            "sea",
+            "clear water"
+          ],
+          "license": "Pixabay Content License",
+          "creator": "NickyPe",
+          "page": "https://pixabay.com/videos/id-186651/",
+          "query": "gulls water morning",
+          "matched": [
+            "gulls",
+            "water"
+          ],
+          "score": 20,
+          "thumbFile": "thumbs/pixabay_186651.jpg"
+        }
+      ],
+      "rejected": [
+        {
+          "title": "baltic sea, denmark, sea",
+          "reason": "matches only \"gulls\", the shot needs at least 2 ideas"
+        },
+        {
+          "title": "beach, sea, ocean",
+          "reason": "\"gulls\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "boat, sea, ocean",
+          "reason": "\"gulls\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "city, skyline, skyscraper",
+          "reason": "matches only a mood word"
+        },
+        {
+          "title": "fog, mist, lake",
+          "reason": "\"gulls\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "mountains, lake, autumn",
+          "reason": "\"gulls\" is only a minor tag, not what the file is about"
+        },
+        {
+          "title": "pour-over coffee, coffee, coffee brewing",
+          "reason": "matches only \"water\", the shot needs at least 2 ideas"
+        },
+        {
+          "title": "sunrise, sea, horizon",
+          "reason": "\"gulls\" is only a minor tag, not what the file is about"
+        }
+      ],
+      "choice": {
+        "type": "candidate",
+        "id": "pixabay:2118409"
+      },
+      "locked": false,
+      "slot": false
+    },
+    {
+      "sentence": 5,
+      "text": "That is the end of the test.",
+      "mode": "card",
+      "fallback": "title",
+      "why": "The sentence is about the video or pipeline itself, so there is nothing real to show: title card.",
+      "intent": {
+        "sentence": 5,
+        "text": "That is the end of the test.",
+        "subject": [],
+        "setting": [],
+        "mood": [],
+        "proper": [],
+        "queries": [],
+        "mustName": [],
+        "mode": "card",
+        "fallback": "title",
+        "why": "The sentence is about the video or pipeline itself, so there is nothing real to show: title card."
+      },
+      "candidates": [],
+      "rejected": [],
+      "choice": {
+        "type": "card"
+      },
+      "locked": false,
+      "slot": false
+    }
+  ]
+}

@@ -15,8 +15,8 @@ export function useStage() {
   const set = (p: { n?: NicheKey; manual?: boolean }) => { const x = new URLSearchParams(sp); if (p.n) { x.set('n', p.n); if (p.n === 'antwerp') x.delete('manual') } if (p.manual != null) { if (p.manual) x.set('manual', '1'); else x.delete('manual') } setSp(x, { replace: true }) }
   return { niche, manual, set, qs: sp.toString() ? `?${sp.toString()}` : '' }
 }
-export function StageNav({ qs }: { qs: string }) {
-  return <nav className="stage-nav" aria-label="Stage"><NavLink to={`/project/research${qs}`}>1 · Research</NavLink><NavLink to={`/project/script${qs}`}>2 · Script</NavLink></nav>
+export function StageNav({ qs, extra }: { qs: string; extra?: boolean }) {
+  return <nav className="stage-nav" aria-label="Stage"><NavLink to={`/project/research${qs}`}>1 · Research</NavLink><NavLink to={`/project/script${qs}`}>2 · Script</NavLink><NavLink to="/project/shots">3 · Shots</NavLink>{extra && null}</nav>
 }
 /** Says what the data on screen is. Practice examples are invented; the Antwerp example is a saved real run. */
 export const ExampleNote = ({ niche }: { niche: NicheKey }) => NICHES[niche].real

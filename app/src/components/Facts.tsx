@@ -121,7 +121,7 @@ export function Sources({ sources, failures }: { sources: Source[]; failures: Fa
       <ul className="m-0 p-0 list-none grid grid-cols-[minmax(0,1fr)] gap-2">
         {sources.map((s) => (
           <li key={s.id} className="risk-row"><span className="min-w-0 grid gap-1.5"><span className="rw-mono break-words">{host(s.url)}</span>
-            <span className="flex gap-1.5 flex-wrap"><TierChip tier={s.tier} />{s.wiki && <Chip tone="plain">copy of Wikipedia</Chip>}{s.kind === 'snippet' && <Chip tone="bad">search snippet only</Chip>}{s.thin && <Chip tone="warn">very short</Chip>}{!s.counts && <Chip tone="bad">not counted</Chip>}</span></span></li>))}
+            <span className="flex gap-1.5 flex-wrap"><TierChip tier={s.tier} />{s.wiki && <Chip tone="plain">copy of Wikipedia</Chip>}{s.kind === 'snippet' && <Chip tone="bad">search snippet only</Chip>}{s.thin && <Chip tone="warn">very short</Chip>}{s.loose && <Chip tone="warn">loosely related</Chip>}{!s.counts && <Chip tone="bad">not counted</Chip>}</span></span></li>))}
         {failures.map((f) => <li key={f.url} className="risk-row"><Link2Off size={18} className="shrink-0 mt-0.5" style={{ color: 'var(--c-error)' }} aria-hidden /><span className="min-w-0"><span className="rw-mono break-words block">{host(f.url)}</span><span className="text-sm text-muted">Could not be opened, so nothing from it is used.</span></span></li>)}
       </ul>
     </Disclosure>
