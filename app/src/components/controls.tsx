@@ -65,14 +65,15 @@ export function Check_({ label, hint, checked, onChange, disabled }: { label: Re
 }
 export { Check_ as Checkbox }
 
-export type Opt<T extends string> = { value: T; label: string; sub?: string }
+export type Opt<T extends string> = { value: T; label: string; sub?: string; /** colours the sub line: ok = passed, bad = failed */ tone?: 'ok' | 'bad' }
 /** Card radios (e.g. Short / Long form). */
 export function RadioCards<T extends string>({ label, value, onChange, options, cols = 2 }: { label: string; value: T; onChange: (v: T) => void; options: Opt<T>[]; cols?: 1 | 2 }) {
+  const lid = useId()
   return (
-    <div className="grid gap-2"><span className="font-semibold" id={`${label}-l`}>{label}</span>
-      <Radio.Root value={value} onValueChange={(v) => onChange(v as T)} aria-labelledby={`${label}-l`} className={`grid gap-3 ${cols === 2 ? 'grid-cols-2' : '[grid-template-columns:minmax(0,1fr)]'}`}>
+    <div className="grid gap-2"><span className="font-semibold" id={lid}>{label}</span>
+      <Radio.Root value={value} onValueChange={(v) => onChange(v as T)} aria-labelledby={lid} className={`grid gap-3 ${cols === 2 ? 'grid-cols-2' : '[grid-template-columns:minmax(0,1fr)]'}`}>
         {options.map((o) => (
-          <Radio.Item key={o.value} value={o.value} className="rw-card-radio"><span className="font-semibold block text-left pr-6 break-words">{o.label}</span>{o.sub && <span className={`mono text-sm text-muted block text-left ${cols === 2 ? 'whitespace-nowrap' : 'break-words'}`}>{o.sub}</span>}
+          <Radio.Item key={o.value} value={o.value} className="rw-card-radio"><span className="font-semibold block text-left pr-6 break-words">{o.label}</span>{o.sub && <span className={`text-sm block text-left ${cols === 2 ? 'mono text-muted whitespace-nowrap' : 'break-words mt-1'} ${o.tone === 'ok' ? 'rw-tone-ok' : o.tone === 'bad' ? 'rw-tone-bad' : cols === 2 ? '' : 'text-muted'}`}>{o.sub}</span>}
             <Radio.Indicator forceMount className="rw-card-dot" /></Radio.Item>))}
       </Radio.Root>
     </div>
@@ -84,6 +85,15 @@ export function Segmented<T extends string>({ label, value, onChange, options }:
   return (
     <Radio.Root value={value} onValueChange={(v) => onChange(v as T)} aria-label={label} className="rw-seg" style={{ gridTemplateColumns: `repeat(${options.length}, 1fr)` }}>
       {options.map((o) => <Radio.Item key={o.value} value={o.value} className="rw-seg-item">{o.label}</Radio.Item>)}
+    </Radio.Root>
+  )
+}
+
+/** Filter chips: one choice from a short list, with a count on each. A horizontally scrolling row on a phone. Radix radio group underneath. */
+export function FilterChips<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: { value: T; label: string; count: number }[] }) {
+  return (
+    <Radio.Root value={value} onValueChange={(v) => onChange(v as T)} aria-label={label} orientation="horizontal" className="rw-filters">
+      {options.map((o) => <Radio.Item key={o.value} value={o.value} className="rw-filter" aria-label={`${o.label}, ${o.count}`}>{o.label}<b aria-hidden>{o.count}</b></Radio.Item>)}
     </Radio.Root>
   )
 }

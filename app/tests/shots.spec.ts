@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-const routes = ['', 'new', 'live', 'packages', 'studio', 'providers', 'settings', 'offline', 'about', 'dev/checklist', 'project/research?n=business', 'project/research?n=crime', 'project/research?n=business&manual=1', 'project/script?n=business', 'project/script?n=crime']
+const routes = ['', 'new', 'live', 'packages', 'studio', 'providers', 'settings', 'offline', 'about', 'dev/checklist', 'project/research?n=business', 'project/research?n=crime', 'project/research?n=business&manual=1', 'project/script?n=business', 'project/script?n=crime', 'project/research?n=antwerp', 'project/script?n=antwerp']
 const slug = (r: string) => r.replace(/[/?&=]/g, '_') || 'projects'
 for (const w of [320, 390, 430]) for (const mode of ['light', 'dark']) for (const r of routes) {
   test(`${slug(r)} @${w} ${mode}`, async ({ page }) => {
@@ -27,7 +27,7 @@ test.describe('phase 3 behaviour', () => {
     await expect(page.getByRole('button', { name: /Fix \d+ problems? to approve/ })).toBeDisabled()
     await expect(page.getByText('does not appear in the cited facts').first()).toBeVisible()
     await page.getByRole('radio', { name: /Flagged/ }).click(); await expect(page.getByRole('listitem').filter({ hasText: /^0/ }).first()).toBeVisible()
-    await page.getByRole('radio', { name: 'Clean draft' }).click(); await page.getByRole('button', { name: /Approve script/ }).click(); await expect(page.getByText(/Approved\./)).toBeVisible()
+    await page.getByRole('radio', { name: 'Clean draft' }).click(); await page.getByRole('button', { name: /Approve script/ }).click(); await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
   })
   test('true crime: named unconvicted people must be reviewed (custom checkbox) before approval', async ({ page }) => {
     await page.goto('/#/project/script?n=crime'); await page.waitForSelector('h1')
@@ -47,8 +47,8 @@ test.describe('phase 3 behaviour', () => {
   test('custom picker is a sheet, not a native select', async ({ page }) => {
     await page.goto('/#/project/research?n=business'); await page.waitForSelector('h1')
     expect(await page.locator('select').count()).toBe(0)
-    await page.getByRole('button', { name: /Fixture niche/ }).click(); await page.getByRole('radio', { name: /True crime/ }).click()
-    await expect(page.getByText('The Harlow Creek astrolabe theft').or(page.getByText('Harlow Creek')).first()).toBeVisible()
+    await page.getByRole('button', { name: /Example/ }).click(); await page.getByRole('radio', { name: /Harlow Creek/ }).click()
+    await expect(page.getByText('astrolabe').first()).toBeVisible()
   })
   test('manual model mode: bad reply rejected, fixture reply accepted, job continues', async ({ page }) => {
     await page.goto('/#/project/research?n=business&manual=1'); await page.waitForSelector('h1')
@@ -56,10 +56,10 @@ test.describe('phase 3 behaviour', () => {
     await page.getByLabel('Model reply').fill('not json'); await page.getByRole('button', { name: 'Check reply and continue' }).click()
     await expect(page.getByText('That reply was not accepted')).toBeVisible()
     for (let i = 0; i < 8; i++) {
-      if (await page.getByText('Facts table').first().isVisible().catch(() => false)) break
-      await page.getByRole('button', { name: /Fixture: fill in a canned reply/ }).click(); await page.getByRole('button', { name: 'Check reply and continue' }).click(); await page.waitForTimeout(150)
+      if (await page.getByRole('region', { name: 'Facts table' }).isVisible().catch(() => false)) break
+      await page.getByRole('button', { name: /Practice: fill in a canned reply/ }).click(); await page.getByRole('button', { name: 'Check reply and continue' }).click(); await page.waitForTimeout(150)
     }
-    await expect(page.getByRole('heading', { name: 'Facts table' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Facts table' })).toBeVisible()
   })
   test('presets: edit, save, reset; no native controls', async ({ page }) => {
     await page.goto('/#/studio'); await page.waitForSelector('h1')
@@ -108,22 +108,22 @@ test.describe('phase 4: generated script, packaging, approval', () => {
     await page.getByRole('radio', { name: 'Generated' }).click()
     await expect(page.getByRole('radio', { name: /Start with what the record shows/ })).toHaveCount(3)
     await expect(page.getByRole('radio', { name: /What the record shows|The record, step by step|What happened, from the sources/ })).toHaveCount(3)
-    await expect(page.getByText(/Tied to F\d+/).first()).toBeVisible(); await expect(page.getByText('Promise.')).toBeVisible()
+    await expect(page.getByText(/Passes\. Backed by F\d+/).first()).toBeVisible(); await page.getByRole('button', { name: /The plan/ }).click(); await expect(page.getByText('Promise.')).toBeVisible()
     for (const w of [320, 390, 430]) { await page.setViewportSize({ width: w, height: 844 }); await page.waitForTimeout(200); expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `overflow at ${w}`).toBeLessThanOrEqual(0) }
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: /Which facts support each paragraph/ }).click(); await expect(page.getByText(/ch 1 · sentence/)).toBeVisible()
     await expect(page.getByText(/Sources differ: .* says \$480,000/).first()).toBeVisible()
     const approve = page.getByRole('button', { name: 'Approve script' }); await expect(approve).toBeEnabled()
     await page.goto('/#/live'); await expect(page.getByText('Needs you')).toHaveCount(1) // script exists, not approved yet
-    await page.goto('/#/project/script?n=business'); await page.getByRole('radio', { name: 'Generated' }).click(); await page.getByRole('button', { name: 'Approve script' }).click(); await expect(page.getByText(/Approved\./)).toBeVisible()
-    await page.reload(); await page.waitForSelector('h1'); await page.getByRole('radio', { name: 'Generated' }).click(); await expect(page.getByText(/Approved\./)).toBeVisible() // exact same script: still approved
+    await page.goto('/#/project/script?n=business'); await page.getByRole('radio', { name: 'Generated' }).click(); await page.getByRole('button', { name: 'Approve script' }).click(); await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
+    await page.reload(); await page.waitForSelector('h1'); await page.getByRole('radio', { name: 'Generated' }).click(); await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible() // exact same script: still approved
     await page.getByRole('button', { name: 'Edit sentence 3' }).click(); await page.getByLabel('Sentence 3', { exact: true }).fill('A changed sentence.')
-    await expect(page.getByText(/Approved\./)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
   })
   test('the Live checklist shows the approval step as waiting until the script is approved, then done', async ({ page }) => {
     await page.goto('/#/project/script?n=crime'); await page.waitForSelector('h1'); await page.getByRole('radio', { name: 'Clean draft' }).click(); await page.waitForTimeout(400)
     await page.goto('/#/live'); await page.waitForSelector('h1'); await expect(page.getByText('Needs you')).toBeVisible()
-    await page.goto('/#/project/script?n=crime'); await page.getByRole('checkbox', { name: /I reviewed how Tobias Wrenfield/ }).click(); await page.getByRole('button', { name: 'Approve script' }).click(); await expect(page.getByText(/Approved\./)).toBeVisible()
+    await page.goto('/#/project/script?n=crime'); await page.getByRole('checkbox', { name: /I reviewed how Tobias Wrenfield/ }).click(); await page.getByRole('button', { name: 'Approve script' }).click(); await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible()
     await page.goto('/#/live'); await expect(page.getByText('Needs you')).toHaveCount(0)
   })
 })

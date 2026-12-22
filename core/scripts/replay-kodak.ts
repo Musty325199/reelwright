@@ -19,6 +19,8 @@ const t = await runResearch(router, makeAsk(router, cache, { manual: false }), c
 const by = (st: string) => t.facts.filter((f) => f.status === st).length
 console.log(`provider calls made: ${calls}`)
 console.log(`sources: ${t.sources.length}  (${t.sources.map((s) => `${s.id} ${s.domain} [${TIER_LABEL[s.tier]}${s.thin ? ', thin ' + s.text.length + ' chars' : ''}${s.counts ? '' : ', NOT counted'}]`).join('; ')})`)
+const tiers: Record<string, number> = {}; for (const x of t.sources.filter((z) => z.counts)) tiers[TIER_LABEL[x.tier]] = (tiers[TIER_LABEL[x.tier]] ?? 0) + 1
+console.log(`counted pages by tier: ${JSON.stringify(tiers)}; origins: ${new Set(t.sources.filter((z) => z.counts).map((z) => z.group)).size}`)
 console.log(`facts: ${t.facts.length}  confirmed ${by('confirmed')}  disputed ${by('disputed')}  single-source ${by('single_source')}  low-quality-only ${by('low_quality')}  unverified ${by('unverified')}`)
 console.log(`\nDISPUTES (${t.disputes.length})`)
 for (const d of t.disputes) { console.log(`  ${d.topic}${d.period ? ' [' + d.period + ']' : ''}`); for (const v of d.values) console.log(`    ${v.display}  <- ${v.sources.map((s) => `${s.domain} (${TIER_LABEL[s.tier]})`).join(', ')}`) }

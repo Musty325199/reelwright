@@ -1,4 +1,4 @@
-import type { Fact, FactsTable, LegalStatus } from './research'
+import { disputeSides, NEUTRAL_SOURCE, type Fact, type FactsTable, type LegalStatus } from './research'
 import { includesLiteral, norm, numbersIn } from './text'
 import { containsValue } from './values'
 
@@ -8,6 +8,8 @@ export interface CheckResult { ok: boolean; errors: Issue[]; warnings: Issue[]; 
 export type SafetyProfile = 'standard' | 'true_crime'
 
 const MONTHS = 'january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec'
+/** A fact about a later release (documentary, film, series, book, podcast). It belongs in the closing chapter or payoff, never in the middle of the story. */
+export const isMediaFact = (f: { claim: string }) => /\b(documentary|netflix|hulu|disney\+|hbo|amazon prime|prime video|streaming|miniseries|tv series|film|movie|podcast|novel|book|bestseller)\b/i.test(f.claim) && /\b(releas|premiere|aired|air(?:s|ed)\b|published|based on|adapt|stars|directed)/i.test(f.claim)
 const DATE_RE = new RegExp(`\\b(?:(?:${MONTHS})\\.? \\d{1,2}(?:st|nd|rd|th)?(?:, \\d{4})?|(?:${MONTHS})\\.? \\d{4}|\\d{1,2} (?:${MONTHS})\\.?(?: \\d{4})?|(?:19|20)\\d{2})\\b`, 'gi')
 const QUOTE_RE = /["\u201C]([^"\u201D]{8,})["\u201D]/g
 const STOP = new Set(['the', 'a', 'an', 'in', 'on', 'at', 'it', 'its', 'he', 'she', 'they', 'then', 'but', 'and', 'this', 'that', 'there', 'when', 'after', 'before', 'while', 'as', 'by', 'for', 'from', 'with', 'what', 'why', 'how', 'who', 'if', 'so', 'now', 'today', 'later', 'first', 'next', 'finally', 'according', 'reported', 'i', 'we', 'you', 'one', 'some', 'many', 'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'state', 'court'])
@@ -33,6 +35,9 @@ export function namesIn(text: string): string[] {
   return out
 }
 
+const WORD_NUM: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', twenty: '20', thirty: '30', fifty: '50', hundred: '100' }
+const STOPW = new Set(['that', 'this', 'with', 'from', 'were', 'was', 'the', 'and', 'for', 'had', 'has', 'have', 'their', 'there', 'which', 'according', 'reports', 'reported', 'later', 'also'])
+const repeatKey = (t: string) => { const n = t.toLowerCase().replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|fifty|hundred)\b/g, (w) => WORD_NUM[w]); return { nums: new Set((n.match(/\d[\d,]*/g) ?? []).map((x) => x.replace(/,/g, ''))), words: new Set((n.match(/[a-z]{4,}/g) ?? []).filter((w) => !STOPW.has(w))) } }
 export function checkScript(sentences: ScriptSentence[], table: FactsTable, o: { safety?: SafetyProfile } = {}): CheckResult {
   const errors: Issue[] = []; const warnings: Issue[] = []; const byId = new Map(table.facts.map((f) => [f.id, f]))
   const tableText = `${table.facts.map((f) => `${factText(f)} ${f.reportedBy}`).join(' ')} ${table.people.map((p) => `${p.name} ${p.role} ${p.quote}`).join(' ')} ${table.topic}`
@@ -54,10 +59,11 @@ export function checkScript(sentences: ScriptSentence[], table: FactsTable, o: {
       for (const f of facts) if (f.status === 'low_quality') err(n, 'low_quality_fact', `Cites ${f.id}, which rests only on low-quality sources (${f.support.map((x) => x.domain).join(', ')}). It must be left out.`)
       // A disputed fact may only be written as "sources differ: A says X, B says Y" with BOTH values.
       for (const f of facts) if (f.status === 'disputed') {
-        const d = table.disputes.find((x) => x.topic === f.dispute)
-        const both = d ? d.values.filter((v) => includesLiteral(s.text, v.display) || containsValue(s.text, v.display)).length >= 2 : false
-        if (!(d && both && /\bsources? (?:differ|disagree)\b/i.test(s.text) && /\b(?:says|said|reports|reported|reads|puts|gives|lists)\b/i.test(s.text)))
-          err(n, 'disputed_fact', `${f.id} is disputed (${d ? d.values.map((v) => `${v.sources[0].domain} says ${v.display}`).join('; ') : 'sources disagree'}). Do not state either value as fact; write "sources differ: ${d ? d.values.map((v) => `${v.sources[0].domain} says ${v.display}`).join(', ') : 'X says A, Y says B'}".`)
+        const d = table.disputes.find((x) => x.topic === f.dispute); const sides = d ? disputeSides(d) : []
+        const both = sides.length >= 2 && sides.every(({ side }) => includesLiteral(s.text, side.display) || containsValue(s.text, side.display))
+        const how = sides.map(({ side, name }) => `${name} says ${side.display}`).join(', ')
+        if (!(d && both && /\b(?:sources?|reports?) (?:differ|disagree)\b/i.test(s.text) && /\b(?:says?|said|reports?|reported|reads|puts|gives|lists)\b/i.test(s.text)))
+          err(n, 'disputed_fact', `${f.id} is disputed (${how || 'sources disagree'}). Do not state either value as fact; write "Sources differ: ${how || 'one report says A, another says B'}." Use only those two values.`)
       }
       const dtext = facts.map((f) => (f.status === 'disputed' ? table.disputes.find((x) => x.topic === f.dispute) : undefined)).filter(Boolean).map((d) => d!.values.map((v) => `${v.display} ${v.sources.map((z) => z.domain).join(' ')}`).join(' ')).join(' ')
       const ft = `${facts.map(factText).join(' ')} ${dtext}`
@@ -65,10 +71,20 @@ export function checkScript(sentences: ScriptSentence[], table: FactsTable, o: {
       for (const q of quotes) if (!facts.some((f) => includesLiteral(f.quote, q))) err(n, 'quote_not_in_facts', `Quoted text "${q.slice(0, 60)}" is not a verbatim quote in a cited fact.`)
       const needsAttribution = facts.length > 0 && facts.every((f) => f.status === 'single_source')
       if (needsAttribution) {
-        const ok = facts.some((f) => new RegExp(`\\b(reported by|according to|as reported by|per)\\b[^.]{0,40}${f.reportedBy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(s.text))
-        if (!ok) err(n, 'single_source_wording', `Single-source claim must be worded "reported by ${facts[0].reportedBy}".`)
+        const ok = facts.some((f) => f.reportedBy === NEUTRAL_SOURCE
+          ? /\b(?:according to (?:\w+ ){0,2}reports?|reportedly|reports? (?:say|said|indicate|suggest)|as reported|(?:is|was|were|been) reported)\b/i.test(s.text)
+          : new RegExp(`\\b(reported by|according to|as reported by|per)\\b[^.]{0,40}${f.reportedBy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(s.text))
+        if (!ok) err(n, 'single_source_wording', facts[0].reportedBy === NEUTRAL_SOURCE ? 'Single-source claim must be worded "according to reports" (this source is not one a viewer should be told by name).' : `Single-source claim must be worded "reported by ${facts[0].reportedBy}".`)
       }
     }
+    // the same fact must not be said again in other words
+    if (s.kind === 'claim' && !/^(hook|promise|payoff)/.test(s.beat ?? '')) { const me = repeatKey(s.text); for (let k = 0; k < idx; k++) { const o = sentences[k]; if (o.kind !== 'claim' || /^(hook|promise)/.test(o.beat ?? '')) continue; const ot = repeatKey(o.text); const shared = [...me.nums].filter((x) => ot.nums.has(x)); if (!shared.length) continue
+      const inter = [...me.words].filter((w) => ot.words.has(w)).length; const jac = inter / (me.words.size + ot.words.size - inter || 1); if (jac >= 0.4) { err(n, 'repeated_sentence', `Repeats sentence ${k + 1} (same figures, ${Math.round(jac * 100)}% same words). Say it once, or cut it.`); break } } }
+    // never name a blog, mirror or unrated/low-quality site in a sentence the viewer hears
+    if (!table.fixture) for (const src of table.sources) if (src.tier !== 'primary' && src.tier !== 'major' && !src.wiki && src.tier !== 'reference' && src.domain && s.text.toLowerCase().includes(src.domain.toLowerCase())) err(n, 'source_not_nameable', `Names ${src.domain}, which is not a primary source, major outlet or Wikipedia. Say "according to reports" and keep the real source in the facts table.`)
+    // a fact about a later release must not sit in the middle of the story
+    { const ch = /^ch:(\d+)/.exec(s.beat ?? ''); const last = Math.max(0, ...sentences.map((x) => +(/^ch:(\d+)/.exec(x.beat ?? '')?.[1] ?? 0)))
+      if (s.kind === 'claim' && (ch ? +ch[1] < last : /^(hook|promise|rehook)/.test(s.beat ?? ''))) for (const f of facts) if (isMediaFact(f)) err(n, 'off_topic_in_chapter', `${f.id} is about a later release (film, series, book), not about this part of the story. Move it to the final chapter or the payoff, or leave it out.`) }
     for (const nm of new Set(namesIn(s.text))) {
       if (!includesLiteral(tableText, nm) && !nm.split(' ').every((w) => includesLiteral(tableText, w))) err(n, 'name_not_in_facts', `"${nm}" does not appear anywhere in the facts table.`)
     }

@@ -14,7 +14,7 @@ describe('what the model is shown', () => {
   it('unverified and low-quality-only facts are never offered; single-source and disputed ones carry their wording rule', async () => {
     const { table } = await setup(BUSINESS); const brief = factBrief(table)
     for (const f of table.facts.filter((x) => x.status === 'unverified' || x.status === 'low_quality')) expect(brief).not.toContain(`${f.id} |`)
-    expect(brief).toMatch(/SINGLE SOURCE, must be worded "reported by/); expect(brief).toMatch(/DISPUTED, never state as fact/); expect(brief).toMatch(/Only write it as: "Sources differ:/)
+    expect(brief).toMatch(/SINGLE SOURCE, must be worded "reported by/); expect(brief).toMatch(/DISPUTED, never state as fact/); expect(brief).toMatch(/Write it like: "Sources differ:/)
   })
 })
 

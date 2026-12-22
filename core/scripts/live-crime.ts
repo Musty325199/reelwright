@@ -49,7 +49,7 @@ console.log(`\nTOPIC: ${topic}\nkeys present: ${['TAVILY_API_KEY', 'GEMINI_API_K
 let table; let draft; let tResearch = 0; let tScript = 0
 try {
   if (process.env.RESUME) { // RESUME=1: rebuild the research OFFLINE from the saved run (pages + model answers), then make live calls for the script only
-    const saved = JSON.parse(readFileSync(resolve(process.cwd(), 'runs', 'crime1.json'), 'utf8')); cache.hits = saved.cache.hits; cache.pages = saved.cache.pages; cache.answers = saved.cache.answers; console.log('RESUME: research rebuilt from runs/crime1.json, no research calls')
+    const saved = JSON.parse(readFileSync(resolve(process.cwd(), 'runs', 'crime1.json'), 'utf8')); cache.hits = saved.cache.hits; cache.pages = saved.cache.pages; cache.answers = saved.cache.answers; if (process.env.REGEN) for (const k of Object.keys(cache.answers)) if (/^(packaging|outline|script)/.test(k)) delete cache.answers[k]; console.log('RESUME: research rebuilt from runs/crime1.json, no research calls')
     table = await runResearch(router, ask, cache, { topic, primaryQueries: false, maxSources: 20, jobId: 'crime1' })
   } else table = await runResearch(router, ask, cache, { topic, maxSources: 12, jobId: 'crime1', spread: { providers: ['gemini', 'groq', 'groq_120b', 'groq_qwen'], weights: { gemini: 3 }, workers: { gemini: 2 }, gapMs: { groq: 35_000, groq_120b: 35_000, groq_qwen: 35_000 }, charsFor: { groq: 6000, groq_120b: 6000, groq_qwen: 6000 } } })
   tResearch = Math.round((performance.now() - t0) / 1000)

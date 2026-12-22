@@ -136,7 +136,7 @@ describe('RULE 3: source tiers', () => {
   })
   it('extra queries for filings, court records and official releases run alongside the topic query (and can be switched off)', async () => {
     const seen: string[] = []; const search: Adapter = { id: 's', label: 'S', capability: 'search', envKeys: [], localNoQuota: true, call: async (i: { query: string }) => { seen.push(i.query); return { output: [{ title: 't', url: 'https://www.reuters.com/a', snippet: '' } as SearchHit] } } }
-    await run([page('https://www.reuters.com/a')], { search, primaryQueries: true }); expect(seen).toEqual(['Brindle Optics collapse', ...primaryQueries('Brindle Optics collapse')]); expect(seen.some((x) => /SEC filing/.test(x))).toBe(true)
+    await run([page('https://www.reuters.com/a')], { search, primaryQueries: true }); expect(seen).toEqual(['Brindle Optics collapse', ...primaryQueries('Brindle Optics collapse'), 'Brindle Optics collapse']) // the last is the one restricted to named major outlets and official domains; expect(seen.some((x) => /SEC filing/.test(x))).toBe(true)
     seen.length = 0; await run([page('https://www.reuters.com/a')], { search, primaryQueries: false }); expect(seen).toHaveLength(1)
   })
 })

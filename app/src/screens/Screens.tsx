@@ -12,10 +12,10 @@ const pending: Step[] = STEP_TITLES.map(([id, title]) => ({ id, title, state: 'p
 const start = <Link to="/new" className="btn accent no-underline">Start a video</Link>
 
 export const Projects = () => (<><Header kicker="Reelwright" title="Projects" /><Page>
-  <section className="grid gap-3 max-w-xl" aria-label="Fixture projects">
-    <p className="label-caps">Fixture projects: invented data for testing</p>
-    {[['business', 'Why StreamNest collapsed after its sale', 'Business collapse'], ['crime', 'The Harlow Creek astrolabe theft', 'True crime']].map(([n, t, k]) => (
-      <Link key={n} to={`/project/research?n=${n}`} className="card p-4 no-underline text-inherit grid gap-1 active:translate-y-0.5"><span className="label-caps">{k} · fixture</span><span className="font-display font-bold text-xl leading-tight">{t}</span><span className="text-muted">Research, facts table, script check</span></Link>))}
+  <section className="grid gap-3 max-w-xl" aria-label="Example projects">
+    <p className="label-caps">Examples: two invented, one saved real run</p>
+    {[['business', 'Why StreamNest collapsed after its sale', 'Business collapse'], ['crime', 'The Harlow Creek astrolabe theft', 'True crime'], ['antwerp', 'The 2003 Antwerp diamond heist', 'True crime · real run']].map(([n, t, k]) => (
+      <Link key={n} to={`/project/research?n=${n}`} className="card p-4 no-underline text-inherit grid gap-1 active:translate-y-0.5"><span className="label-caps">{k === 'True crime · real run' ? k : `${k} · practice`}</span><span className="font-display font-bold text-xl leading-tight">{t}</span><span className="text-muted">Research, facts table, script check</span></Link>))}
   </section>
   <EmptyState art="strip" title="No real videos yet" body="Your videos will queue up here, with where each one stands." action={start} /></Page></>)
 
@@ -28,7 +28,7 @@ export const NewVideo = () => {
         <RadioCards label="Format" value={fmt} onChange={setFmt} options={[{ value: 'short', label: 'Short', sub: '9:16 · 25-58s' }, { value: 'long', label: 'Long form', sub: '16:9' }]} />
         <p className="text-muted">Niche profile: research suggests one, you can edit it before anything is written.</p>
         <button className="btn accent w-full md:w-auto" type="submit">Start research</button>
-        {sent && topic.trim() && <p className="text-muted m-0" role="status">Real research needs your API keys. Until then, try the fixture projects under Projects.</p>}
+        {sent && topic.trim() && <p className="text-muted m-0" role="status">Real research needs your API keys. Until then, try the example projects under Projects.</p>}
       </form></Page></>)
 }
 
@@ -37,10 +37,10 @@ export const Live = () => {
   const steps: Step[] = job ? STEP_TITLES.map(([id, title]) => {
     const done = id === 'research' || id === 'facts' ? job.research : id === 'script' ? job.script : id === 'approval' ? job.approved : false
     const waiting = id === 'approval' && job.script && !job.approved
-    return { id, title, state: done ? 'done' : waiting ? 'waiting' : 'pending', note: waiting ? 'Nothing is voiced or rendered until you approve the script.' : done && id === 'research' ? 'Fixture data' : undefined }
+    return { id, title, state: done ? 'done' : waiting ? 'waiting' : 'pending', note: waiting ? 'Nothing is voiced or rendered until you approve the script.' : done && id === 'research' ? 'Example data' : undefined }
   }) : pending
-  return (<><Header kicker={job ? 'Fixture job' : 'Active job'} title="Live" /><Page>
-    <p className="text-muted mb-4">{job ? `${job.topic}. Invented fixture data: later steps need your API keys and the render runner, so they stay pending.` : 'No job is running. When one starts, each step shows here with its provider and time.'}</p>
+  return (<><Header kicker={job ? 'Example job' : 'Active job'} title="Live" /><Page>
+    <p className="text-muted mb-4">{job ? `${job.topic}. Example data: later steps need your API keys and the render runner, so they stay pending.` : 'No job is running. When one starts, each step shows here with its provider and time.'}</p>
     <Checklist steps={steps} /></Page></>)
 }
 

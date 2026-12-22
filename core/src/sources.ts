@@ -34,7 +34,37 @@ export function classifySource(url: string, overrides: Record<string, Tier> = {}
 }
 
 /** Queries that look for primary sources, added to the normal topic search. */
-export const primaryQueries = (topic: string) => [`${topic} official press release OR statement`, `${topic} SEC filing OR court records OR government report`]
+export const primaryQueries = (topic: string) => [`${topic} official press release OR statement`, `${topic} SEC filing OR court records OR government report`, `${topic} court judgment OR ruling OR verdict OR appeal`]
+
+/** Social-media pages are never fetched and never count as a source or as a side of a "sources differ" sentence. */
+export const SOCIAL_DOMAINS = ['facebook.com', 'instagram.com', 'tiktok.com', 'x.com', 'twitter.com', 'linkedin.com', 'pinterest.com', 'threads.net']
+/** Sites that publish a copy of Wikipedia. A page on one of these (or text that says it is Wikipedia) is Wikipedia: tier "reference", one origin together with the page it copies. */
+export const WIKI_MIRRORS = ['wikiwand.com', 'wikizero.com', 'wiki2.org', 'dbpedia.org', 'justapedia.org', 'everybodywiki.com', 'alchetron.com']
+export function isWikipediaCopy(url: string, text: string): boolean {
+  let host = '', path = ''; try { const u = new URL(url); host = u.hostname.toLowerCase(); path = u.pathname.toLowerCase() } catch { /* none */ }
+  if (/(^|\.)wikipedia\.org$/.test(host)) return true
+  if (WIKI_MIRRORS.some((m) => host === m || host.endsWith('.' + m))) return true
+  if (/wikipedia[_-]/.test(path)) return true // e.g. kiwix mirrors: /content/wikipedia_en_all_maxi_2026-08/Title
+  return /\bFrom Wikipedia, the free encyclopedia\b|\bWikipedia, the free encyclopedia\b/i.test(text.slice(0, 4000))
+}
+/** Hosts whose Wikipedia article title can be read from the URL, so the article's own cited sources can be looked up. */
+export function wikipediaTitle(url: string): string | null {
+  try { const u = new URL(url); const seg = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? ''); return seg && /^[\w%().,'\-:&!]+$/.test(seg) && isWikipediaCopy(url, '') ? seg : null } catch { return null }
+}
 
 /** Pages shorter than this are flagged and never count as an origin (paywall stubs, cookie walls, script-rendered shells). */
 export const MIN_USEFUL_CHARS = 500
+
+const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'about', 'into', 'over', 'what', 'how', 'why', 'who', 'was', 'were', 'its', 'his', 'her'])
+/** Is a search hit about THIS topic? A major outlet's page about some other heist must not use up a place meant for the right one.
+ *  Needs one proper name from the topic (Antwerp, Notarbartolo ...) and at least three topic words in the title, snippet or URL. Pages the topic's Wikipedia article cites are always relevant. */
+export function topicRelevance(topic: string, h: { title: string; url: string; snippet: string }): boolean {
+  if (h.title === 'Cited by Wikipedia') return true
+  const words = [...new Set((topic.match(/[\p{L}\p{N}]{4,}/gu) ?? []).map((w) => w.toLowerCase()).filter((w) => !STOP.has(w)))]
+  const proper = [...new Set((topic.match(/\b\p{Lu}[\p{L}]{3,}/gu) ?? []).map((w) => w.toLowerCase()).filter((w) => !STOP.has(w)))]
+  const hay = `${h.title} ${h.snippet} ${decodeURIComponent(h.url).replace(/[-_/.]/g, ' ')}`.toLowerCase()
+  const hit = words.filter((w) => hay.includes(w)).length
+  return (proper.length === 0 || proper.some((w) => hay.includes(w))) && hit >= Math.min(3, words.length)
+}
+/** One key per page: drops #fragments, trailing slashes and AMP duplicates. */
+export const pageKey = (u: string) => { try { const x = new URL(u); return (x.host + x.pathname).toLowerCase().replace(/\.amp$|\/amp$/, '').replace(/\/$/, '') + (/(^|&)(id|p|page)=/.test(x.search.slice(1)) ? x.search : '') } catch { return u } }

@@ -1,4 +1,4 @@
-import type { Ask } from './research'
+import { disputeSides, type Ask } from './research'
 import type { Fact, FactsTable } from './research'
 import type { NicheProfile } from './niche'
 import { checkScript, namesIn, isNeutralRole, type CheckResult, type Issue, type ScriptSentence } from './scriptcheck'
@@ -24,17 +24,17 @@ export const usable = (f: Fact) => f.status === 'confirmed' || f.status === 'sin
 export function factBrief(table: FactsTable): string {
   const lines = table.facts.filter(usable).map((f) => {
     if (f.status === 'confirmed') return `${f.id} | CONFIRMED | ${f.claim}`
-    if (f.status === 'single_source') return `${f.id} | SINGLE SOURCE, must be worded "reported by ${f.reportedBy}" | ${f.claim}`
+    if (f.status === 'single_source') return f.reportedBy === 'reports' ? `${f.id} | SINGLE SOURCE, must be worded "according to reports" (never name the website) | ${f.claim}` : `${f.id} | SINGLE SOURCE, must be worded "reported by ${f.reportedBy}" | ${f.claim}`
     return `${f.id} | DISPUTED, never state as fact | ${f.claim}`
   })
-  const disputes = table.disputes.filter((d) => d.blocking !== false).map((d, i) => `DISPUTE ${i + 1} (${d.topic}): ${d.values.map((v) => `${v.sources[0].domain} says ${v.display}`).join('; ')}. Only write it as: "Sources differ: ${d.values.map((v) => `${v.sources[0].domain} says ${v.display}`).join(', ')}." citing facts ${table.facts.filter((f) => f.dispute === d.topic).map((f) => f.id).join(', ')}.`)
+  const disputes = table.disputes.filter((d) => d.blocking !== false).map((d, i) => { const sd = disputeSides(d); const how = sd.map(({ side, name }) => `${name} says ${side.display}`).join(', '); return `DISPUTE ${i + 1} (${d.topic}): ${how}. Use exactly these two values. Start with "Sources differ" and you may say what the figures measure (${d.topic}) so the viewer knows what the numbers are. Write it like: "Sources differ: ${how}." citing facts ${table.facts.filter((f) => f.dispute === d.topic).map((f) => f.id).join(', ')}.` })
   const people = table.people.map((p) => `PERSON ${p.name} | role: ${p.role} | legal status on the record: ${p.legalStatus}`)
   return [...lines, ...disputes, ...people].join('\n')
 }
 const rulesFor = (n: NicheProfile) => [
   `Tone: ${n.tone}. Audience: ${n.audience}. Pacing: ${n.pacing}.`,
   'Use ONLY the facts listed. Every claim sentence cites its fact IDs. Never add a number, date, name or quote that is not in a cited fact.',
-  'Single-source facts must be worded "reported by <source>". Disputed facts only as "Sources differ: X says A, Y says B".',
+  'Single-source facts must be worded as the list says ("reported by <source>", or "according to reports" when the list says so). Never name a website that the list does not name. Disputed facts only as "Sources differ: X says A, Y says B" with exactly the two values the list gives. A fact about a later film, series or book goes only in the final chapter or payoff.',
   ...(n.safetyProfile === 'true_crime' ? [
     'TRUE CRIME RULES: anyone not convicted on the record is "alleged", "accused", "charged with" or "suspected", never stated as guilty. Only a person whose legal status is convicted may be described as having committed the crime. Witnesses, victims and officials need no hedge.',
     'No imagined scenes, no invented dialogue, no graphic detail. Do not name or speculate about a person beyond the record.'] : []),
@@ -128,6 +128,8 @@ export async function generateScript(ask: Ask1, table: FactsTable, niche: NicheP
     check = checkScript(sentences, table, { safety: niche.safetyProfile }); opts.onRound?.(repairs, check)
   }
   void ids
+  const cap = (x: ScriptSentence) => ({ ...x, text: x.text.replace(/^(\s*)([a-z])/, (_m, sp: string, c: string) => sp + c.toUpperCase()) })
+  sentences = sentences.map(cap); check = checkScript(sentences, table, { safety: niche.safetyProfile })
   return { sentences, check, repairs }
 }
 

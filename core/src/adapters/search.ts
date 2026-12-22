@@ -11,7 +11,7 @@ const cut = (s: unknown, n = 600) => String(s ?? '').replace(/\s+/g, ' ').slice(
 export const tavily = httpAdapter<SearchIn, SearchHit[]>({
   id: 'tavily', label: 'Tavily', capability: 'search', envKeys: ['TAVILY_API_KEY'],
   limitHint: { limit: 1000, period: 'month', note: '1,000 credits/month; basic search = 1 credit' },
-  build: (i, env) => ({ url: 'https://api.tavily.com/search', init: { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.TAVILY_API_KEY}` }, body: JSON.stringify({ query: i.query, max_results: Math.min(i.max ?? 8, 20), search_depth: 'basic', include_published_date: true }) } }),
+  build: (i, env) => ({ url: 'https://api.tavily.com/search', init: { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.TAVILY_API_KEY}` }, body: JSON.stringify({ query: i.query, max_results: Math.min(i.max ?? 8, 20), search_depth: 'basic', include_published_date: true, ...(i.includeDomains?.length ? { include_domains: i.includeDomains.slice(0, 300) } : {}), ...(i.excludeDomains?.length ? { exclude_domains: i.excludeDomains.slice(0, 150) } : {}), ...(i.topic ? { topic: i.topic } : {}) }) } }),
   parse: (j) => (j.results ?? []).map((r: any) => ({ title: cut(r.title, 200), url: r.url, snippet: cut(r.content), publishedAt: r.published_date })),
 })
 export const exa = httpAdapter<SearchIn, SearchHit[]>({

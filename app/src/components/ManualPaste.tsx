@@ -27,7 +27,7 @@ export function ManualPaste({ request, reason, done, onSubmit, fixtureReply }: {
         <TextArea label="Model reply" value={reply} onChange={(v) => { setReply(v); setErrs(null) }} rows={7} mono placeholder='{"claims": [ ... ]}' hint="JSON only. A reply wrapped in code fences or with a line of chat around it is fine." error={errs ? 'That reply was not accepted. Nothing was saved.' : undefined} />
         {errs && <ul className="m-0 pl-5 text-error text-sm grid gap-1" role="alert">{errs.slice(0, 6).map((e) => <li key={e}>{e}</li>)}</ul>}
         <button type="button" className="btn accent w-full" onClick={check} disabled={!reply.trim()}>Check reply and continue</button>
-        {fixtureReply && <button type="button" className="btn quiet w-full" onClick={() => { setReply(fixtureReply()); setErrs(null) }}>Fixture: fill in a canned reply</button>}
+        {fixtureReply && <button type="button" className="btn quiet w-full" onClick={() => { setReply(fixtureReply()); setErrs(null) }}>Practice: fill in a canned reply</button>}
       </div>
     </section>
   )

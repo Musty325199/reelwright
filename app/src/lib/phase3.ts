@@ -4,12 +4,17 @@ import {
   type FactsTable, type RawReply, type ScriptDraft, type ManualRequest, type ScriptSentence, type StateStore, type NicheProfile,
 } from '@core'
 import { BUSINESS, TRUE_CRIME, ctx, fixtureChains, type FixtureNiche } from '@fixtures'
+import antwerpRun from '../data/antwerp.json'
 
-export type NicheKey = 'business' | 'crime'
-export const NICHES: Record<NicheKey, { fx: FixtureNiche; name: string; sub: string; safety: 'standard' | 'true_crime' }> = {
-  business: { fx: BUSINESS, name: 'Business collapse', sub: 'Fictional company "StreamNest"', safety: 'standard' },
-  crime: { fx: TRUE_CRIME, name: 'True crime', sub: 'Fictional case "Harlow Creek"', safety: 'true_crime' },
+export type NicheKey = 'business' | 'crime' | 'antwerp'
+/** `fx` is set for the invented practice examples. `real` is the saved live run on the Antwerp diamond heist (no model or website is called when it is shown). */
+export const NICHES: Record<NicheKey, { fx?: FixtureNiche; real?: boolean; topic: string; name: string; sub: string; safety: 'standard' | 'true_crime' }> = {
+  business: { fx: BUSINESS, topic: BUSINESS.topic, name: 'Business collapse', sub: 'Practice example: invented company "StreamNest"', safety: 'standard' },
+  crime: { fx: TRUE_CRIME, topic: TRUE_CRIME.topic, name: 'True crime', sub: 'Practice example: invented case "Harlow Creek"', safety: 'true_crime' },
+  antwerp: { real: true, topic: antwerpRun.topic, name: 'Antwerp diamond heist', sub: 'Real run, saved 22 Dec 2026: real pages and a real model', safety: 'true_crime' },
 }
+/** The saved real run (core/runs/crime1.json, page text removed). */
+export const ANTWERP = antwerpRun as unknown as { topic: string; table: FactsTable; draft: ScriptDraft }
 
 export type ResearchState =
   | { phase: 'loading' } | { phase: 'ready'; table: FactsTable }
@@ -21,6 +26,7 @@ export function useResearch(niche: NicheKey, manual: boolean) {
   const cache = useRef(newCache()); const router = useRef<Router | null>(null); const seq = useRef(0)
   const run = useCallback(async () => {
     const my = ++seq.current; const fx = NICHES[niche].fx
+    if (!fx) { setState({ phase: 'ready', table: ANTWERP.table }); return }
     router.current ??= new Router(fixtureChains(fx), { store: new MemoryStore(), ctx: ctx() })
     try {
       const table = await runResearch(router.current, makeAsk(router.current, cache.current, { manual }), cache.current, { topic: fx.topic, fixture: true, publishers: fx.publishers })
@@ -44,7 +50,7 @@ export function useResearch(niche: NicheKey, manual: boolean) {
 
 /** The "model" reply for a manual step, taken from the fixture (so the demo works without a chat model). Labelled as fixture in the UI. */
 export function fixtureReplyFor(niche: NicheKey, request: ManualRequest): string {
-  const fx = NICHES[niche].fx; const url = /URL: (\S+)/.exec(request.input.prompt)?.[1] ?? ''; const sid = /sourceId: (\S+)/.exec(request.input.prompt)?.[1] ?? 'S1'
+  const fx = NICHES[niche].fx!; const url = /URL: (\S+)/.exec(request.input.prompt)?.[1] ?? ''; const sid = /sourceId: (\S+)/.exec(request.input.prompt)?.[1] ?? 'S1'
   const m = fx.model[url] ?? { claims: [] }
   return JSON.stringify({ ...m, claims: m.claims.map((c) => ({ ...c, sourceId: sid })) }, null, 2)
 }
@@ -93,8 +99,10 @@ export type GenState = { phase: 'idle' | 'running' } | { phase: 'ready'; draft: 
 export function useGenerated(niche: NicheKey, table: FactsTable | null, enabled: boolean) {
   const [state, setState] = useState<GenState>({ phase: 'idle' })
   useEffect(() => {
-    if (!enabled || !table) return; let live = true; setState({ phase: 'running' })
-    const fx = NICHES[niche].fx; const router = new Router(fixtureChains(fx), { store: new MemoryStore(), ctx: ctx() }); const raw: RawReply[] = []
+    if (!enabled || !table) return; let live = true
+    if (!NICHES[niche].fx) { setState({ phase: 'ready', draft: ANTWERP.draft, raw: [] }); return }
+    setState({ phase: 'running' })
+    const fx = NICHES[niche].fx!; const router = new Router(fixtureChains(fx), { store: new MemoryStore(), ctx: ctx() }); const raw: RawReply[] = []
     const ask = makeAsk(router, newCache(), { onRaw: (r) => raw.push(r) }); const profile = STARTER_PRESETS.find((p) => p.id === (niche === 'crime' ? 'starter-true-crime' : 'starter-business-collapse'))!
     buildScript(ask, table, profile, 'long').then((draft) => live && setState({ phase: 'ready', draft, raw }), (e: Error) => live && setState({ phase: 'error', message: e.message }))
     return () => { live = false }
@@ -104,7 +112,7 @@ export function useGenerated(niche: NicheKey, table: FactsTable | null, enabled:
 /** What the Live screen shows for the fixture job: written by the Research and Script screens, read by Live. */
 export interface JobRecord { niche: NicheKey; topic: string; research: boolean; script: boolean; approved: boolean; at: number }
 export const JOB_KEY = 'rw.job'
-export const writeJob = (p: Partial<JobRecord> & { niche: NicheKey }) => { try { const prev = JSON.parse(localStorage.getItem(JOB_KEY) ?? 'null') as JobRecord | null; const base = prev && prev.niche === p.niche ? prev : { niche: p.niche, topic: NICHES[p.niche].fx.topic, research: false, script: false, approved: false, at: 0 }; localStorage.setItem(JOB_KEY, JSON.stringify({ ...base, ...p, at: Date.now() })) } catch { /* ignore */ } }
+export const writeJob = (p: Partial<JobRecord> & { niche: NicheKey }) => { try { const prev = JSON.parse(localStorage.getItem(JOB_KEY) ?? 'null') as JobRecord | null; const base = prev && prev.niche === p.niche ? prev : { niche: p.niche, topic: NICHES[p.niche].topic, research: false, script: false, approved: false, at: 0 }; localStorage.setItem(JOB_KEY, JSON.stringify({ ...base, ...p, at: Date.now() })) } catch { /* ignore */ } }
 export const readJob = (): JobRecord | null => { try { return JSON.parse(localStorage.getItem(JOB_KEY) ?? 'null') } catch { return null } }
 
 // ---------- preset storage (localStorage-backed StateStore) ----------

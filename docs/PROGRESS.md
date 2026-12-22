@@ -90,13 +90,19 @@ Legend: [x] done and verified by running it, [~] in progress (only one), [ ] lef
   - Still wrong / open: see "Later".
 - [ ] Your iPhone check of the approval screen and a decision on the open points below.
 
+## Phase 4 follow-ups from your iPhone check (2026-12-22)
+- [x] A. Tab bar: positioned against the visual viewport (`--vv-shift`, MDN "device-fixed" technique, hidden probe for the layout viewport), keeps `env(safe-area-inset-bottom)`; content padding matches. WebKit scroll test (Research + Script, light + dark, Antwerp too) checks bar bottom == visual viewport bottom within 1 px. **Not verified on a real device**: real Safari toolbar collapse, the Home Screen app, and the flicker MDN warns about. The shrink test fakes `visualViewport.height`.
+- [x] B. Research and Script redesigned for phones: summary first, plain labels, filter chips, hook/title cards with reasons, sticky Approve bar, one approved state with Undo. Frames at 320/390/430, light + dark in `app/shots/` (git-ignored). The Antwerp saved run is shown on both screens.
+- [x] C. Sourcing: mirrors = one origin, social media never fetched or quoted, unrated domains never named in speech, 3 primary-source queries + one domain-restricted query, Wikipedia's cited links read first, boxes disputes split, at most 2 values per "Sources differ", off-topic media facts only in the last chapter. Offline replay of the saved Antwerp answers: before 61 facts (18 confirmed, 7 disputed, 25 one-source, 11 low-quality-only; 0 primary/major/reference counted pages); after 36 facts (9 confirmed, 5 disputed, 22 one-source, 0 low-quality-only; 2 reference pages merged as one Wikipedia origin). Live survey with the new queries: the 12 counted pages are all major outlets (Wired, BBC, CNN, CBS, DW, Time). Fact extraction on those new pages has NOT been run live (Gemini daily quota used up).
+- [~] D. Phase 5: render plan in `core/src/render.ts` done and tested; runner + workflow + 20 s test job in progress.
+
 ## Later (not on the shortest path to the first rendered video)
-- Source naming in the script says "Reported by ax-h.com" (a Wikipedia mirror). Needs a display name per source (Wikipedia) and a rule that mirrors of one page count as one origin even when the text is rewritten.
-- The live run found no primary or major-outlet pages for the heist: all 11 counted pages are unrated blogs and mirrors, so "confirmed" is weaker than it sounds. Add the trusted-domain list per niche (court records, major newspapers) to the primary-source queries.
-- A dispute can mix two different measures ("boxes in the vault" 189/160 with "boxes opened" 123/109), and the "sources differ" sentence then lists four values, one from a low-quality site. Needs a measure split and low-quality-only sides left out of the wording.
-- Off-topic filler facts (Netflix release date) are used as chapter content; add a relevance score per fact against the outline chapter.
-- Outline text can carry model typos (a soft hyphen inside a name was seen); only the script is checked for names.
-- Niche generator screen, live API layer on Cloudflare, Supabase job store, Phase 5 render, Phase 6 spec, image sources.
+- **REQUIRED BEFORE THE FIRST PUBLIC TRUE-CRIME VIDEO** (not before Phase 5): live test of the "alleged" wording rule with an unconvicted person. The Antwerp sources contain none, so the rule has only been tested on fixtures.
+- Near-duplicate facts without numbers (vault lock x3, "unrecovered" x3) are not merged; hooks and titles are generic.
+- Relevance score per fact against the chapter, beyond the media-release rule.
+- Real-device check of the tab bar (Safari and Home Screen app) after every iOS update.
+- Outline text can carry model typos; only the script is checked for names.
+- Niche generator screen, live API layer on Cloudflare, Supabase job store, Phase 6 spec, image sources.
 
 ## Phase 6 SPEC (from you, 2026-12-22; supersedes every earlier Phase 6 / image note)
 Goal: videos that look made for their niche, with real imagery and footage; charts/diagrams only as support; long form driven by pictures and clips cut to narration.

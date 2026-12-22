@@ -1,7 +1,7 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import * as Dialog from '@radix-ui/react-dialog'
 import { ArrowLeft, FolderOpen, Plus, Radio, PackageCheck, Palette, MoreHorizontal, Gauge, Settings, WifiOff, Info, ChevronRight } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 const TABS = [
   { to: '/', label: 'Projects', icon: FolderOpen, end: true },
@@ -48,10 +48,31 @@ export function Page({ children }: { children: ReactNode }) {
   return <main className="px-4 md:px-8 pb-8 max-w-[1120px]">{children}</main>
 }
 
+/** Pins the tab bar to the VISIBLE bottom edge. Method from MDN "Visual Viewport API" (position: device-fixed): the bar is fixed, and is moved by
+ *  visualViewport.height - layoutViewport.height + visualViewport.offsetTop, with the layout viewport measured on a hidden fixed 100% x 100% probe.
+ *  The shift is only written when it changes by at least 1px, to limit the flicker MDN warns about. */
+function useVisibleBottom(nav: React.RefObject<HTMLElement | null>, probe: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const vv = window.visualViewport; const el = nav.current; const pr = probe.current
+    if (!vv || !el || !pr) return
+    let last = 0
+    const apply = () => {
+      const shift = Math.round((vv.height - pr.getBoundingClientRect().height + vv.offsetTop) * 2) / 2
+      if (Math.abs(shift - last) < 1 && !(shift === 0 && last !== 0)) return
+      last = shift; document.documentElement.style.setProperty('--vv-shift', `${shift}px`)
+    }
+    apply(); vv.addEventListener('resize', apply); vv.addEventListener('scroll', apply); window.addEventListener('scroll', apply, { passive: true }); window.addEventListener('orientationchange', apply)
+    return () => { vv.removeEventListener('resize', apply); vv.removeEventListener('scroll', apply); window.removeEventListener('scroll', apply); window.removeEventListener('orientationchange', apply) }
+  }, [nav, probe])
+}
+
 export default function Shell() {
+  const navRef = useRef<HTMLElement | null>(null); const probeRef = useRef<HTMLDivElement | null>(null)
+  useVisibleBottom(navRef, probeRef)
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[88px_1fr] lg:grid-cols-[232px_1fr]">
-      <nav aria-label="Main" className="fixed bottom-0 inset-x-0 z-20 bg-surface border-t-2 border-line pb-[var(--safe-b)] md:static md:border-t-0 md:border-r-2 md:pb-0 md:sticky md:top-0 md:h-dvh">
+      <div ref={probeRef} aria-hidden data-testid="layout-viewport-probe" style={{ position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', visibility: 'hidden', pointerEvents: 'none' }} />
+      <nav ref={navRef} data-testid="tabbar" aria-label="Main" className="rw-tabbar fixed bottom-0 inset-x-0 z-20 bg-surface border-t-2 border-line pb-[var(--safe-b)] md:static md:border-t-0 md:border-r-2 md:pb-0 md:sticky md:top-0 md:h-dvh">
         <ul className="m-0 p-0 list-none grid grid-cols-5 h-[var(--tabbar-h)] md:h-auto md:grid-cols-1 md:gap-1 md:p-3 md:pt-8">
           <li className="hidden lg:block md:px-3 md:pb-6"><span className="font-display font-extrabold text-xl">Reelwright</span></li>
           {TABS.map(({ to, label, icon: I, end, hero }) => (

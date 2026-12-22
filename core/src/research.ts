@@ -3,11 +3,11 @@ import { buildManualRequest, type ManualRequest } from './manual'
 import { parseModelJson, SCHEMAS, type SchemaName } from './schemas'
 import { supports, includesLiteral, norm, numbersIn, overlap, registrableDomain, shingles } from './text'
 import { parseAnchor, scanValues, sameValue, type Value } from './values'
-import { classifySource, primaryQueries, MIN_USEFUL_CHARS, TIER_RANK, type Tier } from './sources'
+import { classifySource, topicRelevance, pageKey, primaryQueries, isWikipediaCopy, wikipediaTitle, SOCIAL_DOMAINS, MAJOR_DOMAINS, PRIMARY_DOMAINS, MIN_USEFUL_CHARS, TIER_RANK, type Tier } from './sources'
 import type { FetchOut, LlmIn, SearchHit } from './types'
 
 export type FactStatus = 'confirmed' | 'single_source' | 'disputed' | 'low_quality' | 'unverified'
-export interface Source { id: string; url: string; title?: string; text: string; kind: 'page' | 'snippet'; domain: string; group: string; fixture?: boolean; thin?: boolean; tier: Tier; tierReason: string
+export interface Source { id: string; url: string; title?: string; text: string; kind: 'page' | 'snippet'; domain: string; group: string; fixture?: boolean; thin?: boolean; tier: Tier; tierReason: string; /** Wikipedia itself or a copy of it */ wiki?: boolean
   /** counts as an independent origin: a fetched page that is long enough and not low quality */ counts: boolean }
 export interface Support { sourceId: string; url: string; domain: string; group: string; tier: Tier; counts: boolean }
 export interface Fact {
@@ -23,9 +23,24 @@ export interface Person { name: string; role: string; legalStatus: LegalStatus; 
 export interface Rejected { claim: string; sourceId: string; reason: string }
 export interface Risk { kind: 'disputed' | 'low_quality' | 'missing_source' | 'unverified' | 'single_source' | 'syndicated' | 'thin_page' | 'rejected_claims' | 'fixture'; message: string; refs?: string[] }
 export interface FactsTable { topic: string; fixture: boolean; sources: Source[]; facts: Fact[]; people: Person[]; rejected: Rejected[]; fetchFailures: { url: string; reason: string }[]; disputes: Dispute[]; risks: Risk[] }
-export interface DisputeSide { display: string; anchors: string[]; url: string; quote: string; sources: { id: string; url: string; domain: string; tier: Tier }[] }
+export interface DisputeSide { /** how a viewer-facing sentence may name this side: a primary source, major outlet or Wikipedia; otherwise undefined (say "one report") */ name?: string; display: string; anchors: string[]; url: string; quote: string; sources: { id: string; url: string; domain: string; tier: Tier }[] }
 /** Same entity + metric (+ period), different values, from different sources. `topic` is built from the entity and the metric the PROGRAM found, never the model's wording. */
 export interface Dispute { /** false when a low-quality source is the only thing contradicting a better one: shown, never blocks */ blocking?: boolean; topic: string; metric: string; entity: string; period: string; values: DisputeSide[] }
+
+/** What a spoken sentence may call a source: the publisher name for primary sources, major outlets and Wikipedia; "reports" for everything else (blogs, mirrors, unrated sites). Labelled fixtures keep their invented publisher names. */
+export const NEUTRAL_SOURCE = 'reports'
+export function nameFor(s: Source, publishers?: Record<string, string>): string {
+  if (publishers?.[s.domain]) return publishers[s.domain]
+  if (s.fixture) return s.domain
+  if (s.wiki || /(^|\.)wikipedia\.org$/.test(s.domain)) return 'Wikipedia'
+  return s.tier === 'primary' || s.tier === 'major' || s.tier === 'reference' ? s.domain : NEUTRAL_SOURCE
+}
+/** The two sides a "sources differ" sentence must give: only sides with a counted (not low-quality) source, best-supported first. Others stay in the table. */
+export function disputeSides(d: Dispute): { side: DisputeSide; name: string }[] {
+  const counted = d.values.filter((v) => v.sources.some((x) => x.tier !== 'low'))
+  const sorted = counted.map((v, i) => ({ v, i, n: new Set(v.sources.filter((x) => x.tier !== 'low').map((x) => x.domain)).size, r: Math.min(...v.sources.map((x) => TIER_RANK[x.tier])) })).sort((a, b) => a.r - b.r || b.n - a.n || a.i - b.i).slice(0, 2)
+  return sorted.map(({ v }, k) => ({ side: v, name: v.name && v.name !== NEUTRAL_SOURCE ? v.name : k === 0 ? 'one report' : 'another report' }))
+}
 
 export class ManualInputRequired extends Error {
   constructor(public request: ManualRequest, public key: string, public reason: string) { super(`Manual model reply needed (${reason})`); this.name = 'ManualInputRequired' }
@@ -33,7 +48,7 @@ export class ManualInputRequired extends Error {
 /** Mutated in place so a paused/resumed run never repeats searches, fetches or model calls already done. */
 export interface ResearchCache { hits?: SearchHit[]; pages: Record<string, FetchOut | { error: string }>; answers: Record<string, unknown> }
 /** Hosts the studio never reads. */
-export const BLOCKED_HOSTS = /^(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i
+export const BLOCKED_HOSTS = new RegExp(`^(youtube\\.com|youtu\\.be|youtube-nocookie\\.com|${SOCIAL_DOMAINS.map((d) => d.replace(/\./g, '\\.')).join('|')})$`, 'i')
 export const newCache = (): ResearchCache => ({ pages: {}, answers: {} })
 
 export type Ask = <T>(key: string, schema: SchemaName, input: LlmIn, opts?: { prefer?: string[] }) => Promise<T>
@@ -70,25 +85,46 @@ const EXTRACT_SYSTEM = 'Reply with ONE JSON object only, no markdown. You extrac
 const claimPrompt = (src: Source, topic: string, max: number, n = 8) => `Topic: ${topic}\nsourceId: ${src.id}\nURL: ${src.url}\n\nExtract up to ${n} specific factual claims relevant to the topic from the PAGE TEXT below. For each claim give:\n- claim: one plain sentence\n- topic: a short key naming what the number/date is about (e.g. "sale price")\n- anchors: the exact strings (numbers, dates, key names) that appear in your quote\n- quote: ONE sentence copied word for word from the page\n- sourceId: "${src.id}"\nKeep every string short. Also list in "people" (at most 6) every named person with their role and legal status as stated on the page (convicted only if the page says convicted/found guilty/sentenced), each with the quote.\n\nPAGE TEXT\n"""\n${src.text.slice(0, max)}\n"""`
 
 function mkSource(n: number, url: string, title: string | undefined, text: string, kind: 'page' | 'snippet', o: ResearchOptions): Source {
-  const { tier, reason } = classifySource(url, o.tiers); const thin = kind === 'page' && text.length < MIN_USEFUL_CHARS
-  return { id: `S${n + 1}`, url, title, text, kind, domain: registrableDomain(url), group: '', fixture: o.fixture, thin: kind === 'page' ? thin : undefined, tier, tierReason: reason, counts: kind === 'page' && !thin && tier !== 'low' }
+  const c = classifySource(url, o.tiers); const thin = kind === 'page' && text.length < MIN_USEFUL_CHARS
+  const wiki = kind === 'page' && !o.fixture && isWikipediaCopy(url, text) // Wikipedia and its mirrors: reference tier, one origin
+  const tier: Tier = wiki && (c.tier === 'unrated' || c.tier === 'low') ? 'reference' : c.tier; const reason = wiki && tier === 'reference' && c.tier !== 'reference' ? 'a copy of Wikipedia: prefer the sources it cites' : c.reason
+  return { id: `S${n + 1}`, url, title, text, kind, domain: registrableDomain(url), group: '', fixture: o.fixture, thin: kind === 'page' ? thin : undefined, wiki: wiki || undefined, tier, tierReason: reason, counts: kind === 'page' && !thin && tier !== 'low' }
 }
 
 export async function runResearch(router: Router, ask: Ask, cache: ResearchCache, o: ResearchOptions): Promise<FactsTable> {
   const maxSources = o.maxSources ?? 12; const jobId = o.jobId
   // 1 search: the topic, plus queries that look for primary sources (filings, court records, official releases)
   if (!cache.hits) {
-    const qs = [o.topic, ...((o.primaryQueries ?? !o.fixture) ? primaryQueries(o.topic) : [])]; const all: SearchHit[] = []
+    const extra = (o.primaryQueries ?? !o.fixture)
+    type Q = { query: string; includeDomains?: string[] }
+    // social sites are excluded at the search (Tavily exclude_domains); one query is restricted to named major outlets and official domains (include_domains, docs checked 2026-12-22: max 300 entries)
+    const qs: Q[] = [{ query: o.topic }, ...(extra ? primaryQueries(o.topic).map((query) => ({ query })) : []), ...(extra ? [{ query: o.topic, includeDomains: [...PRIMARY_DOMAINS, ...MAJOR_DOMAINS].slice(0, 300) }] : [])]
+    const all: SearchHit[] = []
     for (let i = 0; i < qs.length; i++) {
-      try { all.push(...(await router.run<unknown, SearchHit[]>('search', { query: qs[i], urls: i === 0 ? o.urls : undefined, max: Math.min(20, maxSources + 8) }, { jobId })).output) }
+      try { all.push(...(await router.run<unknown, SearchHit[]>('search', { query: qs[i].query, urls: i === 0 ? o.urls : undefined, max: Math.min(20, maxSources + 8), ...(extra ? { excludeDomains: SOCIAL_DOMAINS } : {}), ...(qs[i].includeDomains ? { includeDomains: qs[i].includeDomains } : {}) }, { jobId })).output) }
       catch (e) { if (i === 0) throw e } // a failed extra query never stops the run
+    }
+    // If a Wikipedia article (or a copy) is among the hits, add the pages that article itself cites (its external links), so they are read instead of its copies.
+    if (extra) {
+      const title = all.map((h) => wikipediaTitle(h.url)).find(Boolean)
+      if (title) {
+        try {
+          const api = `https://en.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(title)}&prop=externallinks&format=json&formatversion=2`
+          const out = (await router.run<unknown, FetchOut>('fetch', { url: api }, { jobId })).output; const j = JSON.parse(out.text.slice(out.text.indexOf('{'))) as { parse?: { externallinks?: string[] } }
+          const links = (j.parse?.externallinks ?? []).filter((u) => /^https?:/.test(u) && !/(wikipedia|wikimedia|wikidata|archive\.org|doi\.org|worldcat|google\.|amazon\.)/i.test(u) && !BLOCKED_HOSTS.test(registrableDomain(u)))
+          const cited = links.map((u) => ({ u, t: TIER_RANK[classifySource(u, o.tiers).tier] })).sort((a, b) => a.t - b.t).slice(0, 8)
+          all.unshift(...cited.map(({ u }) => ({ title: 'Cited by Wikipedia', url: u, snippet: '' })))
+        } catch { /* optional step: the topic search already has its results */ }
+      }
     }
     cache.hits = all
   }
   // Studio rule: never read YouTube pages (no scraping YouTube). Dropped before any fetch. Then primary sources first, low quality last.
   const rank = (h: SearchHit) => TIER_RANK[classifySource(h.url, o.tiers).tier]
-  const uniq = [...new Map(cache.hits.filter((h) => !BLOCKED_HOSTS.test(registrableDomain(h.url))).map((h) => [h.url, h])).values()]
-  const ranked = uniq.map((h, i) => ({ h, i })).sort((a, b) => rank(a.h) - rank(b.h) || a.i - b.i).map((x) => x.h)
+  const uniq = [...new Map(cache.hits.filter((h) => !BLOCKED_HOSTS.test(registrableDomain(h.url)) && !/\/(audio|video|podcasts?)\//i.test(h.url)).map((h) => [pageKey(h.url), h])).values()]
+  // on-topic pages first (a page about some other heist must not take a place), then primary sources, major outlets, reference, the rest
+  const off = (h: SearchHit) => (o.fixture ? 0 : topicRelevance(o.topic, h) ? 0 : 1)
+  const ranked = uniq.map((h, i) => ({ h, i })).sort((a, b) => off(a.h) - off(b.h) || rank(a.h) - rank(b.h) || a.i - b.i).map((x) => x.h)
   // 2 fetch real pages: keep going down the ranked list until `maxSources` USEFUL pages (long enough, not low quality) or twice as many attempts
   const sources: Source[] = []; const fetchFailures: { url: string; reason: string }[] = []; let attempts = 0
   for (const h of ranked) {
@@ -124,7 +160,7 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
     if (missing.length) { rejected.push({ claim: c.claim, sourceId: src.id, reason: `anchor(s) not in the quote: ${missing.join(', ')}` }); continue }
     cands.push({ src, c })
   }
-  const label = (s: Source) => o.publishers?.[s.domain] ?? s.domain
+  const label = (s: Source) => nameFor(s, o.publishers)
   const facts: Fact[] = []; const candFact = new Map<number, Fact>()
   const sameAnchors = (x: string[], y: string[]) => {
     if (x.length !== y.length) return false; const used = new Set<number>()
@@ -176,6 +212,7 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
   for (const d of disputes) {
     // A dispute blocks only when at least two sides each have a source that is not low quality. A low-quality source cannot block a better one.
     d.blocking = d.values.filter((v) => v.sources.some((x) => x.tier !== 'low')).length >= 2
+    for (const v of d.values) { const best = v.sources.map((x) => sources.find((z) => z.id === x.id)!).filter((z) => z && z.counts).sort((a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier])[0]; v.name = best ? nameFor(best, o.publishers) : undefined }
     const text = d.values.map((v) => `${v.display} (${[...new Set(v.sources.map((x) => x.domain))].join(', ')})`).join(' vs ')
     if (d.blocking) { for (const v of d.values) for (const f of facts) if (matches(f, v)) { f.status = 'disputed'; f.dispute = d.topic; if (!f.issues.some((i) => i.startsWith('Sources disagree'))) f.issues.push(`Sources disagree on ${d.topic}: ${text}. Do not state either as fact.`) } }
     else {
@@ -225,11 +262,14 @@ async function extractSpread<R extends { src: Source }>(sources: Source[], extra
   return { done: sources.filter((s) => results.has(s.id)).map((s) => results.get(s.id)!), failed }
 }
 
+/** Domains of one publisher count as one origin. */
+const DOMAIN_ALIAS: Record<string, string> = { 'bbc.co.uk': 'bbc.com', 'bbci.co.uk': 'bbc.com', 'theguardian.com': 'guardian.co.uk', 'nyt.com': 'nytimes.com', 'wikiwand.com': 'wikipedia.org' }
+const canonDomain = (d: string) => DOMAIN_ALIAS[d] ?? d
 function groupOrigins(sources: Source[]) {
   const parent = sources.map((_, i) => i); const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])))
   const sh = sources.map((s) => shingles(s.text))
   for (let i = 0; i < sources.length; i++) for (let j = i + 1; j < sources.length; j++) {
-    if (sources[i].domain === sources[j].domain || overlap(sh[i], sh[j]) >= 0.4) parent[find(j)] = find(i)
+    if (canonDomain(sources[i].domain) === canonDomain(sources[j].domain) || (sources[i].wiki && sources[j].wiki) || overlap(sh[i], sh[j]) >= 0.4) parent[find(j)] = find(i)
   }
   sources.forEach((s, i) => { s.group = `G${find(i) + 1}` })
 }
@@ -292,6 +332,8 @@ function measuresOf(ci: number, src: Source, c: { claim: string; anchors: string
     if (f.value.t !== 'money' && f.value.t !== 'date' && !(f.value.t === 'num' && f.value.v >= 10 && f.value.v < 1e7)) continue
     if (!av.some((a) => sameValue(a, f.value))) continue // only the values the claim is actually about
     const hit = metricFor(c.quote, f, f.value.t === 'money' ? MONEY_METRICS : f.value.t === 'num' ? COUNT_METRICS : DATE_METRICS); if (!hit) continue
+    // "109 of the 189 boxes": the first number is how many were opened, the second how many there were. They are different measures and never compete.
+    if (f.value.t === 'num' && hit.m === 'boxes') { const before = c.quote.slice(Math.max(0, f.pos - 40), f.pos).toLowerCase(); const after = c.quote.slice(f.end, f.end + 12).toLowerCase(); hit.m = /^\s*(?:of|out of)\b/.test(after) || /\b(opened|open|forced|cracked|emptied|removed|broke|tore|looted|rifled|stole|raided)\b[^.\d]{0,30}$/.test(before) ? 'boxes opened' : 'boxes in the vault' }
     out.push({ ci, src, metric: hit.m, value: f.value, entities, years: f.value.t === 'money' ? years : new Set(), quote: c.quote, gap: hit.gap })
   }
   // A list in one sentence ("$2.21 billion in total debt, including $1.24 billion in notes ...") must not hand the same metric to every amount:

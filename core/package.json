@@ -10,7 +10,8 @@
     "diag:gemini": "tsx scripts/gemini-diag.ts",
     "live": "tsx scripts/live-research.ts",
     "replay": "tsx scripts/replay-kodak.ts",
-    "live:crime": "tsx scripts/live-crime.ts"
+    "live:crime": "tsx scripts/live-crime.ts",
+    "survey": "tsx scripts/survey.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
