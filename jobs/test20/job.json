@@ -1,0 +1,17 @@
+{
+  "id": "test20",
+  "format": "short",
+  "topic": "harbour sunrise",
+  "technical_test": true,
+  "note": "Technical test of the render pipeline. The narration is invented filler and states no facts. Not a video to publish.",
+  "voice": { "engine": "auto", "name": "af_sarah" },
+  "clip": { "file": "clip.mp4", "sentence": 2, "label": "Your clip" },
+  "sentences": [
+    { "text": "This is a test of the render pipeline.", "kind": "framing" },
+    { "text": "Slow waves roll across a quiet harbour at sunrise.", "kind": "framing" },
+    { "text": "Next comes a clip supplied by the channel owner.", "kind": "framing" },
+    { "text": "Old wooden boats rest beside the stone pier.", "kind": "framing" },
+    { "text": "Gulls circle above the water while the morning light grows.", "kind": "framing" },
+    { "text": "That is the end of the test.", "kind": "framing" }
+  ]
+}
