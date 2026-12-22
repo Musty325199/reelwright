@@ -21,5 +21,6 @@ jobs:
         with: { path: models, key: kokoro-model-files-v1.1 }
       - env: { TEXT: '${{ inputs.text }}', VOICES: '${{ inputs.voices }}' }
         run: python render/voice_samples.py "$TEXT" out "$VOICES"
-      - env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "voice-samples-${{ github.run_id }}" out/*.wav --title "Voice samples ${{ github.run_id }}" --notes "Kokoro voices: ${{ inputs.voices }}. Judge by ear; the model docs give only training-data grades."
+      - env: { GH_TOKEN: '${{ github.token }}', VOICES: '${{ inputs.voices }}' }
+        run: |
+          gh release create "voice-samples-${{ github.run_id }}" out/*.wav --title "Voice samples ${{ github.run_id }}" --notes "Kokoro voices (judge by ear; the model docs give only training-data grades): $VOICES"
