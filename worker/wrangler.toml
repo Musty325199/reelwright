@@ -1,0 +1,14 @@
+# Deployed by .github/workflows/deploy-worker.yml (no laptop needed). Secrets are NOT here: APP_PASSPHRASE and GITHUB_TOKEN are set from GitHub Actions secrets by that workflow.
+name = "reelwright"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[vars]
+GH_REPO = "Musty325199/reelwright-jobs"
+ALLOWED_ORIGIN = "https://musty325199.github.io"
+
+# The lock store. The deploy workflow finds or creates the namespace named reelwright-lock and fills in the id below at deploy time.
+[[kv_namespaces]]
+binding = "LOCK"
+id = "REPLACED_AT_DEPLOY"

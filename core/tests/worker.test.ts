@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest'
+import worker, { POLICY, newJobId, validateRequest, passphraseMatches, type Env, type KV, type Ctx } from '../../worker/src/index'
+
+const TOKEN = 'github_pat_TESTTOKEN_do_not_leak_0123456789', PASS = 'correct horse battery'
+class MemKV implements KV { m = new Map<string, string>(); fail = false
+  async get(k: string) { return this.m.get(k) ?? null }
+  async put(k: string, v: string) { if (this.fail) throw new Error('kv limit'); this.m.set(k, v) }
+  async delete(k: string) { this.m.delete(k) } }
+type Call = { url: string; method: string; headers: Record<string, string>; body?: string }
+/** a fake GitHub: routes by "METHOD path"; anything not listed is a 404 */
+function fakeGithub(routes: Record<string, (c: Call) => Response>) {
+  const calls: Call[] = []
+  const f: typeof fetch = async (input, init) => {
+    const url = String(input); const c: Call = { url, method: (init?.method ?? 'GET').toUpperCase(), headers: Object.fromEntries(Object.entries((init?.headers ?? {}) as Record<string, string>)), body: init?.body as string | undefined }; calls.push(c)
+    const path = new URL(url).pathname.replace('/repos/Musty325199/reelwright-jobs', ''); const r = routes[`${c.method} ${path}`]
+    return r ? r(c) : new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 })
+  }
+  return { f, calls }
+}
+const ok = (b: unknown, s = 200, h: Record<string, string> = {}) => (s === 204 ? new Response(null, { status: 204 }) : new Response(JSON.stringify(b), { status: s, headers: h }))
+let clock = 1_800_000_000_000
+const mk = (routes: Record<string, (c: Call) => Response> = {}, o: Partial<Env> = {}) => {
+  const kv = new MemKV(); const gh = fakeGithub(routes); const env: Env = { APP_PASSPHRASE: PASS, GITHUB_TOKEN: TOKEN, GH_REPO: 'Musty325199/reelwright-jobs', ALLOWED_ORIGIN: 'https://musty325199.github.io', LOCK: kv, ...o }
+  const ctx: Ctx = { fetch: gh.f, now: () => clock }
+  const call = (path: string, init: RequestInit & { pass?: string | null; ip?: string } = {}) => {
+    const headers: Record<string, string> = { 'cf-connecting-ip': init.ip ?? '1.1.1.1', ...(init.pass === null ? {} : { 'x-passphrase': init.pass ?? PASS }), ...((init.headers as Record<string, string>) ?? {}) }
+    return worker.fetch(new Request(`https://w.example${path}`, { method: init.method, body: init.body, headers }), env, undefined, ctx)
+  }
+  return { kv, gh, env, call }
+}
+const readBody = async (r: Response) => (await r.json()) as Record<string, unknown>
+
+describe('Worker: passphrase, rate limit and lockout', () => {
+  it('P1 /health answers without a passphrase and reveals no secret', async () => { const { call } = mk(); const r = await call('/health', { pass: null }); expect(r.status).toBe(200); expect(JSON.stringify(await readBody(r))).not.toMatch(/token|passphrase/i) })
+  it('P2 no passphrase or a wrong one is refused (401)', async () => { const { call } = mk(); expect((await call('/auth', { pass: null })).status).toBe(401); expect((await call('/auth', { pass: 'nope' })).status).toBe(401); expect((await call('/auth')).status).toBe(200) })
+  it('P3 a passphrase in the URL is never accepted', async () => { const { call } = mk(); expect((await call(`/auth?passphrase=${encodeURIComponent(PASS)}`, { pass: null })).status).toBe(401); expect((await call(`/auth?x-passphrase=${PASS}`, { pass: 'wrong' })).status).toBe(401) })
+  it('P4 five wrong tries lock that address, and even the right passphrase is refused while locked', async () => {
+    const { call } = mk(); for (let i = 0; i < POLICY.limit; i++) expect((await call('/auth', { pass: `bad${i}` })).status).toBe(i < POLICY.limit ? 401 : 429)
+    const r = await call('/auth'); expect(r.status).toBe(429); expect(Number(r.headers.get('retry-after'))).toBeGreaterThan(0); expect((await readBody(r)).error).toBe('locked')
+    expect((await call('/auth', { ip: '2.2.2.2' })).status).toBe(200) // another address is not locked
+  })
+  it('P5 the lock ends after its time', async () => { const { call } = mk(); for (let i = 0; i < POLICY.limit; i++) await call('/auth', { pass: 'bad' }); expect((await call('/auth')).status).toBe(429); clock += (POLICY.lock + 5) * 1000; expect((await call('/auth')).status).toBe(200) })
+  it('P6 wrong tries spread over a longer time than the window do not lock', async () => { const { call } = mk(); for (let i = 0; i < POLICY.limit + 3; i++) { clock += (POLICY.window + 5) * 1000; expect((await call('/auth', { pass: 'bad' })).status).toBe(401) } expect((await call('/auth')).status).toBe(200) })
+  it('P7 many addresses guessing together hit the global lock', async () => { const { call } = mk(); for (let i = 0; i < POLICY.allLimit; i++) await call('/auth', { pass: 'bad', ip: `9.9.${i}.1` }); const r = await call('/auth', { ip: '8.8.8.8' }); expect(r.status).toBe(429) })
+  it('P8 if the counter store refuses a write the Worker fails closed', async () => { const { call, kv } = mk(); kv.fail = true; expect((await call('/auth', { pass: 'bad' })).status).toBe(429) })
+  it('P9 a missing secret or lock store gives 503, not open access', async () => { expect((await mk({}, { LOCK: undefined }).call('/auth')).status).toBe(503); expect((await mk({}, { APP_PASSPHRASE: undefined }).call('/auth')).status).toBe(503) })
+  it('P10 the comparison matches only the exact passphrase', async () => { expect(await passphraseMatches(PASS, PASS)).toBe(true); expect(await passphraseMatches(PASS + ' ', PASS)).toBe(false); expect(await passphraseMatches('', PASS)).toBe(false) })
+  it('P11 CORS: only the app origin is allowed, preflight works without a passphrase, and the header list includes x-passphrase', async () => {
+    const { call } = mk(); const r = await call('/auth', { method: 'OPTIONS', pass: null }); expect(r.status).toBe(204); expect(r.headers.get('access-control-allow-origin')).toBe('https://musty325199.github.io'); expect(r.headers.get('access-control-allow-headers')).toContain('x-passphrase')
+    expect((await call('/auth')).headers.get('access-control-allow-origin')).not.toBe('*')
+  })
+})
+
+describe('Worker: starting, reading and approving jobs', () => {
+  const dispatchOk = () => ok(null, 204)
+  it('J1 start a job dispatches job.yml with the id, kind and payload, and returns the id', async () => {
+    const { call, gh } = mk({ 'POST /actions/workflows/job.yml/dispatches': dispatchOk }); const r = await call('/jobs', { method: 'POST', body: JSON.stringify({ kind: 'topics', input: { channel: 'Went Dark' } }) }); expect(r.status).toBe(202)
+    const b = await readBody(r); expect(b.id).toMatch(/^j[a-z0-9]+$/); const c = gh.calls[0]; const sent = JSON.parse(c.body as string); expect(sent.ref).toBe('main'); expect(sent.inputs.job_id).toBe(b.id); expect(sent.inputs.kind).toBe('topics'); expect(JSON.parse(sent.inputs.payload)).toEqual({ channel: 'Went Dark' })
+    expect(c.headers.authorization).toBe(`Bearer ${TOKEN}`) })
+  it('J2 render goes to render.yml', async () => { const { call, gh } = mk({ 'POST /actions/workflows/render.yml/dispatches': dispatchOk }); const r = await call('/jobs', { method: 'POST', body: JSON.stringify({ kind: 'render', input: { from: 'jabc123456' } }) }); expect(r.status).toBe(202); expect(gh.calls[0].url).toContain('render.yml') })
+  it('J3 bad requests are refused before GitHub is called', async () => {
+    const { call, gh } = mk(); for (const b of [{ kind: 'nope', input: {} }, { kind: 'script', input: {} }, { kind: 'script', input: { from: '../etc' } }, { kind: 'research', input: { topic: 'x' } }, { kind: 'topics', input: [] }, { kind: 'topics', input: { channel: 'x', pad: 'y'.repeat(25_000) } }, 'text'])
+      expect((await call('/jobs', { method: 'POST', body: JSON.stringify(b) })).status, JSON.stringify(b).slice(0, 40)).toBe(400)
+    expect((await call('/jobs', { method: 'POST', body: '{bad' })).status).toBe(400); expect(gh.calls.length).toBe(0) })
+  it('J4 GitHub refusing the dispatch is reported as 502 with GitHub\'s message and without the token', async () => {
+    const { call } = mk({ 'POST /actions/workflows/job.yml/dispatches': () => ok({ message: 'Resource not accessible by personal access token' }, 403) }); const r = await call('/jobs', { method: 'POST', body: JSON.stringify({ kind: 'topics', input: { channel: 'c' } }) }); expect(r.status).toBe(502); const t = JSON.stringify(await readBody(r)); expect(t).toContain('not accessible'); expect(t).not.toContain(TOKEN) })
+  it('J5 status: not written yet means queued; written means passthrough', async () => {
+    const { call } = mk({ 'GET /contents/jobs/jabc123456/status.json': () => ok({ id: 'jabc123456', state: 'running', step: 'research' }) }); expect((await readBody(await call('/jobs/jabc123456'))).state).toBe('running'); expect((await readBody(await call('/jobs/jzzz999999'))).state).toBe('queued') })
+  it('J6 job ids that are not plain ids are refused (no path tricks)', async () => { const { call, gh } = mk(); for (const id of ['..%2F..%2Fsecrets', 'A'.repeat(10), 'a', 'j1%2F..']) expect((await call(`/jobs/${id}`)).status, id).toBe(400); expect(gh.calls.length).toBe(0) })
+  it('J7 approving a script needs the hash; facts do not; the dispatch carries both', async () => {
+    const { call, gh } = mk({ 'POST /actions/workflows/approve.yml/dispatches': dispatchOk }); const id = 'jabc123456'
+    expect((await call(`/jobs/${id}/approve`, { method: 'POST', body: JSON.stringify({ what: 'script' }) })).status).toBe(400)
+    expect((await call(`/jobs/${id}/approve`, { method: 'POST', body: JSON.stringify({ what: 'other' }) })).status).toBe(400)
+    expect((await call(`/jobs/${id}/approve`, { method: 'POST', body: JSON.stringify({ what: 'facts' }) })).status).toBe(202)
+    const h = 'a'.repeat(64); expect((await call(`/jobs/${id}/approve`, { method: 'POST', body: JSON.stringify({ what: 'script', scriptHash: h }) })).status).toBe(202)
+    expect(JSON.parse(gh.calls[1].body as string).inputs).toEqual({ job_id: id, what: 'script', script_hash: h, reviewed: '[]' }) })
+})
+
+describe('Worker: download hands the phone GitHub\'s own short-lived link', () => {
+  const id = 'jabc123456'; const done = { state: 'done', release: { assetId: 77, name: 'video.mp4' } }; const link = 'https://release-assets.githubusercontent.com/x/y?sp=r&sr=b&se=2026-12-22T22%3A46%3A33Z&sig=abc'
+  const base = { [`GET /contents/jobs/${id}/status.json`]: () => ok(done) }
+  it('D1 a 302 becomes {url, name, expiresInSeconds}; the Worker never fetches the file', async () => {
+    clock = Date.parse('2026-12-22T21:46:33Z'); const { call, gh } = mk({ ...base, 'GET /releases/assets/77': (c) => (c.headers.accept === 'application/octet-stream' ? new Response(null, { status: 302, headers: { location: link } }) : ok({})) })
+    const b = await readBody(await call(`/jobs/${id}/download`)); expect(b.url).toBe(link); expect(b.name).toBe('video.mp4'); expect(b.expiresInSeconds).toBe(3600); expect(gh.calls.some((c) => c.url === link)).toBe(false) })
+  it('D2 not ready is 409, an unknown job 404', async () => {
+    expect((await mk({ [`GET /contents/jobs/${id}/status.json`]: () => ok({ state: 'running' }) }).call(`/jobs/${id}/download`)).status).toBe(409); expect((await mk().call(`/jobs/${id}/download`)).status).toBe(404) })
+  it('D3 if GitHub streams (200) or redirects to a strange host the Worker says so instead of passing it on', async () => {
+    expect((await mk({ ...base, 'GET /releases/assets/77': () => new Response('bytes', { status: 200 }) }).call(`/jobs/${id}/download`)).status).toBe(502)
+    expect((await mk({ ...base, 'GET /releases/assets/77': () => new Response(null, { status: 302, headers: { location: 'https://evil.example/x' } }) }).call(`/jobs/${id}/download`)).status).toBe(502) })
+})
+
+describe('Worker: self-test', () => {
+  const good = (o: Record<string, (c: Call) => Response> = {}) => ({
+    'GET ': () => ok({ private: true }, 200, { 'github-authentication-token-expiration': '2027-03-01 00:00:00 UTC' }), 'GET /contents/': () => ok([]),
+    'GET /actions/workflows': () => ok({ workflows: ['job', 'approve', 'render', 'ping'].map((n) => ({ path: `.github/workflows/${n}.yml` })) }), 'GET /actions/runs': () => ok({ workflow_runs: [] }),
+    'POST /actions/workflows/ping.yml/dispatches': () => ok(null, 204), 'GET /releases': () => ok([{ assets: [{ id: 5 }] }]),
+    'GET /releases/assets/5': () => new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/a?se=2027' } }), ...o })
+  it('S1 every call passes: one line per call, ok overall, and the token is nowhere in the answer', async () => {
+    clock = Date.parse('2026-12-22T00:00:00Z'); const { call } = mk(good()); const r = await call('/selftest'); const raw = await r.text(); expect(raw).not.toContain(TOKEN); expect(raw).not.toContain(PASS)
+    const b = JSON.parse(raw) as { ok: boolean; checks: { name: string; ok: boolean | string }[] }; expect(b.ok).toBe(true); expect(b.checks.length).toBeGreaterThanOrEqual(9); expect(b.checks.every((c) => c.ok === true)).toBe(true) })
+  it('S2 a missing permission fails only its own calls and names the permission needed', async () => {
+    const { call } = mk(good({ 'POST /actions/workflows/ping.yml/dispatches': () => ok({ message: 'Resource not accessible by personal access token' }, 403), 'GET /contents/': () => ok({ message: 'Resource not accessible by personal access token' }, 403) }))
+    const b = (await readBody(await call('/selftest'))) as { ok: boolean; checks: { name: string; ok: boolean | string; needs?: string; status?: number }[] }; expect(b.ok).toBe(false)
+    const bad = b.checks.filter((c) => c.ok === false); expect(bad.map((c) => c.name)).toEqual(['Read repository files (GET contents)', 'Start a workflow (POST dispatch ping.yml)']); expect(bad[0].needs).toContain('Contents'); expect(bad[1].needs).toContain('Actions'); expect(bad[1].status).toBe(403) })
+  it('S3 a repo that is not private is flagged, a missing workflow file is named, no release means "skipped" (not pass)', async () => {
+    const { call } = mk(good({ 'GET ': () => ok({ private: false }), 'GET /actions/workflows': () => ok({ workflows: [{ path: '.github/workflows/job.yml' }] }), 'GET /releases': () => ok([]) }))
+    const b = (await readBody(await call('/selftest'))) as { ok: boolean; checks: { name: string; ok: boolean | string; note: string }[] }
+    expect(b.checks[0].note).toContain('NOT private'); expect(b.checks.find((c) => c.name === 'Workflow files present')?.note).toContain('approve.yml'); expect(b.checks.find((c) => c.name.startsWith('Download link'))?.ok).toBe('skipped') })
+  it('S4 a token that expires within 3 days fails; the lock store is exercised', async () => {
+    clock = Date.parse('2027-02-27T00:00:00Z'); const { call } = mk(good()); const b = (await readBody(await call('/selftest'))) as { checks: { name: string; ok: boolean | string }[] }
+    expect(b.checks.find((c) => c.name === 'Token expiry date')?.ok).toBe(false); expect(b.checks.find((c) => c.name.startsWith('Lock store'))?.ok).toBe(true) })
+  it('S5 the self-test needs the passphrase too', async () => { expect((await mk(good()).call('/selftest', { pass: null })).status).toBe(401) })
+  it('S6 a network failure is reported per call, not thrown, and the token is still not shown', async () => {
+    const { env, kv } = mk(); const ctx: Ctx = { fetch: async () => { throw new TypeError(`fetch failed with ${TOKEN}`) }, now: () => clock }
+    const r = await worker.fetch(new Request('https://w.example/selftest', { headers: { 'x-passphrase': PASS, 'cf-connecting-ip': '5.5.5.5' } }), { ...env, LOCK: kv }, undefined, ctx); const raw = await r.text(); expect(raw).not.toContain(TOKEN); expect(JSON.parse(raw).checks.some((c: { ok: unknown }) => c.ok === false)).toBe(true) })
+})
+
+describe('Worker: helpers', () => {
+  it('H1 job ids are plain, unique across calls and match the id rule', () => { const a = newJobId(1_800_000_000_000), b = newJobId(1_800_000_000_001); expect(a).not.toBe(b); expect(a).toMatch(/^[a-z0-9]{6,20}$/) })
+  it('H2 validateRequest accepts the four kinds with the right input', () => {
+    expect(validateRequest({ kind: 'topics', input: { channel: 'c' } }).ok).toBe(true); expect(validateRequest({ kind: 'research', input: { topic: 'MoviePass' } }).ok).toBe(true); expect(validateRequest({ kind: 'script', input: { from: 'jabc123456' } }).ok).toBe(true); expect(validateRequest({ kind: 'render', input: { from: 'jabc123456' } }).ok).toBe(true) })
+})

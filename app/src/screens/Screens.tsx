@@ -25,6 +25,7 @@ export const NewVideo = () => {
     <><Header kicker="Step 1 of 3" title="New video" /><Page>
       <form className="grid gap-5 max-w-xl" onSubmit={(e) => { e.preventDefault(); setSent(true) }}>
         <Link to="/project/topics" className="btn quiet justify-self-start">Not sure? Find topics for your channel</Link>
+        <Link to="/phone" className="btn quiet justify-self-start">Run it from your phone</Link>
         <TextArea label="Topic" value={topic} onChange={setTopic} rows={3} placeholder="What is the video about, in a sentence?" error={sent && !topic.trim() ? 'Write a topic first.' : undefined} />
         <RadioCards label="Format" value={fmt} onChange={setFmt} options={[{ value: 'short', label: 'Short', sub: '9:16 · 25-58s' }, { value: 'long', label: 'Long form', sub: '16:9' }]} />
         <p className="text-muted">Niche profile: research suggests one, you can edit it before anything is written.</p>

@@ -1,0 +1,63 @@
+name: job
+# Runs find-topics, research or a script. Started by the Worker (or by hand: Actions, job, Run workflow).
+# Keys come from THIS repo's Actions secrets. Results are written as small JSON files under jobs/<id>/.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'Job id (letters, digits, dashes)'
+        required: true
+      kind:
+        description: 'topics, research or script'
+        required: true
+      payload:
+        description: 'The request as JSON'
+        required: true
+        default: '{}'
+permissions:
+  contents: write
+concurrency:
+  group: state-${{ inputs.job_id }}
+  cancel-in-progress: false
+jobs:
+  execute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      JOB_ID: ${{ inputs.job_id }}
+      KIND: ${{ inputs.kind }}
+      PAYLOAD: ${{ inputs.payload }}
+    steps:
+      - name: Check the inputs
+        run: |
+          [[ "$JOB_ID" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad job id"; exit 2; }
+          case "$KIND" in topics|research|script) ;; *) echo "Bad kind"; exit 2;; esac
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Musty325199/reelwright
+          path: engine
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: engine/core/package-lock.json }
+      - run: cd engine/core && npm ci
+      - name: Run the job
+        env:
+          JOBS_ROOT: ${{ github.workspace }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: cd engine/core && npx tsx scripts/job-runner.ts run "$JOB_ID" "$KIND" "$PAYLOAD"
+      - name: Record a crash
+        if: failure()
+        env:
+          JOBS_ROOT: ${{ github.workspace }}
+        run: cd engine/core && npx tsx scripts/job-runner.ts status "$JOB_ID" "$KIND" failed "The job stopped unexpectedly. Open the run in GitHub Actions for details."
+      - name: Save the job files
+        if: always()
+        run: |
+          git config user.name "reelwright-bot"; git config user.email "reelwright-bot@users.noreply.github.com"
+          git add "jobs/$JOB_ID"
+          git diff --cached --quiet && exit 0
+          git commit -qm "job $JOB_ID: $KIND"
+          for i in 1 2 3 4 5; do if git pull -q --rebase && git push -q; then exit 0; fi; sleep $((RANDOM % 5 + 2)); done
+          exit 1

@@ -12,6 +12,8 @@ const Topics = lazy(() => import('./screens/Topics'))
 const Providers = lazy(() => import('./screens/Providers'))
 const Script = lazy(() => import('./screens/Script'))
 const Shots = lazy(() => import('./screens/Shots'))
+const Phone = lazy(() => import('./screens/Phone'))
+const PhoneJob = lazy(() => import('./screens/PhoneJob'))
 const Lazy = ({ children }: { children: React.ReactNode }) => <Suspense fallback={null}>{children}</Suspense>
 
 createRoot(document.getElementById('root')!).render(
@@ -28,6 +30,8 @@ createRoot(document.getElementById('root')!).render(
           <Route path="project/research" element={<Lazy><Research /></Lazy>} />
           <Route path="project/script" element={<Lazy><Script /></Lazy>} />
           <Route path="project/shots" element={<Lazy><Shots /></Lazy>} />
+          <Route path="phone" element={<Lazy><Phone /></Lazy>} />
+          <Route path="phone/job" element={<Lazy><PhoneJob /></Lazy>} />
           <Route path="providers" element={<Lazy><Providers /></Lazy>} />
           <Route path="settings" element={<S.Settings />} />
           <Route path="offline" element={<S.Offline />} />

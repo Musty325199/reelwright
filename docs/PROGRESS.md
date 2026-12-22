@@ -253,3 +253,14 @@ Goal: videos that look made for their niche, with real imagery and footage; char
 - [x] docs/SETUP.md rewritten; private-repo release test passed (run 51172422070; anonymous 404, authenticated download valid). iPhone Safari save: untested.
 - [ ] NOT BUILT: Worker, job store, app screens that start jobs, research/script/topics workflows in the private repo, approval that reaches the job record. Laptop-off is not achievable until these exist and pass on the phone.
 - Default voice for Went Dark: af_heart (provisional, owner will change after comparing).
+
+## Round 10
+- [x] Plain captions: word gaps visible (`wordGap` hard space per gap; editorial unchanged). Before/after crops at the same size on cream, dark, photo and busy (app/shots/capcmp-short-plain-*.png). Test W1.
+- [x] Long-form captions larger: plain 62 -> 80 px, editorial 58 -> 74 px, at most 2 lines inside the lower third (tests W2, C2, C3 tightened). Option B (96 px) shown in capcmp-long-sizes.png; 96 uses the whole lower third at 2 lines, so 80 is the default.
+- [x] Encoder: final video stream capped at 7.5 Mbps (VBV maxrate), segments capped at 30 Mbps. Cloud test: 17.7 s Short 17.3 MB (was 55 MB), 7.8 Mbps whole file; 5.9 min long-form test 219 MB, 4.95 Mbps. Manifest records video_mbps and file_mbps. Grain strength unchanged in the look; the encoder makes the grain on flat dark cards clumpier (see enc-compare-old-new.png). Photos and stock video look the same.
+- [x] New public release test-outputs-captions-v2 (test files only).
+- [x] Phone-run system built and tested with mocks (live tests wait for accounts): worker/ (passphrase header, rate limit, lockout, fail closed, start/status/approve/download, self-test), core/src/jobs.ts + scripts/job-runner.ts (job files, gates), jobs-repo/ workflows (job, approve, render, ping), .github/workflows/deploy-worker.yml, app screens Phone and PhoneJob. Supabase dropped.
+- [x] Measured: GitHub answers a private release asset with a 302 to a signed link (1 hour, no auth header needed, Range works, filename set). The Worker hands that link to the phone.
+- [x] docs/SETUP.md rewritten for the phone: Step 1 secrets (copy from each key page, never into chat), Step 2 Cloudflare account only (stop at card/phone/ID/approval/waitlist), token last.
+- [ ] LIVE, NOT DONE: every workflow run, Cloudflare deploy and KV, the scoped token and its permission names, iPhone/Android download save, mobile GitHub website secrets.
+- Still Left (not started): transitions by meaning, hook rules, quality-gate additions, true-crime safety rules; Phase 6 remainder (4-6 looks per niche, 6+ caption styles, per-video picker, recommendation package).

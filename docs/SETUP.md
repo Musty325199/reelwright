@@ -1,64 +1,97 @@
 # Phone-run setup: start a job and fetch the video with the laptop off
 
-Status in one line: **the pieces below are specified and the private-repo release test passed, but the Worker, the job store and the app screens that start jobs are NOT built yet.** Today the laptop is still needed (see `docs/PHONE_VS_LAPTOP.md`). Nothing in this file costs money. Pages were read on 2026-12-22; "NOT STATED" means the official page I read does not say it, and I cannot promise it is not asked later.
+**Status (22 Dec, round 10).** The Worker, the job files, the workflows, the deploy workflow and the four app screens are built and pass their tests **with mocks only**. Nothing has been run against a real Cloudflare account yet, because the accounts do not exist. Until the live steps in section 5 pass on your phone, "start a job from my phone with the laptop off" is **not proven**. Pages were read on 2026-12-22; "NOT STATED" means the official page I read does not say it, and I cannot promise it is not asked later.
 
-## 1. The design (small on purpose)
+You can follow this on your phone. Everything is done in a browser: GitHub's website, Cloudflare's dashboard and the app. No terminal.
+
+## 0. How it fits together (Supabase is gone)
 ```
-phone app (public, GitHub Pages)
-   | HTTPS, with a passphrase you set (sent as a header, never in the URL)
-Cloudflare Worker (holds all secrets; no heavy work)
-   |-- Supabase: job rows (status, small JSON results)           <- optional, see 5
-   |-- GitHub API (token limited to the PRIVATE jobs repo): start a workflow, read its status, stream the finished .mp4
-private repo Musty325199/reelwright-jobs: GitHub Actions run find-topics / research / script / render with the model and Pixabay keys stored as that repo's Actions secrets
+phone app (public, GitHub Pages)  -- HTTPS, passphrase in a header (never in a link) -->  Cloudflare Worker
+Cloudflare Worker  -- GitHub API, one scoped token -->  private repo Musty325199/reelwright-jobs
+   start a job  = start a workflow (the workflow writes jobs/<id>/*.json)
+   read status  = read jobs/<id>/status.json
+   approve      = start the "approve" workflow (it writes jobs/<id>/approval.json)
+   download     = ask GitHub for a short-lived link and hand THAT link to the phone
+private repo workflows: find topics, research, script, render. Keys live only as that repo's Actions secrets.
 ```
-- The phone never holds an API key. Model, search and Pixabay keys live only as secrets of the private repo (Actions). The Worker holds only: the GitHub token, the Supabase secret key, the passphrase.
-- Research and script generation also have to move into Actions (they need keys that today live only on your laptop). That workflow code is **not written yet**.
-- Free Worker limits (official pages): 100,000 requests per day, 10 ms CPU per request (time waiting on fetches is not counted), 50 subrequests per request, 64 variables+secrets. The Worker only starts, checks and streams, so these fit; streaming a 50 MB video through it was **not tested**.
+- **Job state is small files in the private repo** (`request.json`, `status.json`, `result.json`, `table.json`, `approval.json`). Supabase steps are removed. I would bring it back only for a blocker, and I found none: job state is a few KB per job, the workflows write it, the Worker only reads it.
+- **The Worker never writes to the repo.** So its token needs Contents **read-only**, not write.
+- **Approval lands in the job record in the private repo** (`approval.json`), not only in the phone. The render workflow re-checks it from the files: the script on file must hash to the approved hash, and the facts must have been approved first. A script cannot be written before its facts are approved, and no video can be made from a script that was not approved or that changed after approval.
+- Code: `worker/` (the Worker), `jobs-repo/` (the workflows and `.gitignore` that go in the private repo), `core/src/jobs.ts` and `core/scripts/job-runner.ts` (the job logic), `.github/workflows/deploy-worker.yml` (deploys the Worker from GitHub), `app/src/screens/Phone.tsx` and `PhoneJob.tsx` (the screens).
+
+## 1. What I tested about the download (so the Worker does not stream video)
+Measured on 22 Dec with a real private release file (6.5 MB test video), using my own GitHub login token:
+- `GET /repos/.../releases/assets/{id}` with `Accept: application/octet-stream` answers **302 Found** with a `Location` to `release-assets.githubusercontent.com`, a signed link.
+- The link carries an expiry (`se=`) **1 hour** after the request. Fetching the link with **no Authorization header** returned **200** and all 6,555,741 bytes; with a Range header it returned **206** (resumable). It sets `Content-Disposition: attachment; filename=release-test.mp4`, so the phone saves it with the right name.
+- So the Worker returns that link as JSON (`{url, name, expiresInSeconds}`) and the phone downloads **straight from GitHub**. Nothing passes through the Worker. The self-test checks the 302 on your real token.
+- **Not tested:** that the link really stops working after the hour; saving the file in iPhone Safari or Chrome on Android; the size YouTube accepts from a phone.
+- **Which token the earlier release test used:** my GitHub CLI login (an OAuth token for your GitHub account, broad access, refreshed by the tool). It was **not** the scoped token below. The scoped token has not been created and has never been tested; the self-test is what tests it.
 
 ## 2. What I checked before asking you to sign up for anything
-| Service | Card / phone / ID / approval / waitlist | Other facts from the official pages |
+| Service | Card / phone / ID / approval / waitlist | Other facts from official pages |
 |---|---|---|
-| Cloudflare (Workers Free) | Create-account steps: "Enter your Email and Password", then Create Account. **Card: NOT STATED. Phone: NOT STATED. ID: NOT STATED. Approval or waitlist: NOT STATED.** Email verification: required ("Cloudflare will automatically send an email to your address to verify"). | "By default, users have access to the Workers Free plan." Every Worker gets a workers.dev address. |
-| Supabase (Free) | **Card: NOT STATED. Phone: NOT STATED. ID: NOT STATED. Approval or waitlist: NOT STATED.** (pricing page and billing page). Dashboard sign-in method (GitHub or email): NOT STATED. | 2 free projects; "Free projects are paused after 1 week of inactivity"; 500 MB database; 1 GB file storage; 50 MB max per file on Free; 5 GB egress. |
-| GitHub private repo Actions | You already have the account. Included on Free: "$12 USD" of compute a month. "If your account does not have a valid payment method on file, usage is blocked once you consume the included compute usage." Card needed up front: NOT STATED. | Release files must be under 2 GiB each; no total or bandwidth limit stated. At the listed Linux price that is roughly 2,000 minutes (my arithmetic); the cloud test renders took about 2 minutes each. |
+| Cloudflare (Workers Free) | Create-account steps: email and password, then email verification. **Card: NOT STATED. Phone: NOT STATED. ID: NOT STATED. Approval or waitlist: NOT STATED.** | Workers Free: 100,000 requests a day, 10 ms CPU per request. A Worker gets a `workers.dev` address. |
+| Cloudflare KV (the lock counters) | **Card, phone, ID: NOT STATED** on the KV pages. | "Workers KV is included in both the Free and Paid Workers plans." Free: 100,000 reads a day, 1,000 writes a day, 1 GB. |
+| GitHub private repo Actions | You already have the account. $12 of free compute a month; "usage is blocked once you consume the included compute usage" without a payment method. Card up front: NOT STATED. | Release files under 2 GiB each. |
 
-**Your rule applies at each screen:** these pages did not say a card, phone or ID is required, but they did not rule it out either. If any sign-up or dashboard screen asks for a card (even for verification), a phone number, an ID, an email approval or puts you on a waitlist, **stop, do not enter anything, and tell me which screen.** That provider is then dropped:
-- If Cloudflare asks: no Worker. Fallback = you start jobs from GitHub's own website (Actions -> Run workflow), and the app only shows results. Slower, but no extra account.
-- If Supabase asks: no job store. Fallback = job state lives as small files in the private repo, written by the Worker or the workflows. (Supabase is optional in this design; see 5.)
+**Your rule applies at every screen.** These pages did not say a card, phone, ID or approval is needed, and they did not rule it out. If any screen asks for a card (even for verification), a phone number, an ID, an email approval, or puts you on a waitlist: **stop, enter nothing, and tell me which screen.** That provider is then dropped. If Cloudflare asks, there is no Worker, and the fallback is starting jobs from GitHub's own website (Actions, Run workflow) with the app showing results.
 
-## 3. Order of work (one step at a time)
-Do a step, tell me "done" or what you saw, and I give the next. Never paste a key or token into chat or into Claude Code.
+## 3. Wrong passphrases (what the Worker does)
+5 wrong tries from one address within 10 minutes lock that address for 30 minutes (even the right passphrase is refused while locked). 30 wrong tries from anywhere within an hour lock everyone for an hour. The counters live in KV. If KV refuses a write (free plan: 1,000 writes a day) the Worker **fails closed** (it refuses everyone), so someone hammering it can lock you out for the rest of the day, but cannot get in. Correct requests write nothing.
 
-**Step 1: keys as secrets of the private repo (GitHub website).** `reelwright-jobs` -> Settings -> Secrets and variables -> Actions -> New repository secret. Names (exactly): `PIXABAY_API_KEY`, `TAVILY_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`. Values come from your own `.env` file on your computer; copy them there, not into chat. Later steps will add `SUPABASE_URL` and `SUPABASE_SECRET_KEY` the same way.
+## 4. Steps for tonight, from your phone, one at a time
+Do a step, tell me "done" or what you saw. **Never paste a key, token or passphrase into chat or into Claude Code.** Not in this file either.
 
-**Step 2: Cloudflare (dashboard, no laptop tools).** Sign up with email and password and verify the email. Stop at any card, phone or ID screen. Then: dashboard -> Workers & Pages -> Create application. Secrets are added at: your Worker -> Settings -> Variables and Secrets -> Add -> type **Secret** -> name and value -> Deploy. Worker secrets to add: `GITHUB_TOKEN_JOBS` (step 4), `APP_PASSPHRASE` (a long phrase you choose), and, if you use Supabase, `SUPABASE_URL` and `SUPABASE_SECRET_KEY`.
+### Step 1: the keys, as secrets of the private repo (GitHub website)
+Open `reelwright-jobs` -> Settings -> Secrets and variables -> Actions -> New repository secret. Add four secrets, names exactly:
+`PIXABAY_API_KEY`, `TAVILY_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`.
 
-**Step 3 (optional): Supabase job store.** Sign up; stop at any card, phone or ID screen. New project. Keys are shown under Settings -> API Keys. The **secret key** (`sb_secret_...`, "bypasses Row Level Security", "Never put one in a browser") goes only into the Worker secret and the private repo's Actions secret. The **publishable key is not needed**: the phone talks only to the Worker, so nothing in Supabase is exposed to the browser. Still, turn Row Level Security on for the one table, with no policies ("A table in an exposed schema without RLS is readable and writable by any role with a grant on it"). Table (spec, not yet created): `jobs(id uuid primary key, kind text, status text, input jsonb, result jsonb, run_id text, created_at timestamptz default now())`. Free projects pause after a week unused: the first job after a pause waits for you to restore it in the dashboard (restoring from the phone browser: untested).
+**You can copy each key from its provider's own key page on your phone**: log in to that provider in the browser, open its API-key page, long-press the key, Copy, switch to the GitHub tab, paste into the secret's value box. Do not go through chat, notes you share, or Claude Code. If a provider only shows a key once, when you create it, make a new key there and copy it straight into GitHub; the old key stays in your laptop `.env` and still works. Where each key page is (from memory; I did not re-open them today, so if one differs tell me where you landed): Pixabay (API documentation page when logged in), Tavily (dashboard), Google AI Studio (API keys), Groq (console, API keys). Phone browsers sometimes hide the secret form: if so, use "Desktop site" in the browser menu (the mobile secrets page is **untested** by me).
 
-**Step 4: the GitHub token (walk through each permission before creating it).** Create it LAST, after steps 1 to 3. Menu path (GitHub docs): profile picture -> Settings -> Developer settings -> Personal access tokens -> **Fine-grained tokens** -> Generate new token.
-1. *Token name:* `reelwright-worker`.
-2. *Expiration:* the docs say the default is 30 days (range 1 to 366 days, or none). Pick 90 days and put the date in your calendar: when it expires the app stops starting jobs until you make a new one. Tell me your choice.
-3. *Repository access:* **Only select repositories** -> choose **only** `reelwright-jobs`. Not the public repo, not all repositories.
-4. *Permissions, one at a time (names as the docs print them):*
-   - **Actions: Read and write.** Why: starting a workflow ("Create a workflow dispatch event" needs Actions write) and reading its progress (Actions read). Without it the Worker cannot start or watch a job.
-   - **Contents: Read-only.** Why: downloading the finished video from a private release ("Get a release asset": Contents read, per a summary of the permissions page that I could not read in full). Not Write: the workflows publish releases themselves with GitHub's built-in token, so the Worker never needs to write files.
-   - **Metadata: Read-only.** The token form lists it as read-only; whether it is added for you: NOT STATED.
-   - **Workflows: leave OFF.** It is only needed to create a release whose commit changes files under `.github/workflows/`; the Worker never does that.
-   - Everything else: leave at "No access".
-5. Generate. GitHub shows the token **once**. Copy it straight into Cloudflare (Worker -> Settings -> Variables and Secrets -> Secret `GITHUB_TOKEN_JOBS`). Do not paste it into chat, a file, or Claude Code.
-6. If a call later fails with "Resource not accessible by personal access token", a permission is missing: tell me the message (never the token) and we adjust.
+### Step 2: the Cloudflare account only (no Worker yet)
+Go to Cloudflare, create an account with email and password, verify the email. **Stop at any screen that asks for a card, phone number, ID, email approval or a waitlist, and tell me which one.** Do not pick a paid plan. Do not create anything else yet.
 
-**Step 5: build (me), then you test from the phone.** Not written yet: the Worker (endpoints: start job, job status, download), the Supabase table or file store, workflows for find-topics, research, script and render that read their job from the store, the app screens to submit a job, approve a script and download the video, and an approval that lands in the job record instead of only in the phone's browser. When these exist, the test is: laptop off, phone on mobile data, start a job, wait, download the .mp4. Until it passes on your phone, it is not done.
+### Step 3: deploy the Worker from GitHub (public repo `Musty325199/reelwright`)
+1. Cloudflare dashboard -> your profile -> API Tokens -> Create Token -> template **Edit Cloudflare Workers**. The templates page lists it as: Workers Scripts (Edit), Workers KV Storage (Edit), Workers Routes (Edit, zone), Workers Tail (Read), Workers R2 Storage (Edit), Account Settings (Read), User Details (Read), User Memberships (Read). The deploy needs Scripts and KV. Create it and copy it straight into the next step. Also copy your **Account ID** (dashboard, Workers & Pages, right-hand panel).
+2. Public repo `reelwright` -> Settings -> Secrets and variables -> Actions -> New repository secret: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `APP_PASSPHRASE` (a long phrase you invent; this is what the app will ask for).
+3. Actions -> **deploy-worker** -> Run workflow. It checks the secret names (never values), finds or creates the lock store (a KV namespace named `reelwright-lock`), deploys, sets the secrets on the Worker, and prints the Worker address in the run's summary.
+4. If the run stops with a message about a workers.dev subdomain, tell me the message. (Whether a first deploy registers one automatically in CI is **untested**.)
 
-## 4. Release test on the private repo (done, with what it does NOT prove)
-- Workflow `release-test` in `Musty325199/reelwright-jobs` (private) made a 10 s test video and attached it to a release. Run 51172422070: success, 41 s of job time.
-- Anonymous download of the browser link: **404** (the file is private).
-- Authenticated download through the API with `Accept: application/octet-stream` (the way the Worker will do it): 6,555,741 bytes, valid H.264/AAC, 1080x1920, 10.0 s.
-- **Not tested:** saving the .mp4 from iPhone Safari; the Worker streaming it; uploading it from YouTube Studio on a phone; the size YouTube accepts from a phone. These stay unverified until you try.
-- Size note from the cloud test renders: a 17.7 s video came out at about 53 MB because film grain makes video hard to compress. A 10-minute video at that rate would be about 1.8 GB, which is under GitHub's 2 GiB file limit but heavy on mobile data. I will tune the encoder before the first long render.
+### Step 4: connect the app to the Worker
+App -> New video -> "Run it from your phone" (or the address `#/phone`). Paste the Worker address and the passphrase. Tap **Check connection**. Until the GitHub token exists it will say the Worker is not fully set up. That is expected.
 
-## 5. Is Supabase needed at all?
-Not strictly. The Actions run list already shows status, and small results could be committed to the private repo. Supabase buys a cleaner job list for the app. If any screen asks you for a card, phone or ID, skip it: the design works without it.
+### Step 5: the GitHub token (create it LAST; the Worker and its self-test already exist)
+Menu path (GitHub docs): profile picture -> Settings -> Developer settings -> Personal access tokens -> **Fine-grained tokens** -> Generate new token. Walk through each field with me:
+1. *Name:* `reelwright-worker`.
+2. *Expiration:* the docs say the default is 30 days (1 to 366, or none). Pick 90 days and set a calendar reminder; when it expires the app stops starting jobs until you make a new one. Tell me your choice.
+3. *Repository access:* **Only select repositories** -> only `reelwright-jobs`. Not the public repo, not all repositories.
+4. *Permissions:*
+   - **Actions: Read and write.** Starting a workflow and reading its progress.
+   - **Contents: Read-only.** Reading the job files and asking for the download link. Not Write: the workflows write the files with GitHub's own built-in token.
+   - **Metadata: Read-only.** Listed read-only on the token form. Whether GitHub adds it for you: NOT STATED.
+   - **Workflows: leave off.** Everything else: "No access".
+   I could not confirm these names against GitHub's endpoint pages (they list permissions only for classic tokens), so the self-test is what proves them.
+5. Generate. GitHub shows it **once**. Copy it into the public repo's Actions secrets as **`JOBS_GITHUB_TOKEN`**. Not into chat, not into Claude Code.
+6. Actions -> deploy-worker -> Run workflow again. It sets the token on the Worker and then **runs the self-test**; the result is in the run's summary (pass, fail or skipped for each call; never the token).
+
+### Step 6: the self-test, in the app
+Phone run -> **Run self-test**. Each call shows Passed, Failed or Skipped, with HTTP status and, on a failure, the permission to fix. It checks: repo is reachable and private; files can be read; workflows can be listed and the four workflow files exist; runs can be read; a harmless `ping` workflow can be started; releases can be listed; the download link is a 302 to GitHub (skipped until a release exists); the token's expiry date; and that the lock store works. If one fails, tell me the line (never the token).
+
+### Step 7: a real job
+Start with **Find topics** (about 12 searches), then **Research a topic**, read and approve the facts, **Write a script**, read and approve it, **Make the video**, then **Download**. MoviePass: do not start a script or video for it until you have approved the facts.
+
+## 5. What is and is not proven
+Tested with mocks and local tests (core 447 tests, app tests at 320, 390, 430 px light and dark): passphrase checking, lockout, rate limit, fail-closed, header-only passphrase, CORS, job start and approve, the approval gates, the download link handoff, self-test results, workflow inputs matching what the Worker sends, no input interpolated into a script, the screens.
+
+**Not tested live (needs the accounts):**
+- Deploying with the workflow (KV find-or-create through Cloudflare's API, `wrangler deploy`, setting secrets, the workers.dev address).
+- The Worker running on Cloudflare with real KV (limits as stated above).
+- Every workflow in the private repo running (they have been written and parsed, not run): topics, research, script, approve, render, and the commit-back of the job files.
+- The scoped token and every permission name.
+- Saving the video from iPhone Safari or Android Chrome; uploading it to YouTube Studio from a phone.
+- Mobile GitHub website: adding secrets and starting workflows from a phone browser.
+
+**What the phone render cannot do yet:** upload your own clip or photo for a shot, or use the shot review. It renders from licensed stock (Pixabay) and drawn cards. If any shot would be a placeholder the render stops with "N shot(s) still show a placeholder" and the job shows as Stopped.
 
 ## 6. Rules that stay
-Keys go only in your local `.env`, GitHub Actions secrets, or Cloudflare secrets. Never in chat, never in Claude Code, never committed. No sign-up proceeds past a card, phone or ID request without asking you first.
+Keys go only in your local `.env`, GitHub Actions secrets or Cloudflare secrets. Never in chat, never in Claude Code, never committed. No sign-up proceeds past a card, phone or ID request without asking you first. Nothing here guarantees views or income.

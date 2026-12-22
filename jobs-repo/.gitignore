@@ -1,0 +1,5 @@
+# job folders keep only small JSON records; media and render work files never go in git
+jobs/*/out/
+jobs/*/local/
+node_modules/
+engine/

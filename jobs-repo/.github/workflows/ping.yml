@@ -1,0 +1,16 @@
+name: ping
+# Used only by the Worker's self-test to prove it may start a workflow. Does nothing else.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'Always selftest'
+        required: false
+        default: 'selftest'
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "pong"

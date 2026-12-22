@@ -1,0 +1,87 @@
+name: render
+# Makes the voice and the video for an APPROVED script, then attaches it to a private release. Started by the Worker.
+# The gate is re-checked from the files here: the script on file must hash to the approved hash, and the facts must have been approved.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'Job id for this render'
+        required: true
+      kind:
+        description: 'Always render'
+        required: false
+        default: 'render'
+      payload:
+        description: 'JSON: {"from": "<script job id>", "captions": "plain|editorial" (optional)}'
+        required: true
+        default: '{}'
+permissions:
+  contents: write
+concurrency:
+  group: state-${{ inputs.job_id }}
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      JOB_ID: ${{ inputs.job_id }}
+      PAYLOAD: ${{ inputs.payload }}
+      JOBS_ROOT: ${{ github.workspace }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the inputs
+        run: |
+          [[ "$JOB_ID" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad job id"; exit 2; }
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Musty325199/reelwright
+          path: engine
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: engine/core/package-lock.json }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install ffmpeg and espeak-ng
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg espeak-ng
+      - name: Install Kokoro
+        run: pip install -q -U kokoro-onnx soundfile
+      - name: Cache Kokoro model files
+        uses: actions/cache@v4
+        with: { path: engine/jobs/models, key: kokoro-model-files-v1.1 }
+      - run: cd engine/core && npm ci
+      - name: Check the approval and write the render job file
+        run: |
+          FROM=$(node -e 'process.stdout.write(String(JSON.parse(process.env.PAYLOAD).from||""))')
+          CAPS=$(node -e 'process.stdout.write(String(JSON.parse(process.env.PAYLOAD).captions||""))')
+          [[ "$FROM" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad script job id"; exit 2; }
+          case "$CAPS" in ""|plain|editorial) ;; *) echo "Bad caption style"; exit 2;; esac
+          cd engine/core && npx tsx scripts/job-runner.ts render-prep "$JOB_ID" "$FROM" "$CAPS"
+      - name: Render
+        env:
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: |
+          set -o pipefail
+          cd engine/core && npx tsx scripts/render.ts "../../jobs/$JOB_ID/job.json" --tts kokoro 2>&1 | tee "$RUNNER_TEMP/render.log"
+      - name: Attach the video to a private release
+        run: |
+          D="jobs/$JOB_ID/out"; TAG="video-$JOB_ID"
+          gh release create "$TAG" "$D/video.mp4" "$D/credits.txt" --title "Video $JOB_ID" --notes "Credits are in credits.txt. Paste them into the video description."
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | select(.name=="video.mp4") | .id')
+          BYTES=$(stat -c %s "$D/video.mp4")
+          cd engine/core && npx tsx scripts/job-runner.ts status "$JOB_ID" render done "Your video is ready." "{\"tag\":\"$TAG\",\"assetId\":$ID,\"name\":\"video.mp4\",\"bytes\":$BYTES}"
+      - name: Record a failure in plain words
+        if: failure()
+        run: |
+          MSG=$(grep -E "Refused|Error|error" "$RUNNER_TEMP/render.log" 2>/dev/null | tail -n 2 | tr '\n' ' ' | cut -c1-300)
+          [ -n "$MSG" ] || MSG="The render stopped. Open the run in GitHub Actions for details."
+          cd engine/core && npx tsx scripts/job-runner.ts status "$JOB_ID" render failed "$MSG"
+      - name: Save the job files
+        if: always()
+        run: |
+          git config user.name "reelwright-bot"; git config user.email "reelwright-bot@users.noreply.github.com"
+          git add "jobs/$JOB_ID/job.json" "jobs/$JOB_ID/status.json"
+          git diff --cached --quiet && exit 0
+          git commit -qm "job $JOB_ID: render"
+          for i in 1 2 3 4 5; do if git pull -q --rebase && git push -q; then exit 0; fi; sleep $((RANDOM % 5 + 2)); done
+          exit 1

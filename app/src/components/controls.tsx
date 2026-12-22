@@ -20,12 +20,12 @@ const Shell = ({ id, label, hint, error, optional, children }: FieldShell & { id
   </div>
 )
 
-export function TextField({ label, hint, error, optional, value, onChange, placeholder, inputMode, maxLength }: FieldShell & { value: string; onChange: (v: string) => void; placeholder?: string; inputMode?: 'text' | 'numeric' | 'url'; maxLength?: number }) {
+export function TextField({ label, hint, error, optional, value, onChange, placeholder, inputMode, maxLength, secret }: FieldShell & { value: string; onChange: (v: string) => void; placeholder?: string; inputMode?: 'text' | 'numeric' | 'url'; maxLength?: number; /** hides what is typed (a passphrase) and keeps the browser from saving it */ secret?: boolean }) {
   const id = useId()
   return (
     <Shell id={id} label={label} hint={hint} error={error} optional={optional}>
       <div className="field-wrap">
-        <input id={id} className="field" value={value} placeholder={placeholder} inputMode={inputMode} maxLength={maxLength} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-d` : undefined}
+        <input id={id} className="field" type={secret ? 'password' : 'text'} autoComplete={secret ? 'off' : undefined} autoCapitalize="none" autoCorrect="off" spellCheck={false} value={value} placeholder={placeholder} inputMode={inputMode} maxLength={maxLength} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-d` : undefined}
           onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)} />
         {value && <button type="button" className="field-clear" aria-label={`Clear ${label}`} onClick={() => onChange('')}><X size={16} aria-hidden /></button>}
       </div>

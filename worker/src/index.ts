@@ -1,0 +1,181 @@
+/**
+ * Reelwright phone-run Worker. A thin, stateless gate between the app (on your phone) and the private repo that holds the job files.
+ *  - The passphrase arrives in the X-Passphrase header (never in a URL). Wrong attempts are rate-limited and then locked out (state in KV).
+ *  - It holds ONE secret for GitHub: a fine-grained token scoped to the private jobs repo (Actions: read and write, Contents: read-only, Metadata: read-only).
+ *  - It never streams the video: for a download it asks GitHub for the short-lived redirect link and hands that link to the phone.
+ *  - It never writes to the repo itself. Jobs are started and approved by dispatching workflows; the workflows write the job files.
+ * No dependencies; Web-standard APIs only, so the tests run it in Node with a fake fetch and a fake KV.
+ */
+export interface KV { get(k: string): Promise<string | null>; put(k: string, v: string, o?: { expirationTtl?: number }): Promise<void>; delete(k: string): Promise<void> }
+export interface Env { APP_PASSPHRASE?: string; GITHUB_TOKEN?: string; GH_REPO: string; ALLOWED_ORIGIN: string; LOCK?: KV }
+export type Ctx = { fetch: typeof fetch; now: () => number }
+
+export const KINDS = ['topics', 'research', 'script', 'render'] as const
+export type Kind = (typeof KINDS)[number]
+/** The workflow files the Worker dispatches, in the private repo. */
+export const WORKFLOWS = { job: 'job.yml', approve: 'approve.yml', render: 'render.yml', ping: 'ping.yml' } as const
+export const ID_RE = /^[a-z0-9][a-z0-9-]{5,39}$/
+const MAX_PAYLOAD = 20_000
+/** wrong-attempt policy: LIMIT wrong tries per WINDOW seconds from one address lock that address for LOCK seconds; ALL_LIMIT wrong tries from anywhere in ALL_WINDOW lock everyone for ALL_LOCK */
+export const POLICY = { limit: 5, window: 600, lock: 1800, allLimit: 30, allWindow: 3600, allLock: 3600 }
+
+const json = (body: unknown, status = 200, extra: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra } })
+const cors = (env: Env): Record<string, string> => ({ 'access-control-allow-origin': env.ALLOWED_ORIGIN, 'access-control-allow-headers': 'x-passphrase, content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-max-age': '600', vary: 'origin' })
+
+async function digest(s: string) { return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))) }
+/** constant-time comparison of two SHA-256 digests */
+export async function passphraseMatches(given: string, expected: string): Promise<boolean> {
+  const a = await digest(given), b = await digest(expected); let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0
+}
+
+interface Counter { n: number; first: number; lockedUntil?: number }
+async function readCounter(kv: KV, key: string): Promise<Counter | null> { const v = await kv.get(key); if (!v) return null; try { return JSON.parse(v) as Counter } catch { return null } }
+/** Returns seconds left if this address (or everyone) is locked, else 0. */
+async function lockedFor(kv: KV, ip: string, now: number): Promise<number> {
+  for (const key of [`fail:ip:${ip}`, 'fail:all']) { const c = await readCounter(kv, key); if (c?.lockedUntil && c.lockedUntil > now) return Math.ceil((c.lockedUntil - now) / 1000) }
+  return 0
+}
+async function recordFailure(kv: KV, ip: string, now: number): Promise<void> {
+  const bump = async (key: string, limit: number, window: number, lock: number) => {
+    let c = await readCounter(kv, key); if (!c || now - c.first > window * 1000) c = { n: 0, first: now }
+    c.n += 1; if (c.n >= limit) c.lockedUntil = now + lock * 1000
+    await kv.put(key, JSON.stringify(c), { expirationTtl: Math.max(60, Math.max(window, lock) + 60) })
+  }
+  await bump(`fail:ip:${ip}`, POLICY.limit, POLICY.window, POLICY.lock); await bump('fail:all', POLICY.allLimit, POLICY.allWindow, POLICY.allLock)
+}
+
+export type Gate = { ok: true } | { ok: false; res: Response }
+async function gate(req: Request, env: Env, ctx: Ctx): Promise<Gate> {
+  const h = cors(env)
+  if (!env.APP_PASSPHRASE || !env.GITHUB_TOKEN || !env.LOCK) return { ok: false, res: json({ error: 'not_configured', message: 'The Worker is missing its passphrase, GitHub token or lock store. Deploy it again.' }, 503, h) }
+  const ip = req.headers.get('cf-connecting-ip') ?? 'unknown'; const now = ctx.now()
+  const left = await lockedFor(env.LOCK, ip, now)
+  if (left > 0) return { ok: false, res: json({ error: 'locked', message: `Too many wrong passphrases. Try again in ${Math.ceil(left / 60)} minute(s).`, retryAfterSeconds: left }, 429, { ...h, 'retry-after': String(left) }) }
+  const given = req.headers.get('x-passphrase') ?? ''
+  if (given && await passphraseMatches(given, env.APP_PASSPHRASE)) return { ok: true }
+  try { await recordFailure(env.LOCK, ip, now) } catch { /* the store refused (daily write limit): fail closed below */ return { ok: false, res: json({ error: 'locked', message: 'The attempt counter is unavailable, so access is closed for now. Try again later.' }, 429, { ...h, 'retry-after': '3600' }) } }
+  return { ok: false, res: json({ error: 'bad_passphrase', message: 'Wrong passphrase.' }, 401, h) }
+}
+
+const GH = 'https://api.github.com'
+function gh(env: Env, ctx: Ctx, path: string, init: RequestInit & { raw?: boolean; manual?: boolean } = {}) {
+  const headers: Record<string, string> = { authorization: `Bearer ${env.GITHUB_TOKEN}`, 'x-github-api-version': '2022-11-28', 'user-agent': 'reelwright-worker', accept: init.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', ...(init.headers as Record<string, string> | undefined) }
+  return ctx.fetch(`${GH}/repos/${env.GH_REPO}${path}`, { method: init.method, body: init.body, headers, redirect: init.manual ? 'manual' : 'follow' })
+}
+const dispatch = (env: Env, ctx: Ctx, workflow: string, inputs: Record<string, string>) => gh(env, ctx, `/actions/workflows/${workflow}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs }), headers: { 'content-type': 'application/json' } })
+
+export function newJobId(now: number, rnd: (n: number) => number[] = (n) => [...crypto.getRandomValues(new Uint8Array(n))]): string {
+  return `j${now.toString(36)}${rnd(3).map((b) => b.toString(36).padStart(2, '0')).join('')}`.slice(0, 20)
+}
+export interface JobRequest { kind: Kind; input: Record<string, unknown> }
+export function validateRequest(b: unknown): { ok: true; req: JobRequest } | { ok: false; error: string } {
+  if (!b || typeof b !== 'object') return { ok: false, error: 'Send a JSON object with a kind and an input.' }
+  const { kind, input } = b as { kind?: unknown; input?: unknown }
+  if (typeof kind !== 'string' || !(KINDS as readonly string[]).includes(kind)) return { ok: false, error: `kind must be one of: ${KINDS.join(', ')}.` }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'input must be a JSON object.' }
+  const inp = input as Record<string, unknown>
+  if (JSON.stringify(inp).length > MAX_PAYLOAD) return { ok: false, error: 'input is too large.' }
+  if ((kind === 'script' || kind === 'render') && !(typeof inp.from === 'string' && ID_RE.test(inp.from))) return { ok: false, error: `${kind} needs input.from: the id of the earlier job it continues.` }
+  if (kind === 'research' && !(typeof inp.topic === 'string' && inp.topic.trim().length >= 3)) return { ok: false, error: 'research needs input.topic.' }
+  if (kind === 'topics' && !(typeof inp.channel === 'string' && inp.channel.trim())) return { ok: false, error: 'topics needs input.channel.' }
+  return { ok: true, req: { kind: kind as Kind, input: inp } }
+}
+
+async function readJson(res: Response) { try { return await res.json() as Record<string, unknown> } catch { return {} } }
+const ghError = async (res: Response) => { const j = await readJson(res); return typeof j.message === 'string' ? j.message.slice(0, 160) : `HTTP ${res.status}` }
+
+export interface Check { name: string; ok: boolean | 'skipped'; status?: number; note: string; needs?: string }
+/** Calls every GitHub endpoint the Worker relies on and reports pass/fail per call. Never includes the token. */
+export async function selfTest(env: Env, ctx: Ctx): Promise<{ ok: boolean; checks: Check[] }> {
+  const checks: Check[] = []; const add = (c: Check) => { checks.push(c); return c }
+  const run = async (name: string, needs: string, f: () => Promise<Omit<Check, 'name' | 'needs'>>) => { try { const r = await f(); add({ name, needs: r.ok === true ? undefined : needs, ...r }) } catch (e) { add({ name, ok: false, needs, note: `request failed: ${(e as Error).name}` }) } }
+  let expires: string | null = null
+  await run('Repo metadata (GET repo)', 'Metadata: Read-only (and the token must include this repository)', async () => {
+    const r = await gh(env, ctx, ''); expires = r.headers.get('github-authentication-token-expiration')
+    if (!r.ok) return { ok: false, status: r.status, note: await ghError(r) }
+    const j = await readJson(r); return { ok: true, status: r.status, note: j.private === true ? 'repository is private' : 'WARNING: repository is NOT private' }
+  })
+  await run('Read repository files (GET contents)', 'Contents: Read-only', async () => { const r = await gh(env, ctx, '/contents/'); return r.ok ? { ok: true, status: r.status, note: 'can list files' } : { ok: false, status: r.status, note: await ghError(r) } })
+  let have: string[] = []
+  await run('List workflows (GET actions/workflows)', 'Actions: Read and write', async () => {
+    const r = await gh(env, ctx, '/actions/workflows'); if (!r.ok) return { ok: false, status: r.status, note: await ghError(r) }
+    const j = await readJson(r); have = ((j.workflows as { path: string }[] | undefined) ?? []).map((w) => w.path.split('/').pop() ?? ''); return { ok: true, status: r.status, note: `${have.length} workflow(s) found` }
+  })
+  await run('Workflow files present', 'the workflow files must be pushed to the jobs repo (see SETUP.md)', async () => { const miss = Object.values(WORKFLOWS).filter((w) => !have.includes(w)); return miss.length ? { ok: false, note: `missing: ${miss.join(', ')}` } : { ok: true, note: 'job, approve, render and ping are all there' } })
+  await run('List runs (GET actions/runs)', 'Actions: Read and write', async () => { const r = await gh(env, ctx, '/actions/runs?per_page=1'); return r.ok ? { ok: true, status: r.status, note: 'can read run status' } : { ok: false, status: r.status, note: await ghError(r) } })
+  await run('Start a workflow (POST dispatch ping.yml)', 'Actions: Read and write', async () => { const r = await dispatch(env, ctx, WORKFLOWS.ping, { job_id: 'selftest' }); return r.status === 204 ? { ok: true, status: 204, note: 'dispatch accepted (a harmless ping run starts)' } : { ok: false, status: r.status, note: await ghError(r) } })
+  let assetId: number | null = null
+  await run('List releases (GET releases)', 'Contents: Read-only', async () => {
+    const r = await gh(env, ctx, '/releases?per_page=5'); if (!r.ok) return { ok: false, status: r.status, note: await ghError(r) }
+    const rel = (await r.json()) as { assets?: { id: number }[] }[]; assetId = rel.flatMap((x) => x.assets ?? [])[0]?.id ?? null; return { ok: true, status: r.status, note: assetId ? 'found a release file to test the download link with' : 'no release file yet' }
+  })
+  if (assetId == null) add({ name: 'Download link (GET release asset, expect 302)', ok: 'skipped', note: 'no release file exists yet. Run a render, then run this test again.' })
+  else await run('Download link (GET release asset, expect 302)', 'Contents: Read-only', async () => {
+    const r = await gh(env, ctx, `/releases/assets/${assetId}`, { headers: { accept: 'application/octet-stream' }, manual: true }); const loc = r.headers.get('location') ?? ''
+    if (r.status !== 302) return { ok: false, status: r.status, note: r.status === 200 ? 'GitHub streamed the file instead of redirecting' : await ghError(r) }
+    let host = ''; try { host = new URL(loc).host } catch { /* bad url */ }
+    return /\.githubusercontent\.com$/.test(host) ? { ok: true, status: 302, note: `redirect to ${host} (a signed link)` } : { ok: false, status: 302, note: 'redirect went to an unexpected host' }
+  })
+  await run('Token expiry date', 'create a new token with a later expiry', async () => {
+    if (!expires) return { ok: 'skipped', note: 'GitHub did not report an expiry (the token may not expire)' }
+    const days = Math.floor((Date.parse(expires) - ctx.now()) / 86_400_000); return days >= 3 ? { ok: true, note: `expires in ${days} day(s)` } : { ok: false, note: days < 0 ? 'the token has expired' : `expires in ${days} day(s)` }
+  })
+  await run('Lock store (KV write, read, delete)', 'the KV namespace binding named LOCK', async () => {
+    if (!env.LOCK) return { ok: false, note: 'no LOCK binding' }
+    const k = 'selftest'; await env.LOCK.put(k, 'x', { expirationTtl: 60 }); const v = await env.LOCK.get(k); await env.LOCK.delete(k); return v === 'x' ? { ok: true, note: 'works' } : { ok: false, note: 'read-back did not match' }
+  })
+  return { ok: checks.every((c) => c.ok !== false), checks }
+}
+
+export default {
+  /** `_exec` is Cloudflare's ExecutionContext (unused); `deps` lets the tests inject a fake fetch and clock. */
+  async fetch(req: Request, env: Env, _exec?: unknown, deps?: Ctx): Promise<Response> {
+    const ctx: Ctx = deps ?? { fetch: (...a) => fetch(...a), now: () => Date.now() }
+    const h = cors(env); const url = new URL(req.url); const path = url.pathname.replace(/\/+$/, '') || '/'
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h })
+    if (path === '/health') return json({ ok: true, configured: !!(env.APP_PASSPHRASE && env.GITHUB_TOKEN && env.LOCK) }, 200, h)
+    const g = await gate(req, env, ctx); if (!g.ok) return g.res
+    const out = (b: unknown, s = 200) => json(b, s, h)
+    try {
+      if (path === '/auth' && req.method === 'GET') return out({ ok: true })
+      if (path === '/selftest' && req.method === 'GET') return out(await selfTest(env, ctx))
+      if (path === '/jobs' && req.method === 'POST') {
+        let body: unknown; try { body = await req.json() } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) }
+        const v = validateRequest(body); if (!v.ok) return out({ error: 'bad_request', message: v.error }, 400)
+        const id = newJobId(ctx.now()); const wf = v.req.kind === 'render' ? WORKFLOWS.render : WORKFLOWS.job
+        const r = await dispatch(env, ctx, wf, { job_id: id, kind: v.req.kind, payload: JSON.stringify(v.req.input) })
+        return r.status === 204 ? out({ id, kind: v.req.kind }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
+      }
+      const m = /^\/jobs\/([^/]+)(?:\/(status|result|approve|download))?$/.exec(path)
+      if (m) {
+        const id = m[1]; const what = m[2] ?? 'status'; if (!ID_RE.test(id)) return out({ error: 'bad_request', message: 'Bad job id.' }, 400)
+        if (what === 'approve' && req.method === 'POST') {
+          let b: { what?: string; scriptHash?: string; reviewed?: unknown } = {}; try { b = await req.json() } catch { /* empty */ }
+          if (b.what !== 'facts' && b.what !== 'script') return out({ error: 'bad_request', message: 'what must be "facts" or "script".' }, 400)
+          if (b.what === 'script' && !(typeof b.scriptHash === 'string' && /^[0-9a-f]{64}$/.test(b.scriptHash))) return out({ error: 'bad_request', message: 'Approving a script needs its hash, so you approve exactly the script you saw.' }, 400)
+          const reviewed = Array.isArray(b.reviewed) ? b.reviewed.filter((x): x is string => typeof x === 'string' && x.length < 80).slice(0, 20) : []
+          const r = await dispatch(env, ctx, WORKFLOWS.approve, { job_id: id, what: b.what, script_hash: b.scriptHash ?? '', reviewed: JSON.stringify(reviewed) })
+          return r.status === 204 ? out({ id, approving: b.what }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
+        }
+        if (req.method !== 'GET') return out({ error: 'method', message: 'Use GET.' }, 405)
+        if (what === 'status' || what === 'result') {
+          const r = await gh(env, ctx, `/contents/jobs/${id}/${what === 'status' ? 'status' : 'result'}.json`, { raw: true })
+          if (r.status === 404) return out(what === 'status' ? { id, state: 'queued', message: 'Waiting for GitHub to start the job. This can take a minute.' } : { error: 'not_found', message: 'No result yet.' }, what === 'status' ? 200 : 404)
+          if (!r.ok) return out({ error: 'github', message: await ghError(r) }, 502)
+          return out(JSON.parse(await r.text()))
+        }
+        if (what === 'download') {
+          const sr = await gh(env, ctx, `/contents/jobs/${id}/status.json`, { raw: true }); if (!sr.ok) return out({ error: 'not_found', message: 'No such job yet.' }, 404)
+          const st = JSON.parse(await sr.text()) as { state?: string; release?: { assetId?: number; name?: string } }
+          if (st.state !== 'done' || !st.release?.assetId) return out({ error: 'not_ready', message: 'The video is not ready.' }, 409)
+          const r = await gh(env, ctx, `/releases/assets/${st.release.assetId}`, { headers: { accept: 'application/octet-stream' }, manual: true }); const loc = r.headers.get('location') ?? ''
+          let u: URL | null = null; try { u = new URL(loc) } catch { /* none */ }
+          if (r.status !== 302 || !u || !/\.githubusercontent\.com$/.test(u.host)) return out({ error: 'github', message: `GitHub did not give a download link (HTTP ${r.status}).` }, 502)
+          const se = Date.parse(decodeURIComponent(u.searchParams.get('se') ?? '')); const expiresIn = Number.isFinite(se) ? Math.max(0, Math.round((se - ctx.now()) / 1000)) : null
+          return out({ url: loc, name: st.release.name ?? 'video.mp4', expiresInSeconds: expiresIn })
+        }
+      }
+      return out({ error: 'not_found', message: 'No such route.' }, 404)
+    } catch (e) { return out({ error: 'worker', message: `The Worker hit an error (${(e as Error).name}).` }, 500) }
+  },
+}

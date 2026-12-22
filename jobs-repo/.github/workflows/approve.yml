@@ -1,0 +1,59 @@
+name: approve
+# Records the user's approval in the job's own folder (jobs/<id>/approval.json). A script approval is accepted only for exactly the script on file.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'Job id'
+        required: true
+      what:
+        description: 'facts or script'
+        required: true
+      script_hash:
+        description: 'For a script: the hash of the script that was read'
+        required: false
+        default: ''
+      reviewed:
+        description: 'JSON list of the people whose description was reviewed'
+        required: false
+        default: '[]'
+permissions:
+  contents: write
+concurrency:
+  group: state-${{ inputs.job_id }}
+  cancel-in-progress: false
+jobs:
+  approve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      JOB_ID: ${{ inputs.job_id }}
+      WHAT: ${{ inputs.what }}
+      HASH: ${{ inputs.script_hash }}
+      REVIEWED: ${{ inputs.reviewed }}
+    steps:
+      - name: Check the inputs
+        run: |
+          [[ "$JOB_ID" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad job id"; exit 2; }
+          case "$WHAT" in facts|script) ;; *) echo "Bad approval"; exit 2;; esac
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Musty325199/reelwright
+          path: engine
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: engine/core/package-lock.json }
+      - run: cd engine/core && npm ci
+      - name: Record the approval
+        env:
+          JOBS_ROOT: ${{ github.workspace }}
+        run: cd engine/core && npx tsx scripts/job-runner.ts approve "$JOB_ID" "$WHAT" "$HASH" "$REVIEWED"
+      - name: Save the job files
+        if: always()
+        run: |
+          git config user.name "reelwright-bot"; git config user.email "reelwright-bot@users.noreply.github.com"
+          git add "jobs/$JOB_ID"
+          git diff --cached --quiet && exit 0
+          git commit -qm "job $JOB_ID: approve $WHAT"
+          for i in 1 2 3 4 5; do if git pull -q --rebase && git push -q; then exit 0; fi; sleep $((RANDOM % 5 + 2)); done
+          exit 1

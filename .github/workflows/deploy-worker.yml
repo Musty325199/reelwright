@@ -1,0 +1,57 @@
+name: deploy-worker
+# Deploys the phone-run Worker from GitHub, so no computer is needed (GitHub's website or app: Actions, deploy-worker, Run workflow).
+# Secrets this repo must hold (Settings, Secrets and variables, Actions), all set from your phone:
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   (to deploy)
+#   APP_PASSPHRASE                                (the passphrase the app sends)
+#   JOBS_GITHUB_TOKEN                             (the scoped GitHub token; add it AFTER the first deploy and the self-test exist)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      APP_PASSPHRASE: ${{ secrets.APP_PASSPHRASE }}
+      JOBS_GITHUB_TOKEN: ${{ secrets.JOBS_GITHUB_TOKEN }}
+    steps:
+      - name: Check what is set (names only, never values)
+        run: |
+          miss=""
+          for n in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID APP_PASSPHRASE; do [ -n "${!n}" ] || miss="$miss $n"; done
+          if [ -n "$miss" ]; then echo "::error::Missing repository secret(s):$miss. Add them in Settings, Secrets and variables, Actions."; exit 1; fi
+          if [ -z "$JOBS_GITHUB_TOKEN" ]; then echo "JOBS_GITHUB_TOKEN is not set yet. The Worker will deploy but answer 'not configured' until you add it and deploy again."; fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Find or create the lock store (a KV namespace named reelwright-lock)
+        working-directory: worker
+        run: |
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces"
+          ID=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API?per_page=100" | jq -r '.result[] | select(.title=="reelwright-lock") | .id' | head -n 1)
+          if [ -z "$ID" ]; then
+            ID=$(curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data '{"title":"reelwright-lock"}' "$API" | jq -r '.result.id')
+          fi
+          [[ "$ID" =~ ^[0-9a-f]{32}$ ]] || { echo "::error::Could not find or create the KV namespace. Check the API token has Workers KV Storage: Edit."; exit 1; }
+          sed -i "s/REPLACED_AT_DEPLOY/$ID/" wrangler.toml
+          echo "Lock store ready."
+      - name: Deploy the Worker
+        working-directory: worker
+        run: |
+          npx --yes wrangler@4 deploy 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          URL=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/deploy.log" | head -n 1)
+          echo "WORKER_URL=$URL" >> "$GITHUB_ENV"
+          echo "### Worker deployed" >> "$GITHUB_STEP_SUMMARY"; echo "Address to paste into the app: \`$URL\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Set the Worker's secrets
+        working-directory: worker
+        run: |
+          printf %s "$APP_PASSPHRASE" | npx --yes wrangler@4 secret put APP_PASSPHRASE
+          if [ -n "$JOBS_GITHUB_TOKEN" ]; then printf %s "$JOBS_GITHUB_TOKEN" | npx --yes wrangler@4 secret put GITHUB_TOKEN; fi
+      - name: Self-test (only when the GitHub token is set)
+        if: env.JOBS_GITHUB_TOKEN != ''
+        run: |
+          sleep 5
+          curl -sS -H "X-Passphrase: $APP_PASSPHRASE" "$WORKER_URL/selftest" | jq -r '"Self-test: " + (if .ok then "ALL PASS" else "SOMETHING FAILED" end), (.checks[] | "- " + (if .ok == true then "pass" elif .ok == "skipped" then "skipped" else "FAIL" end) + ": " + .name + " (" + .note + ")" + (if .needs then " needs: " + .needs else "" end))' | tee -a "$GITHUB_STEP_SUMMARY"
