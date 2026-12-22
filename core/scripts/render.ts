@@ -133,7 +133,9 @@ const placeholders = choices.filter((c) => c.placeholder)
 if (placeholders.length && !(flag('allow-placeholders') && job.technical_test)) { console.error(`Refused: ${placeholders.length} shot(s) still show a placeholder (sentence ${[...new Set(placeholders.map((c) => c.sentence + 1))].join(', ')}). Upload a file for each, or choose "use a drawn card" in the shot review.`); process.exit(5) }
 // 6. one segment per scene. Stills and stock clips get a slow move; the same move never runs twice in a row. Cards have their own motion.
 const W = spec.width, H = spec.height, FPS = spec.fps
-const enc = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-an']
+// Intermediate segments keep the grain but are capped so a grain-heavy card cannot reach 75 Mbps. The FINAL encode is capped at 8 Mbps (VBV), which keeps the average at or under 8 Mbps whatever the picture (about 600 MB per 10 minutes).
+const enc = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-maxrate', '30M', '-bufsize', '60M', '-pix_fmt', 'yuv420p', '-an']
+const FINAL_ENC = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-maxrate', '8M', '-bufsize', '16M', '-pix_fmt', 'yuv420p']
 const MOVES = ['push', 'panR', 'pull', 'tiltU', 'panL', 'tiltD'] as const
 const assHead = (extra = '') => `[Script Info]\nScriptType: v4.00+\nPlayResX: ${W}\nPlayResY: ${H}\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: K,${look.fonts.mono},${Math.round(W * look.layout.barLabelSize)},${assColor(look.layout.barLabel)},&H000000FF,${assColor(look.colors.ink)},${assColor(look.colors.ink)},1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1\nStyle: T,${look.fonts.display},${Math.round(W * 0.1)},${assColor(look.layout.panelText)},&H000000FF,${assColor(look.colors.ink)},${assColor(look.colors.ink, 0.61)},1,0,0,0,100,100,0,0,1,4,2,5,0,0,0,1\nStyle: D,${look.fonts.display},${Math.round(W * 0.075)},${assColor(look.colors.ink)},&H000000FF,${assColor(look.colors.ink)},${assColor(look.colors.ink)},1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\nStyle: DK,${look.fonts.mono},${Math.round(W * look.layout.barLabelSize)},${assColor(look.colors.muted)},&H000000FF,${assColor(look.colors.ink)},${assColor(look.colors.ink)},1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1\n${extra}\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
 const hms = (x: number) => `0:00:${x.toFixed(2).padStart(5, '0')}`
@@ -193,14 +195,14 @@ if (clipScene && clipScene.visual.kind === 'clip' && (job.clip?.keepAudio ?? tru
 }
 writeFileSync(join(work, 'captions.ass'), toAss(scenes, fmt, capStyle))
 const finalOut = join(outDir, 'video.mp4')
-ff(['-i', 'video_only.mp4', '-i', audioIn, '-vf', 'subtitles=captions.ass:fontsdir=fonts', '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-shortest', '../video.mp4'], work)
+ff(['-i', 'video_only.mp4', '-i', audioIn, '-vf', 'subtitles=captions.ass:fontsdir=fonts', '-map', '0:v', '-map', '1:a', ...FINAL_ENC, '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-shortest', '../video.mp4'], work)
 
 ff(['-ss', String(Math.min(1.5, probe(finalOut) / 3)), '-i', finalOut, '-frames:v', '1', '-q:v', '3', join(outDir, 'preview.jpg')])
 // 8. credits, manifest and the data the contact sheet is built from
 const credits = creditsText(scenes); writeFileSync(join(outDir, 'credits.txt'), credits + (credits ? '\n' : ''))
 const kinds: Record<string, number> = {}; for (const c of choices) kinds[c.visual.replace(/ \(fallback\)/, '')] = (kinds[c.visual.replace(/ \(fallback\)/, '')] ?? 0) + 1
 writeFileSync(join(outDir, 'choices.json'), JSON.stringify(scenes.map((s, i) => ({ ...choices[i], start: +s.start.toFixed(2), end: +s.end.toFixed(2), intent: intents[s.sentence] })), null, 2))
-const manifest = { id: job.id, format: fmt, style: { look: look.id, captions: capStyle.id, captionFont: capStyle.font, cardFonts: look.fonts }, technical_test: !!job.technical_test, voice_engine: engine, seconds: +probe(finalOut).toFixed(2), planned_seconds: +totalSeconds(scenes).toFixed(2), width: W, height: H, fps: FPS, visual_kinds: kinds, weak_shots: choices.filter((c) => c.weak).length,
+const manifest = { id: job.id, format: fmt, style: { look: look.id, captions: capStyle.id, captionFont: capStyle.font, cardFonts: look.fonts }, technical_test: !!job.technical_test, voice_engine: engine, seconds: +probe(finalOut).toFixed(2), video_mbps: +(statSync(finalOut).size * 8 / probe(finalOut) / 1e6).toFixed(2), planned_seconds: +totalSeconds(scenes).toFixed(2), width: W, height: H, fps: FPS, visual_kinds: kinds, weak_shots: choices.filter((c) => c.weak).length,
   scenes: scenes.map((s, i) => ({ i, start: +s.start.toFixed(2), end: +s.end.toFixed(2), sentence: s.sentence, visual: choices[i].visual, move: choices[i].move, source: 'license' in s.visual && s.visual.license ? s.visual.license : undefined })) }
 writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2))
 log('done', finalOut, `${manifest.seconds}s`, JSON.stringify(kinds))

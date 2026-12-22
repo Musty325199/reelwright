@@ -41,15 +41,31 @@ describe('caption safe areas, every style', () => {
       expect(b.y1).toBeLessThanOrEqual(SAFE.short.bottom + (st.plate ? st.outline.short / H : 0) + 1e-9); expect(b.y0).toBeGreaterThanOrEqual(SAFE.short.top)
       expect(b.x1).toBeLessThanOrEqual(1 - SAFE.short.rightRail + 2e-3); expect(g.marginR / W).toBeGreaterThanOrEqual(0.17)
     })
-    it(`C2 ${st.id}: long-form captions stay in the lower third`, () => { const b = captionBox('long', st, 3); expect(b.y0).toBeGreaterThanOrEqual(2 / 3); expect(b.y1).toBeLessThanOrEqual(1) })
-    for (const fmt of ['short', 'long'] as const) it(`C3 ${st.id} ${fmt}: the longest caption chunk fits in at most 3 lines (estimated)`, () => {
+    it(`C2 ${st.id}: long-form captions (at most 2 lines) stay in the lower third`, () => { const b = captionBox('long', st, 2); expect(b.y0).toBeGreaterThanOrEqual(2 / 3); expect(b.y1).toBeLessThanOrEqual(1) })
+    for (const fmt of ['short', 'long'] as const) it(`C3 ${st.id} ${fmt}: the longest caption chunk fits in at most ${fmt === 'long' ? 2 : 3} lines (estimated)`, () => {
       const { width: W, height: H } = FORMATS[fmt]; const g = captionGeom(fmt, st, H, W); const avail = W - g.marginL - g.marginR; const per = Math.floor(avail / (g.size * st.charWidth))
       const longest = Math.max(...captionChunks('Revenues for the year ended December 31 were approximately two hundred million dollars and more', 0, 10, FORMATS[fmt].captionChars).map((c) => c.text.length))
-      expect(Math.ceil(longest / per)).toBeLessThanOrEqual(3)
+      expect(Math.ceil(longest / per)).toBeLessThanOrEqual(fmt === 'long' ? 2 : 3)
     })
     it(`C4 ${st.id}: no designed card art enters the caption zone`, () => {
       const specs: CardSpec[] = [{ card: 'title', text: 'A long title about the collapse of a streaming company', kicker: 'Episode' }, { card: 'document', text: 'Order entered by the commission', source: 'Source: FTC' }, { card: 'quote', text: 'A short quote for the card', source: 'Source: SEC' }, { card: 'counter', text: '2,100,000', label: 'subscribers' }, { card: 'timeline', text: 'Timeline', years: ['2011', '2017', '2019'] }]
       for (const fmt of ['short', 'long'] as const) { const cap = captionBox(fmt, st); for (const s of specs) for (const bx of buildCard(s, fmt, 3, PAPER_AND_INK, st).boxes) expect(overlaps(bx, cap), `${st.id} ${fmt} ${s.card}`).toBe(false) }
     })
   }
+})
+
+describe('round 10: word gaps, long-form size, encoder cap', () => {
+  it('W1 plain captions put a hard space at every word gap; editorial does not', () => {
+    const sc = planScenes([{ text: 'Revenue fell by half in one quarter.' }], { format: 'short', topic: 't', durations: [3] })
+    const plain = toAss(sc, 'short', CAPTION_STYLES.plain); expect(plain).toMatch(/Revenue \\hfell \\hby/)
+    expect(toAss(sc, 'short', CAPTION_STYLES.editorial)).not.toContain('\\h')
+  })
+  for (const st of Object.values(CAPTION_STYLES)) it(`W2 ${st.id}: two long-form lines fit inside the lower third (${'top 2/3, bottom 0.9'})`, () => {
+    const { width: W, height: H } = FORMATS.long; const g = captionGeom('long', st, H, W); const pad = st.plate ? g.outline : 0
+    expect(2 * g.lineH + 2 * pad).toBeLessThanOrEqual(H * (SAFE.long.bottom - SAFE.long.top))
+    expect(g.size).toBeGreaterThanOrEqual(74) // about 7% of the frame height or more: the old 58 to 62 px looked small
+  })
+  it('E1 the final encode is capped at 8 Mbps (VBV) and the manifest records the measured rate', () => {
+    const src = read('../scripts/render.ts'); expect(src).toMatch(/FINAL_ENC = \[[^\]]*'-maxrate', '8M', '-bufsize', '16M'/); expect(src).toContain('video_mbps')
+  })
 })

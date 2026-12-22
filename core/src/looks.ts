@@ -36,11 +36,12 @@ export interface CaptionStyle {
   /** outline width; for a plate style this is the padding around the text */ outline: { short: number; long: number }
   /** a solid plate behind the text (ASS BorderStyle 3) instead of a plain outline */ plate: { color: string; alpha: number } | null
   letterSpacing: number; uppercase: boolean
+  /** extra hard spaces added at each word gap, so the outline of one word never touches the next (0 for a plate style) */ wordGap: number
   /** estimated advance of one character as a share of the font size (for the safe-area test) */ charWidth: number
 }
 export const CAPTION_STYLES: Record<string, CaptionStyle> = {
-  plain: { id: 'plain', name: 'Plain', blurb: 'Bold sans-serif, white with a heavy dark outline. Reads on any picture.', font: 'RW Body', bold: false, size: { short: 92, long: 62 }, color: '#FFFFFF', outlineColor: '#000000', outline: { short: 6, long: 4 }, plate: null, letterSpacing: 0, uppercase: false, charWidth: 0.56 },
-  editorial: { id: 'editorial', name: 'Editorial plate', blurb: 'Bold serif in paper white on a solid ink plate, like a documentary lower-third.', font: 'RW Caption Serif', bold: false, size: { short: 84, long: 58 }, color: '#F3EFE6', outlineColor: '#16140F', outline: { short: 14, long: 9 }, plate: { color: '#16140F', alpha: 0.12 }, letterSpacing: 0, uppercase: false, charWidth: 0.54 },
+  plain: { id: 'plain', name: 'Plain', blurb: 'Bold sans-serif, white with a heavy dark outline. Reads on any picture.', font: 'RW Body', bold: false, size: { short: 92, long: 80 }, color: '#FFFFFF', outlineColor: '#000000', outline: { short: 6, long: 5 }, plate: null, letterSpacing: 0, uppercase: false, wordGap: 1, charWidth: 0.6 },
+  editorial: { id: 'editorial', name: 'Editorial plate', blurb: 'Bold serif in paper white on a solid ink plate, like a documentary lower-third.', font: 'RW Caption Serif', bold: false, size: { short: 84, long: 74 }, color: '#F3EFE6', outlineColor: '#16140F', outline: { short: 14, long: 11 }, plate: { color: '#16140F', alpha: 0.12 }, letterSpacing: 0, uppercase: false, wordGap: 0, charWidth: 0.54 },
 }
 export const DEFAULT_LOOK = PAPER_AND_INK.id, DEFAULT_CAPTIONS = 'plain'
 export interface StyleChoice { look?: string; captions?: string }

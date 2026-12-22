@@ -77,7 +77,7 @@ export function toAss(scenes: Scene[], format: RenderFormat, style: CaptionStyle
   const plate = style.plate; const outline = plate ? assColor(plate.color, plate.alpha) : assColor(style.outlineColor)
   const head = `[Script Info]\nScriptType: v4.00+\nPlayResX: ${width}\nPlayResY: ${height}\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n` +
     `Style: Cap,${style.font},${g.size},${assColor(style.color)},&H000000FF,${outline},${assColor(style.outlineColor)},${style.bold ? -1 : 0},0,0,0,100,100,${style.letterSpacing},0,${plate ? 3 : 1},${g.outline},0,2,${g.marginL},${g.marginR},${g.marginV},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
-  const esc = (s: string) => { const t = s.replace(/\\/g, '').replace(/[{}]/g, '').replace(/\n/g, ' '); return style.uppercase ? t.toUpperCase() : t }
+  const esc = (s: string) => { const t = s.replace(/\\/g, '').replace(/[{}]/g, '').replace(/\n/g, ' '); const u = style.uppercase ? t.toUpperCase() : t; return style.wordGap > 0 ? u.replace(/ +/g, ' ' + '\\h'.repeat(style.wordGap)) : u }
   return head + [...new Map(scenes.flatMap((s) => s.captions).map((c) => [`${c.start}|${c.end}|${c.text}`, c] as const)).values()].map((c) => `Dialogue: 0,${ts(c.start)},${ts(c.end)},Cap,,0,0,0,,${esc(c.text)}`).join('\n') + '\n'
 }
 
