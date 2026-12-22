@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createRouter, MemoryStore, makeAsk, newCache, runResearch, TIER_LABEL, type FactsTable } from '../src/index'
 
-const saved = JSON.parse(readFileSync(resolve(process.cwd(), 'runs', process.argv[2] ?? 'live1.json'), 'utf8')) as { topic: string; table: FactsTable }
+const saved = JSON.parse(readFileSync(resolve(process.cwd(), 'runs', process.argv[2] ?? 'live1.json'), 'utf8')) as { topic: string; table: FactsTable; cache?: { hits: any[]; pages: Record<string, any>; answers: Record<string, unknown> } }
 let calls = 0
 const router = createRouter({ store: new MemoryStore(), ctx: { fetch: (async () => { calls++; throw new Error('offline replay: no network allowed') }) as unknown as typeof fetch, env: {}, now: () => Date.now() } })
 const cache = newCache()
@@ -14,6 +14,7 @@ cache.hits = saved.table.sources.map((s) => ({ title: s.title ?? '', url: s.url,
 for (const s of saved.table.sources) if (s.kind === 'page') cache.pages[s.url] = { url: s.url, title: s.title, text: s.text }
 for (const s of saved.table.sources) cache.answers[`claims:${s.url}`] = { claims: saved.table.facts.filter((f) => f.sourceId === s.id).map((f) => ({ claim: f.claim, topic: f.topic, anchors: f.anchors, quote: f.quote, sourceId: s.id })), people: [] }
 
+if (saved.cache) { cache.hits = saved.cache.hits; cache.pages = saved.cache.pages; cache.answers = saved.cache.answers as typeof cache.answers } // newer runs keep the raw model answers: replay those exactly
 const t = await runResearch(router, makeAsk(router, cache, { manual: false }), cache, { topic: saved.topic, primaryQueries: false, maxSources: 20 })
 const by = (st: string) => t.facts.filter((f) => f.status === st).length
 console.log(`provider calls made: ${calls}`)

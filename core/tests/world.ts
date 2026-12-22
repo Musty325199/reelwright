@@ -82,7 +82,7 @@ export function makeWorld(startMs = Date.UTC(2026, 11, 21, 10, 0, 0)) {
   }
   const env = { TAVILY_API_KEY: 'k', EXA_API_KEY: 'k', FIRECRAWL_API_KEY: 'k', DIFFBOT_TOKEN: 'k', SEARXNG_URL: 'https://searx.test', GEMINI_API_KEY: 'k', GEMINI_TTS_CONFIRMED: '1', GROQ_API_KEY: 'k', OPENROUTER_API_KEY: 'k', OPENROUTER_MODEL: 'vendor/model:free', CF_ACCOUNT_ID: 'a', CF_API_TOKEN: 'k', PEXELS_API_KEY: 'k', PIXABAY_API_KEY: 'k', COVERR_API_KEY: 'k', GH_DISPATCH_TOKEN: 'k', GH_REPO: 'o/r', PIPER_LICENSED_VOICES: 'x' }
   const router = (envOver: Record<string, string | undefined> = {}, chains: Partial<Record<Capability, Adapter[]>> = DEFAULT_CHAINS, timeoutMs = 40) =>
-    new Router(chains, { store: w.store, timeoutMs, onEvent: (e) => w.events.push(e), ctx: { fetch: w.fetch, now: () => w.now, local: w.local, env: { ...env, ...envOver } } })
+    new Router(chains, { requireApproval: false, store: w.store, timeoutMs, onEvent: (e) => w.events.push(e), ctx: { fetch: w.fetch, now: () => w.now, local: w.local, env: { ...env, ...envOver } } })
   return Object.assign(w, { env, router })
 }
 export const INPUT: Record<Capability, unknown> = {

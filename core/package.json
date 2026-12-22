@@ -9,7 +9,8 @@
     "smoke": "tsx scripts/smoke.ts",
     "diag:gemini": "tsx scripts/gemini-diag.ts",
     "live": "tsx scripts/live-research.ts",
-    "replay": "tsx scripts/replay-kodak.ts"
+    "replay": "tsx scripts/replay-kodak.ts",
+    "live:crime": "tsx scripts/live-crime.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

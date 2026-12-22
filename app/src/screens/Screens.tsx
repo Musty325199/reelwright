@@ -5,6 +5,7 @@ import { Header, Page } from '../components/Shell'
 import { EmptyState, ErrorState } from '../components/States'
 import { Checklist } from '../components/Checklist'
 import { STEP_TITLES, type Step } from '../lib/types'
+import { readJob } from '../lib/phase3'
 import { useSettings, setSettings, type Theme, type Motion, type Font } from '../lib/settings'
 
 const pending: Step[] = STEP_TITLES.map(([id, title]) => ({ id, title, state: 'pending' }))
@@ -31,9 +32,17 @@ export const NewVideo = () => {
       </form></Page></>)
 }
 
-export const Live = () => (<><Header kicker="Active job" title="Live" /><Page>
-  <p className="text-muted mb-4">No job is running. When one starts, each step shows here with its provider and time.</p>
-  <Checklist steps={pending} /></Page></>)
+export const Live = () => {
+  const job = readJob()
+  const steps: Step[] = job ? STEP_TITLES.map(([id, title]) => {
+    const done = id === 'research' || id === 'facts' ? job.research : id === 'script' ? job.script : id === 'approval' ? job.approved : false
+    const waiting = id === 'approval' && job.script && !job.approved
+    return { id, title, state: done ? 'done' : waiting ? 'waiting' : 'pending', note: waiting ? 'Nothing is voiced or rendered until you approve the script.' : done && id === 'research' ? 'Fixture data' : undefined }
+  }) : pending
+  return (<><Header kicker={job ? 'Fixture job' : 'Active job'} title="Live" /><Page>
+    <p className="text-muted mb-4">{job ? `${job.topic}. Invented fixture data: later steps need your API keys and the render runner, so they stay pending.` : 'No job is running. When one starts, each step shows here with its provider and time.'}</p>
+    <Checklist steps={steps} /></Page></>)
+}
 
 export const Packages = () => (<><Header kicker="Finished" title="Packages" /><Page><EmptyState art="reel" title="No packages yet" body="Finished videos, thumbnails and metadata land here, with credits and sources." /></Page></>)
 

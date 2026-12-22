@@ -100,3 +100,30 @@ test.describe('loading states always end', () => {
     expect(await page.evaluate(() => document.querySelector('meta[name="theme-color"]')?.getAttribute('content'))).toBe('#12110E')
   })
 })
+
+test.describe('phase 4: generated script, packaging, approval', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+  test('generated draft shows 3 hooks, 3 titles tied to facts, the plan and per-paragraph support; approval survives a refresh; an edit withdraws it', async ({ page }) => {
+    await page.goto('/#/project/script?n=business'); await page.waitForSelector('h1')
+    await page.getByRole('radio', { name: 'Generated' }).click()
+    await expect(page.getByRole('radio', { name: /Start with what the record shows/ })).toHaveCount(3)
+    await expect(page.getByRole('radio', { name: /What the record shows|The record, step by step|What happened, from the sources/ })).toHaveCount(3)
+    await expect(page.getByText(/Tied to F\d+/).first()).toBeVisible(); await expect(page.getByText('Promise.')).toBeVisible()
+    for (const w of [320, 390, 430]) { await page.setViewportSize({ width: w, height: 844 }); await page.waitForTimeout(200); expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `overflow at ${w}`).toBeLessThanOrEqual(0) }
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('button', { name: /Which facts support each paragraph/ }).click(); await expect(page.getByText(/ch 1 · sentence/)).toBeVisible()
+    await expect(page.getByText(/Sources differ: .* says \$480,000/).first()).toBeVisible()
+    const approve = page.getByRole('button', { name: 'Approve script' }); await expect(approve).toBeEnabled()
+    await page.goto('/#/live'); await expect(page.getByText('Needs you')).toHaveCount(1) // script exists, not approved yet
+    await page.goto('/#/project/script?n=business'); await page.getByRole('radio', { name: 'Generated' }).click(); await page.getByRole('button', { name: 'Approve script' }).click(); await expect(page.getByText(/Approved\./)).toBeVisible()
+    await page.reload(); await page.waitForSelector('h1'); await page.getByRole('radio', { name: 'Generated' }).click(); await expect(page.getByText(/Approved\./)).toBeVisible() // exact same script: still approved
+    await page.getByRole('button', { name: 'Edit sentence 3' }).click(); await page.getByLabel('Sentence 3', { exact: true }).fill('A changed sentence.')
+    await expect(page.getByText(/Approved\./)).toHaveCount(0)
+  })
+  test('the Live checklist shows the approval step as waiting until the script is approved, then done', async ({ page }) => {
+    await page.goto('/#/project/script?n=crime'); await page.waitForSelector('h1'); await page.getByRole('radio', { name: 'Clean draft' }).click(); await page.waitForTimeout(400)
+    await page.goto('/#/live'); await page.waitForSelector('h1'); await expect(page.getByText('Needs you')).toBeVisible()
+    await page.goto('/#/project/script?n=crime'); await page.getByRole('checkbox', { name: /I reviewed how Tobias Wrenfield/ }).click(); await page.getByRole('button', { name: 'Approve script' }).click(); await expect(page.getByText(/Approved\./)).toBeVisible()
+    await page.goto('/#/live'); await expect(page.getByText('Needs you')).toHaveCount(0)
+  })
+})

@@ -21,6 +21,8 @@ export const fetchDirect: Adapter<FetchIn, FetchOut> = {
     let res: Response
     try { res = await ctx.fetch(i.url, { signal, headers: { 'user-agent': 'Reelwright/0.1 (research tool)', accept: 'text/html,application/xhtml+xml,text/plain' } }) }
     catch (e) { if ((e as { name?: string })?.name === 'AbortError') throw new ProviderError('timeout', 'Direct fetch aborted'); throw new ProviderError('network', `Direct fetch: ${(e as Error).message}`) }
+    // A site refusing US (403, bot walls) says nothing about OUR credentials: fail this URL and move on, never cool the whole provider.
+    if ([401, 403, 404, 410, 451].includes(res.status)) throw new ProviderError('empty', `Direct fetch HTTP ${res.status}: the site refused or has no such page`)
     if (!res.ok) throw await errorFromResponse(res, 'Direct fetch', ctx.now())
     const raw = await res.text(); const text = /html/i.test(res.headers.get('content-type') ?? 'html') || raw.trimStart().startsWith('<') ? htmlToText(raw) : raw
     if (text.length < MIN_TEXT) throw new ProviderError('empty', `Page text too short (${text.length} chars): blocked, paywalled or script-rendered`)

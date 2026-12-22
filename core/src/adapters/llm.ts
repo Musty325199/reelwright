@@ -11,6 +11,11 @@ import { httpAdapter, num } from '../http'
 import { type Adapter, type LlmIn, type LlmOut, ProviderError } from '../types'
 
 const oaiBody = (model: string, i: LlmIn) => JSON.stringify({ model, max_completion_tokens: i.maxTokens ?? 2048, messages: [...(i.system ? [{ role: 'system', content: i.system }] : []), { role: 'user', content: i.prompt }] })
+/** Groq: ask for JSON the way each model supports it (measured: without this, Groq models answered in markdown). gpt-oss: JSON Schema mode + low reasoning effort (reasoning tokens count against the 8K tokens/minute); others: JSON object mode. */
+const groqBody = (model: string, i: LlmIn) => { const b = JSON.parse(oaiBody(model, i)); const oss = /gpt-oss/.test(model)
+  if (oss) b.reasoning_effort = 'low'
+  if (i.jsonSchema) b.response_format = oss ? { type: 'json_schema', json_schema: { name: 'reply', schema: relaxSchema(i.jsonSchema) } } : { type: 'json_object' }
+  return JSON.stringify(b) }
 const oaiParse = (model: string) => (j: any): LlmOut => ({ text: String(j.choices?.[0]?.message?.content ?? ''), model: j.model ?? model })
 
 // Model names change often; all are overridable by env. Defaults are unverified against live APIs until keys exist (Phase 3 smoke test).
@@ -34,7 +39,7 @@ export const gemini = httpAdapter<LlmIn, LlmOut>({
 const groqModel = (suffix: string, label: string, model: string, envOverride?: string) => httpAdapter<LlmIn, LlmOut>({
   id: suffix ? `groq_${suffix}` : 'groq', label: `Groq ${label}`, capability: 'llm', envKeys: ['GROQ_API_KEY'], timeoutMs: 45_000,
   limitHint: { limit: 100, period: 'day', note: 'measured: 100 requests/day per model on the free key, 8K tokens/minute' },
-  build: (i, env) => ({ url: 'https://api.groq.com/openai/v1/chat/completions', init: { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.GROQ_API_KEY}` }, body: oaiBody((envOverride && env[envOverride]) || model, i) } }),
+  build: (i, env) => ({ url: 'https://api.groq.com/openai/v1/chat/completions', init: { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.GROQ_API_KEY}` }, body: groqBody((envOverride && env[envOverride]) || model, i) } }),
   parse: (j, _i, env) => oaiParse((envOverride && env[envOverride]) || model)(j),
   quota: (h) => ({ remaining: num(h, 'x-ratelimit-remaining-requests'), limit: num(h, 'x-ratelimit-limit-requests'), resetAt: null }),
 })

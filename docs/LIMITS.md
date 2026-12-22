@@ -120,6 +120,9 @@ stock_video = Pixabay -> Wikimedia Commons -> engine-drawn graphics. stock_image
 - Real cost of one claim-extraction call (live Kodak run): about 2,100 tokens in and 2,600 out, so at most ONE such call per minute per Groq model (8K TPM). A second call inside the same minute got a 429 and the router moved to the next Groq model.
 - One full video needs about 15-20 model calls (about 6 claim extractions, 1 niche profile, 1 script plus up to 3 repairs, 1-2 metadata, 1 thumbnail brief). Order when a provider is out: Gemini -> Groq 20b -> Groq 120b -> Groq qwen -> OpenRouter (needs OPENROUTER_MODEL) / Workers AI -> manual mode (paste the reply).
 
+- **Measured on the live true-crime run (2026-12-22):** the Groq gpt-oss models accept `response_format: json_schema` and `reasoning_effort: low`; qwen only `json_object`. Without a JSON mode they answered in markdown. One 21-page research run plus script used about 15 Gemini and about 20 Groq requests in 2 minutes; **Gemini then answered 429 "exceeded your current quota" (daily) after about 17 requests in the same day**, so plan on one to two full topics per day on Gemini and use Groq (about 300 requests a day, 8K tokens a minute each) for the rest.
+- A direct fetch answering 401/403/404/410/451 is that one site's refusal: it is skipped and falls through to Tavily Extract, and never puts the provider on cooldown.
+
 ### Gemini (measured)
 - `gemini-3.5-flash-lite` answers in 1-20 s; the big Flash models return 503 "high demand" often. A 503 is retried once; on the second 503 the provider is put on a 90 s cooldown at once (counted in `cooldowns` on its counter, shown as "cooling" on the Providers screen) and the router moves on without paying two more slow tries per call.
 - Gemini rejects JSON schemas with many size constraints ("too many states for serving"); the request schema has minLength/maxItems/pattern/additionalProperties removed and our own Ajv check still enforces them on the reply.

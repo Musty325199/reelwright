@@ -3,6 +3,8 @@ import { anchorPositions } from './values'
 /** Normalisation used for every "literally appears" check: case-insensitive, whitespace collapsed, typographic quotes/dashes flattened. No fuzzy matching. */
 export const norm = (s: string) => s
   .replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D\u201E]/g, '"').replace(/[\u2013\u2014\u2212]/g, '-')
+  .replace(/[\u2010\u2011\u2012]/g, '-')
+  .replace(/\s*\[\s*(?:\d{1,3}|[a-z])\s*\]/gi, '') // footnote markers such as "[ 6 ]" or "[a]" in copied encyclopedia text
   .replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
 export const includesLiteral = (haystack: string, needle: string) => norm(needle).length > 0 && norm(haystack).includes(norm(needle))
 
@@ -32,7 +34,7 @@ export function registrableDomain(url: string): string {
   const p = h.split('.'); if (p.length <= 2) return h
   return TWO_LEVEL.has(p.slice(-2).join('.')) ? p.slice(-3).join('.') : p.slice(-2).join('.')
 }
-export const numbersIn = (s: string) => (s.match(/[$€£]?\d[\d,]*(?:\.\d+)?%?(?:\s?(?:million|billion|thousand|m|bn|k))?/gi) ?? []).map((x) => x.trim())
+export const numbersIn = (s: string) => (s.match(/[$€£]?\d[\d,]*(?:\.\d+)?%?(?:\s?(?:million|billion|thousand|m|bn|k))?/gi) ?? []).map((x) => x.trim().replace(/,+$/, ''))
 
 const WORD_STOP = new Set(['that', 'this', 'with', 'from', 'were', 'have', 'been', 'their', 'there', 'which', 'would', 'about', 'after', 'before', 'into', 'than', 'then', 'when', 'what', 'also', 'over', 'under'])
 /** content words (4+ letters, not stop words, not part of the anchors) of a claim sentence */

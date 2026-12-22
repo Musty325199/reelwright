@@ -7,7 +7,7 @@ export type Value =
   | { t: 'money'; v: number; half: number; cur: string; raw: string }
   | { t: 'pct'; v: number; half: number; raw: string }
   | { t: 'num'; v: number; half: number; raw: string }
-  | { t: 'date'; y: number; m?: number; d?: number; raw: string }
+  | { t: 'date'; y: number; m?: number; d?: number; d2?: number; raw: string }
   | { t: 'year'; y: number; raw: string }
 export interface Found { value: Value; pos: number; end: number }
 
@@ -16,7 +16,10 @@ const MON = '(?:january|february|march|april|may|june|july|august|september|octo
 const SCALE: Record<string, number> = { trillion: 1e12, billion: 1e9, bn: 1e9, million: 1e6, mm: 1e6, m: 1e6, thousand: 1e3, k: 1e3 }
 const CUR: Record<string, string> = { '$': 'USD', 'us$': 'USD', dollar: 'USD', dollars: 'USD', usd: 'USD', '€': 'EUR', euro: 'EUR', euros: 'EUR', eur: 'EUR', '£': 'GBP', pound: 'GBP', pounds: 'GBP', gbp: 'GBP' }
 
-const DATE_RES: { re: RegExp; get: (m: RegExpExecArray) => { y: number; m?: number; d?: number } }[] = [
+const DATE_RES: { re: RegExp; get: (m: RegExpExecArray) => { y: number; m?: number; d?: number; d2?: number } }[] = [
+  // day ranges first, so "15-16 February 2003" is one date covering two days, not a clash between the 15th and the 16th
+  { re: new RegExp(`\\b(${MON})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|\\u2013|\\u2014|to|and)\\s*(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})\\b`, 'gi'), get: (m) => ({ m: MONTHS[m[1].toLowerCase()], d: +m[2], d2: +m[3], y: +m[4] }) },
+  { re: new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|\\u2013|\\u2014|to|and)\\s*(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MON})\\.?,?\\s+(\\d{4})\\b`, 'gi'), get: (m) => ({ d: +m[1], d2: +m[2], m: MONTHS[m[3].toLowerCase()], y: +m[4] }) },
   { re: new RegExp(`\\b(${MON})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})\\b`, 'gi'), get: (m) => ({ m: MONTHS[m[1].toLowerCase()], d: +m[2], y: +m[3] }) },
   { re: new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MON})\\.?,?\\s+(\\d{4})\\b`, 'gi'), get: (m) => ({ d: +m[1], m: MONTHS[m[2].toLowerCase()], y: +m[3] }) },
   { re: /\b(\d{4})-(\d{2})-(\d{2})\b/g, get: (m) => ({ y: +m[1], m: +m[2], d: +m[3] }) },
@@ -66,11 +69,12 @@ const EPS = 1e-9
 /** Same value within rounding. Different types never match, except a bare year against the year of a date. Dates compare at the coarsest precision both share. */
 export function sameValue(a: Value, b: Value): boolean {
   if (a.t === 'date' || b.t === 'date') {
-    const x = a.t === 'date' ? a : a.t === 'year' ? { y: a.y } as { y: number; m?: number; d?: number } : null
-    const y = b.t === 'date' ? b : b.t === 'year' ? { y: b.y } as { y: number; m?: number; d?: number } : null
+    type D = { y: number; m?: number; d?: number; d2?: number }
+    const x = a.t === 'date' ? a : a.t === 'year' ? { y: a.y } as D : null
+    const y = b.t === 'date' ? b : b.t === 'year' ? { y: b.y } as D : null
     if (!x || !y || x.y !== y.y) return false
     if (x.m && y.m && x.m !== y.m) return false
-    if (x.m && y.m && x.d && y.d && x.d !== y.d) return false
+    if (x.m && y.m && x.d && y.d && (x.d > (y.d2 ?? y.d) || y.d > (x.d2 ?? x.d))) return false // day ranges match when they overlap
     return true
   }
   if (a.t === 'year' || b.t === 'year') return a.t === 'year' && b.t === 'year' && a.y === b.y

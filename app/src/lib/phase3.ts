@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ManualInputRequired, MemoryStore, PresetStore, Router, checkScript, makeAsk, newCache, runResearch, submitManualReply,
-  type FactsTable, type ManualRequest, type ScriptSentence, type StateStore, type NicheProfile,
+  ManualInputRequired, MemoryStore, PresetStore, Router, STARTER_PRESETS, buildScript, checkScript, makeAsk, newCache, runResearch, submitManualReply,
+  type FactsTable, type RawReply, type ScriptDraft, type ManualRequest, type ScriptSentence, type StateStore, type NicheProfile,
 } from '@core'
 import { BUSINESS, TRUE_CRIME, ctx, fixtureChains, type FixtureNiche } from '@fixtures'
 
@@ -87,6 +87,25 @@ export function draftScript(niche: NicheKey, kind: DraftKind, t: FactsTable): Sc
   ]
 }
 export { checkScript }
+
+// ---------- Phase 4: the REAL generator, run in the browser against the labelled fixture model ----------
+export type GenState = { phase: 'idle' | 'running' } | { phase: 'ready'; draft: ScriptDraft; raw: RawReply[] } | { phase: 'error'; message: string }
+export function useGenerated(niche: NicheKey, table: FactsTable | null, enabled: boolean) {
+  const [state, setState] = useState<GenState>({ phase: 'idle' })
+  useEffect(() => {
+    if (!enabled || !table) return; let live = true; setState({ phase: 'running' })
+    const fx = NICHES[niche].fx; const router = new Router(fixtureChains(fx), { store: new MemoryStore(), ctx: ctx() }); const raw: RawReply[] = []
+    const ask = makeAsk(router, newCache(), { onRaw: (r) => raw.push(r) }); const profile = STARTER_PRESETS.find((p) => p.id === (niche === 'crime' ? 'starter-true-crime' : 'starter-business-collapse'))!
+    buildScript(ask, table, profile, 'long').then((draft) => live && setState({ phase: 'ready', draft, raw }), (e: Error) => live && setState({ phase: 'error', message: e.message }))
+    return () => { live = false }
+  }, [niche, table, enabled])
+  return state
+}
+/** What the Live screen shows for the fixture job: written by the Research and Script screens, read by Live. */
+export interface JobRecord { niche: NicheKey; topic: string; research: boolean; script: boolean; approved: boolean; at: number }
+export const JOB_KEY = 'rw.job'
+export const writeJob = (p: Partial<JobRecord> & { niche: NicheKey }) => { try { const prev = JSON.parse(localStorage.getItem(JOB_KEY) ?? 'null') as JobRecord | null; const base = prev && prev.niche === p.niche ? prev : { niche: p.niche, topic: NICHES[p.niche].fx.topic, research: false, script: false, approved: false, at: 0 }; localStorage.setItem(JOB_KEY, JSON.stringify({ ...base, ...p, at: Date.now() })) } catch { /* ignore */ } }
+export const readJob = (): JobRecord | null => { try { return JSON.parse(localStorage.getItem(JOB_KEY) ?? 'null') } catch { return null } }
 
 // ---------- preset storage (localStorage-backed StateStore) ----------
 const LS = 'rw.store.'

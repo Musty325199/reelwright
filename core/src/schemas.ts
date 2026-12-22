@@ -27,6 +27,20 @@ export const SCHEMAS = {
       } } },
     },
   },
+  packaging: {
+    type: 'object', required: ['hooks', 'titles'],
+    properties: {
+      hooks: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'object', required: ['text', 'factIds'], properties: { text: { type: 'string', minLength: 8 }, factIds: { type: 'array', minItems: 1, items: { type: 'string' } } } } },
+      titles: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'object', required: ['text', 'factIds', 'promise'], properties: { text: { type: 'string', minLength: 8 }, factIds: { type: 'array', minItems: 1, items: { type: 'string' } }, promise: { type: 'string', minLength: 8 } } } },
+    },
+  },
+  outline: {
+    type: 'object', required: ['promise', 'chapters', 'payoff'],
+    properties: {
+      promise: { type: 'string', minLength: 8 }, payoff: { type: 'string', minLength: 8 },
+      chapters: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', required: ['title', 'factIds', 'rehook'], properties: { title: { type: 'string', minLength: 3 }, factIds: { type: 'array', items: { type: 'string' } }, rehook: { type: 'string' } } } },
+    },
+  },
   script: {
     type: 'object', additionalProperties: false, required: ['sentences'],
     properties: { sentences: { type: 'array', minItems: 1, items: {
@@ -45,6 +59,18 @@ const ajv = new Ajv({ allErrors: true, strict: false })
 const validators = Object.fromEntries(Object.entries(SCHEMAS).map(([k, v]) => [k, ajv.compile(v)])) as Record<SchemaName, ReturnType<typeof ajv.compile>>
 
 export interface ParseResult<T> { ok: boolean; value?: T; errors: string[] }
+const LEGAL_WORDS: Record<string, string> = { convicted: 'convicted', guilty: 'convicted', sentenced: 'convicted', acquitted: 'acquitted', cleared: 'acquitted', charged: 'charged', accused: 'charged', indicted: 'charged', arrested: 'charged', unconvicted: 'unconvicted', suspect: 'unconvicted', suspected: 'unconvicted', alleged: 'unconvicted', unknown: 'unknown', none: 'unknown' }
+/** Models word the same thing many ways. Fix the SHAPE only (field names, legal-status synonyms, stray fields); every quote, anchor and number is still verified against the page afterwards, and "convicted" still needs the quote to say so. */
+function coerceClaims(v: any): any {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || !Array.isArray(v.claims)) return v // wrong overall shape: stays invalid
+  const str = (x: unknown) => (typeof x === 'string' ? x : x == null ? '' : String(x))
+  const obj = (x: any) => x && typeof x === 'object' && !Array.isArray(x)
+  return {
+    ...v,
+    claims: v.claims.filter(obj).map((c: any) => ({ claim: str(c.claim), ...(c.topic != null ? { topic: str(c.topic) } : {}), anchors: (Array.isArray(c.anchors) ? c.anchors : c.anchors != null ? [c.anchors] : []).map(str).filter(Boolean), quote: str(c.quote), sourceId: str(c.sourceId) || '?' })),
+    ...(Array.isArray(v.people) ? { people: v.people.filter(obj).map((p: any) => ({ name: str(p.name), role: str(p.role) || 'unknown', legalStatus: LEGAL_WORDS[str(p.legalStatus).toLowerCase().trim()] ?? 'unknown', quote: str(p.quote) })) } : {}),
+  }
+}
 /** Extracts JSON from a model reply (plain, fenced ```json, or surrounded by prose) and validates it. */
 export function parseModelJson<T = unknown>(text: string, schema: SchemaName): ParseResult<T> {
   const candidates: string[] = []
@@ -55,6 +81,7 @@ export function parseModelJson<T = unknown>(text: string, schema: SchemaName): P
   for (const c of candidates) {
     let v: unknown
     try { v = JSON.parse(c) } catch (e) { lastErr = `Not valid JSON: ${(e as Error).message}`; continue }
+    if (schema === 'claims') v = coerceClaims(v)
     const fn = validators[schema]
     if (fn(v)) return { ok: true, value: v as T, errors: [] }
     return { ok: false, errors: (fn.errors ?? []).map((e) => `${e.instancePath || '(root)'} ${e.message}`) }

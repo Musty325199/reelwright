@@ -4,6 +4,7 @@ import {
   type QuotaInfo, type RouterEvent, type StateStore, ProviderError, type Asset,
 } from './types'
 
+import { ApprovalRequired, approvalKey } from './approval'
 import { PersonQueryBlocked, personWord } from './people'
 export class AllProvidersExhausted extends Error {
   constructor(public capability: Capability, public attempts: { provider: string; reason: string }[], public resumeAt: number | null) {
@@ -20,6 +21,8 @@ export interface RouterOptions {
   onEvent?: (e: RouterEvent, jobId?: string) => void
   /** consecutive transient failures (timeout/5xx/network) before the breaker opens */
   transientThreshold?: number
+  /** voiceover and render are refused unless an approval record exists for the job. Default true; only tests switch it off. */
+  requireApproval?: boolean
   transientCooldownMs?: number
   defaultRateLimitMs?: number
   /** global timeout override (tests) */
@@ -94,9 +97,12 @@ export class Router {
   }
   async provenance(jobId?: string) { return (await this.o.store.get<Provenance[]>(`prov:${jobId ?? '_'}`)) ?? [] }
 
-  async run<I, O>(cap: Capability, input: I, opts: { jobId?: string } = {}): Promise<RunResult<O>> {
+  async run<I, O>(cap: Capability, input: I, opts: { jobId?: string; /** try these provider ids first (in this order), then the rest of the chain */ prefer?: string[]; /** try these provider ids last (a repair attempt should not go back to the model that just failed) */ avoid?: string[] } = {}): Promise<RunResult<O>> {
     if (cap === 'stock_image' || cap === 'stock_video') { const q = (input as { query?: string })?.query ?? ''; const w = personWord(q); if (w) throw new PersonQueryBlocked(q, w) }
-    const chain = this.chains[cap] as Adapter<I, O>[]
+    if ((cap === 'tts' || cap === 'render') && this.o.requireApproval !== false) { if (!opts.jobId || !(await this.o.store.get(approvalKey(opts.jobId)))) throw new ApprovalRequired(cap, opts.jobId) }
+    const base = this.chains[cap] as Adapter<I, O>[]
+    const ordered = opts.prefer?.length ? [...opts.prefer.map((id) => base.find((a) => a.id === id)).filter((a): a is Adapter<I, O> => !!a), ...base.filter((a) => !opts.prefer!.includes(a.id))] : base
+    const chain = opts.avoid?.length ? [...ordered.filter((a) => !opts.avoid!.includes(a.id)), ...ordered.filter((a) => opts.avoid!.includes(a.id))] : ordered
     const inputHash = await hash(JSON.stringify(input))
     const attempts: { provider: string; reason: string }[] = []
     const failed: Adapter[] = []; const messages: string[] = []

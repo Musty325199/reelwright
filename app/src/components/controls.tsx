@@ -70,9 +70,9 @@ export type Opt<T extends string> = { value: T; label: string; sub?: string }
 export function RadioCards<T extends string>({ label, value, onChange, options, cols = 2 }: { label: string; value: T; onChange: (v: T) => void; options: Opt<T>[]; cols?: 1 | 2 }) {
   return (
     <div className="grid gap-2"><span className="font-semibold" id={`${label}-l`}>{label}</span>
-      <Radio.Root value={value} onValueChange={(v) => onChange(v as T)} aria-labelledby={`${label}-l`} className={`grid gap-3 ${cols === 2 ? 'grid-cols-2' : ''}`}>
+      <Radio.Root value={value} onValueChange={(v) => onChange(v as T)} aria-labelledby={`${label}-l`} className={`grid gap-3 ${cols === 2 ? 'grid-cols-2' : '[grid-template-columns:minmax(0,1fr)]'}`}>
         {options.map((o) => (
-          <Radio.Item key={o.value} value={o.value} className="rw-card-radio"><span className="font-semibold block text-left">{o.label}</span>{o.sub && <span className="mono text-sm text-muted block text-left whitespace-nowrap">{o.sub}</span>}
+          <Radio.Item key={o.value} value={o.value} className="rw-card-radio"><span className="font-semibold block text-left pr-6 break-words">{o.label}</span>{o.sub && <span className={`mono text-sm text-muted block text-left ${cols === 2 ? 'whitespace-nowrap' : 'break-words'}`}>{o.sub}</span>}
             <Radio.Indicator forceMount className="rw-card-dot" /></Radio.Item>))}
       </Radio.Root>
     </div>

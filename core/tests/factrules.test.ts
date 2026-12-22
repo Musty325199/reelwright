@@ -61,6 +61,21 @@ describe('RULE 1: disputes by entity + metric, not by the model\'s wording of th
   })
 })
 
+describe('RULE 1b: a low-quality source never creates a blocking dispute against a better source', () => {
+  const good: P = { url: 'https://www.reuters.com/a', quote: q('$6.24 billion'), anchors: ['$6.24 billion'] }
+  const low: P = { url: 'https://frameandfocal.com/b', quote: q('$5.1 billion'), anchors: ['$5.1 billion'] }
+  it('the better fact stays usable and carries "contradicted by a low-quality source: X says A"', async () => {
+    const t = await run([good, low]); const f = t.facts.find((x) => x.anchors[0] === '$6.24 billion')!
+    expect(f.status).toBe('single_source'); expect(f.contradictedBy?.[0]).toBe('Contradicted by a low-quality source: frameandfocal.com says $5.1 billion.')
+    expect(t.disputes).toHaveLength(1); expect(t.disputes[0].blocking).toBe(false); expect(t.risks.some((r) => r.kind === 'disputed')).toBe(false)
+    expect(t.facts.find((x) => x.anchors[0] === '$5.1 billion')!.status).toBe('low_quality')
+    const r = checkScript([{ text: 'Brindle Optics had $6.24 billion in assets, reported by reuters.com.', factIds: [f.id], kind: 'claim' }], t); expect(r.errors.filter((e) => e.rule === 'disputed_fact')).toEqual([])
+  })
+  it('two sources that are NOT low quality still block', async () => {
+    const t = await run([good, { url: 'https://www.bbc.com/b', quote: q('$5.1 billion'), anchors: ['$5.1 billion'] }]); expect(t.disputes[0].blocking).toBe(true); expect(t.facts.every((f) => f.status === 'disputed')).toBe(true)
+  })
+})
+
 describe('RULE 2: numbers, dates and percentages are normalised before merging and confirming', () => {
   const sources: P[] = [
     { url: 'https://www.reuters.com/a', quote: 'Brindle Optics listed $6.75 billion in liabilities.', anchors: ['$6.75 billion'] },
@@ -137,5 +152,28 @@ describe('RULE 4: thin pages never count as an origin', () => {
     const t = await runResearch(router, makeAsk(router, cache), cache, { topic: 'Brindle Optics', fixture: true, primaryQueries: false })
     expect(stubText.length).toBeLessThan(500); const stub = t.sources.find((s) => s.url.endsWith('/stub'))!
     expect(stub.thin).toBe(true); expect(stub.counts).toBe(false); expect(t.facts[0].status).toBe('single_source'); expect(t.risks.some((r) => r.kind === 'thin_page')).toBe(true)
+  })
+})
+
+describe('RULE 5: extraction calls are spread across model providers', () => {
+  const quote = 'Brindle Optics filed on March 3, 2021.'
+  const llm = (id: string, log: string[], fail = false): Adapter => ({ id, label: id, capability: 'llm', envKeys: [], localNoQuota: true, call: async (i: { prompt: string }) => {
+    if (fail) throw new (await import('../src')).ProviderError('rate_limit', 'tokens per minute', {})
+    log.push(`${id}:${i.prompt.match(/URL: (\S+)/)![1].split('/').pop()}`)
+    return { output: { text: JSON.stringify({ claims: [{ claim: quote, anchors: ['March 3, 2021'], quote, sourceId: 'x' }], people: [] }) } } } })
+  async function go(adapters: Adapter[], spread: { providers: string[]; weights?: Record<string, number> }) {
+    const router = new Router({ llm: adapters }, { store: new MemoryStore(), ctx }); const cache = newCache()
+    const urls = ['a', 'b', 'c', 'd', 'e', 'f'].map((x) => `https://www.reuters.com/${x}`)
+    cache.hits = urls.map((url) => ({ title: url, url, snippet: '' })); for (const u of urls) cache.pages[u] = { url: u, text: quote + padFor(u) }
+    return runResearch(router, makeAsk(router, cache), cache, { topic: 'Brindle Optics', fixture: true, primaryQueries: false, spread })
+  }
+  it('each provider gets its share of the pages (weights respected)', async () => {
+    const log: string[] = []; const t = await go([llm('gem', log), llm('g1', log), llm('g2', log)], { providers: ['gem', 'g1', 'g2'], weights: { gem: 2 } })
+    expect(t.sources).toHaveLength(6); const by = (p: string) => log.filter((x) => x.startsWith(p + ':')).length
+    expect([by('gem'), by('g1'), by('g2')]).toEqual([4, 1, 1])
+  })
+  it('a lane whose provider is rate limited is covered by the next provider; no page is lost', async () => {
+    const log: string[] = []; const t = await go([llm('gem', log, true), llm('g1', log)], { providers: ['gem', 'g1'] })
+    expect(t.sources).toHaveLength(6); expect(log.filter((x) => x.startsWith('g1:'))).toHaveLength(6); expect(t.facts.length).toBeGreaterThan(0)
   })
 })

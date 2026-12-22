@@ -107,6 +107,36 @@ export const TRUE_CRIME: FixtureNiche = {
 export const SENTENCES = { bq, cq }
 
 // ---------- deterministic adapters that replay a fixture ----------
+/** Deterministic stand-in for the model on the Phase 4 tasks. It parses the fact brief from the prompt and writes plain template sentences, so the REAL generator, checks and approval gate run against it. */
+export function fixtureTaskReply(prompt: string) {
+  const facts = [...prompt.matchAll(/^(F\d+) \| (CONFIRMED|SINGLE SOURCE[^|]*|DISPUTED[^|]*) \| (.*)$/gm)].map((m) => ({ id: m[1], status: m[2].startsWith('CONFIRMED') ? 'confirmed' : m[2].startsWith('SINGLE') ? 'single' : 'disputed', by: /reported by ([^"|]+)"/.exec(m[2])?.[1]?.trim() ?? '', claim: m[3].trim() }))
+  const disputes = [...prompt.matchAll(/"(Sources differ: [^"]+)" citing facts ([F\d, ]+)\./g)].map((m) => ({ text: m[1], ids: m[2].split(',').map((x) => x.trim()).filter(Boolean) }))
+  const plain = facts.filter((f) => f.status !== 'disputed'); const conf = plain.filter((f) => f.status === 'confirmed')
+  const say = (f: typeof facts[number]) => (f.status === 'single' ? `${f.claim.replace(/\.$/, '')}, reported by ${f.by}.` : f.claim)
+  const task = /^TASK: (\w+)/.exec(prompt)![1]
+  if (task === 'packaging') {
+    const h = plain.slice(0, 3); const t = (conf.length ? conf : plain).slice(0, 3)
+    const pick = <T,>(a: T[], i: number) => a[i % Math.max(a.length, 1)]
+    return { hooks: [0, 1, 2].map((i) => ({ text: pick(h, i) ? `Start with what the record shows. ${say(pick(h, i))}` : 'Start with what the record shows.', factIds: pick(h, i) ? [pick(h, i).id] : [] })),
+      titles: [0, 1, 2].map((i) => ({ text: ['What the record shows', 'The record, step by step', 'What happened, from the sources'][i], factIds: pick(t, i) ? [pick(t, i).id] : [], promise: 'Walks through the sourced facts in order and says where sources differ.' })) }
+  }
+  if (task === 'outline') {
+    const half = Math.ceil(plain.length / 2); const groups = [plain.slice(0, half), plain.slice(half)].filter((g) => g.length)
+    return { promise: 'A sourced account of what happened, with each claim tied to its source.', chapters: groups.map((g, i) => ({ title: i === 0 ? 'The record' : 'What followed', factIds: g.map((f) => f.id), rehook: i === 0 ? 'Next, what came after that.' : 'Last, where the sources disagree.' })), payoff: 'That is the record as the sources give it.' }
+  }
+  const half = Math.ceil(plain.length / 2); const groups = [plain.slice(0, half), plain.slice(half)].filter((g) => g.length)
+  const S: { text: string; factIds: string[]; kind: 'claim' | 'framing'; beat: string }[] = []
+  S.push({ text: plain[0] ? `Start with what the record shows. ${say(plain[0])}` : 'Start with what the record shows.', factIds: plain[0] ? [plain[0].id] : [], kind: plain[0] ? 'claim' : 'framing', beat: 'hook' })
+  S.push({ text: 'By the end you will know what the sources agree on and where they do not.', factIds: [], kind: 'framing', beat: 'promise' })
+  groups.forEach((g, gi) => {
+    for (const f of g.slice(gi === 0 && plain[0] ? 1 : 0)) S.push({ text: say(f), factIds: [f.id], kind: 'claim', beat: `ch:${gi + 1}` })
+    if (gi === 0 && disputes.length) for (const d of disputes) S.push({ text: d.text, factIds: d.ids, kind: 'claim', beat: `ch:${gi + 1}` })
+    if (gi < groups.length - 1) S.push({ text: 'Next, what came after that.', factIds: [], kind: 'framing', beat: `rehook:${gi + 1}` })
+  })
+  S.push({ text: 'That is the record as the sources give it.', factIds: [], kind: 'framing', beat: 'payoff' })
+  return { sentences: S }
+}
+
 export function fixtureChains(n: FixtureNiche, opts: { garbageReplies?: number; llmDown?: boolean; log?: { search: number; fetch: number; llm: number } } = {}) {
   const log = opts.log ?? { search: 0, fetch: 0, llm: 0 }; let garbage = opts.garbageReplies ?? 0
   const search: Adapter = { id: 'fixture_search', label: 'Fixture search', capability: 'search', envKeys: [], call: async () => { log.search++; return { output: n.pages.map<SearchHit>((p) => ({ title: p.title, url: p.url, snippet: p.text.slice(0, 160) })) } } }
@@ -118,6 +148,7 @@ export function fixtureChains(n: FixtureNiche, opts: { garbageReplies?: number; 
     log.llm++
     if (opts.llmDown) throw new ProviderError('quota', 'fixture model out of quota')
     if (garbage > 0) { garbage--; return { output: { text: 'Sure! Here are the claims: not json at all', model: 'fixture' } } }
+    if (i.prompt.startsWith('TASK: ')) return { output: { text: JSON.stringify(fixtureTaskReply(i.prompt)), model: 'fixture' } }
     const url = /URL: (\S+)/.exec(i.prompt)?.[1] ?? ''; const sid = /sourceId: (\S+)/.exec(i.prompt)?.[1] ?? 'S0'; const m = n.model[url] ?? { claims: [] }
     return { output: { text: JSON.stringify({ ...m, claims: m.claims.map((c) => ({ ...c, sourceId: sid })) }), model: 'fixture' } }
   } }

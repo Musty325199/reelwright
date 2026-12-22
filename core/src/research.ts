@@ -15,6 +15,7 @@ export interface Fact {
   sourceId: string; url: string; reportedBy: string; status: FactStatus
   support: Support[]; issues: string[]; fixture?: boolean
   /** best tier among the sources that count; own source's tier when none counts */ tier: Tier
+  /** notes like "Contradicted by a low-quality source: X says A"; the fact stays usable */ contradictedBy?: string[]
   /** set when another source gives a different value for the same entity and metric */ dispute?: string
 }
 export type LegalStatus = 'convicted' | 'acquitted' | 'charged' | 'unconvicted' | 'unknown'
@@ -24,7 +25,7 @@ export interface Risk { kind: 'disputed' | 'low_quality' | 'missing_source' | 'u
 export interface FactsTable { topic: string; fixture: boolean; sources: Source[]; facts: Fact[]; people: Person[]; rejected: Rejected[]; fetchFailures: { url: string; reason: string }[]; disputes: Dispute[]; risks: Risk[] }
 export interface DisputeSide { display: string; anchors: string[]; url: string; quote: string; sources: { id: string; url: string; domain: string; tier: Tier }[] }
 /** Same entity + metric (+ period), different values, from different sources. `topic` is built from the entity and the metric the PROGRAM found, never the model's wording. */
-export interface Dispute { topic: string; metric: string; entity: string; period: string; values: DisputeSide[] }
+export interface Dispute { /** false when a low-quality source is the only thing contradicting a better one: shown, never blocks */ blocking?: boolean; topic: string; metric: string; entity: string; period: string; values: DisputeSide[] }
 
 export class ManualInputRequired extends Error {
   constructor(public request: ManualRequest, public key: string, public reason: string) { super(`Manual model reply needed (${reason})`); this.name = 'ManualInputRequired' }
@@ -35,20 +36,24 @@ export interface ResearchCache { hits?: SearchHit[]; pages: Record<string, Fetch
 export const BLOCKED_HOSTS = /^(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i
 export const newCache = (): ResearchCache => ({ pages: {}, answers: {} })
 
-export type Ask = <T>(key: string, schema: SchemaName, input: LlmIn) => Promise<T>
+export type Ask = <T>(key: string, schema: SchemaName, input: LlmIn, opts?: { prefer?: string[] }) => Promise<T>
+/** every raw model reply, kept so a run can be replayed exactly */
+export interface RawReply { key: string; attempt: number; provider: string; text: string; ok: boolean; errors?: string[] }
 
 /** Model call with schema validation. One automatic repair attempt; then (or when every provider is exhausted, or manual mode is on) it hands over to manual mode. */
-export function makeAsk(router: Router, cache: ResearchCache, o: { manual?: boolean; jobId?: string } = {}): Ask {
-  return async <T,>(key: string, schema: SchemaName, input: LlmIn): Promise<T> => {
+export function makeAsk(router: Router, cache: ResearchCache, o: { manual?: boolean; jobId?: string; onRaw?: (r: RawReply) => void } = {}): Ask {
+  return async <T,>(key: string, schema: SchemaName, input: LlmIn, ao: { prefer?: string[] } = {}): Promise<T> => {
     if (key in cache.answers) return cache.answers[key] as T
     const manualReq = (why: string) => new ManualInputRequired(buildManualRequest(key, input, schema, Date.now()), key, why)
     if (o.manual) throw manualReq('manual mode is on')
-    let prompt = input.prompt; let lastErrors = ''
+    let prompt = input.prompt; let lastErrors = ''; let lastProvider = ''
     for (let attempt = 0; attempt < 2; attempt++) {
       let text: string
-      try { text = (await router.run<LlmIn, { text: string }>('llm', { ...input, prompt }, { jobId: o.jobId })).output.text }
+      let provider = ''; const avoid = attempt > 0 ? [lastProvider] : undefined
+      try { const res = await router.run<LlmIn, { text: string }>('llm', { ...input, prompt }, { jobId: o.jobId, prefer: ao.prefer, avoid }); text = res.output.text; provider = res.provider; lastProvider = provider }
       catch (e) { if (e instanceof AllProvidersExhausted || e instanceof NoProviderConfigured) throw manualReq('every model provider is exhausted or has no key'); throw e }
       const r = parseModelJson<T>(text, schema)
+      o.onRaw?.({ key, attempt, provider, text, ok: r.ok, errors: r.ok ? undefined : r.errors })
       if (r.ok) { cache.answers[key] = r.value; return r.value as T }
       lastErrors = r.errors.join('; ')
       prompt = `${input.prompt}\n\nYour previous reply was rejected: ${r.errors.join('; ')}. Reply again with ONE valid JSON object only.`
@@ -57,10 +62,12 @@ export function makeAsk(router: Router, cache: ResearchCache, o: { manual?: bool
   }
 }
 
-export interface ResearchOptions { topic: string; tiers?: Record<string, Tier>; primaryQueries?: boolean; urls?: string[]; maxSources?: number; fixture?: boolean; publishers?: Record<string, string>; jobId?: string; maxChars?: number }
+/** Spread extraction calls over several model providers at once. `gapMs` is the minimum time between two calls to the same provider (Groq: 8,000 tokens per minute). */
+export interface Spread { providers: string[]; weights?: Record<string, number>; gapMs?: Record<string, number>; workers?: Record<string, number>; charsFor?: Record<string, number> }
+export interface ResearchOptions { topic: string; spread?: Spread; tiers?: Record<string, Tier>; primaryQueries?: boolean; urls?: string[]; maxSources?: number; fixture?: boolean; publishers?: Record<string, string>; jobId?: string; maxChars?: number }
 
-const EXTRACT_SYSTEM = 'You extract checkable claims from ONE web page. Copy quotes exactly. Never add facts, numbers, names or sources that are not in the page text. If unsure, omit the claim.'
-const claimPrompt = (src: Source, topic: string, max: number) => `Topic: ${topic}\nsourceId: ${src.id}\nURL: ${src.url}\n\nExtract up to 8 specific factual claims relevant to the topic from the PAGE TEXT below. For each claim give:\n- claim: one plain sentence\n- topic: a short key naming what the number/date is about (e.g. "sale price")\n- anchors: the exact strings (numbers, dates, key names) that appear in your quote\n- quote: ONE sentence copied word for word from the page\n- sourceId: "${src.id}"\nKeep every string short. Also list in "people" (at most 6) every named person with their role and legal status as stated on the page (convicted only if the page says convicted/found guilty/sentenced), each with the quote.\n\nPAGE TEXT\n"""\n${src.text.slice(0, max)}\n"""`
+const EXTRACT_SYSTEM = 'Reply with ONE JSON object only, no markdown. You extract checkable claims from ONE web page. Copy quotes exactly. Never add facts, numbers, names or sources that are not in the page text. If unsure, omit the claim.'
+const claimPrompt = (src: Source, topic: string, max: number, n = 8) => `Topic: ${topic}\nsourceId: ${src.id}\nURL: ${src.url}\n\nExtract up to ${n} specific factual claims relevant to the topic from the PAGE TEXT below. For each claim give:\n- claim: one plain sentence\n- topic: a short key naming what the number/date is about (e.g. "sale price")\n- anchors: the exact strings (numbers, dates, key names) that appear in your quote\n- quote: ONE sentence copied word for word from the page\n- sourceId: "${src.id}"\nKeep every string short. Also list in "people" (at most 6) every named person with their role and legal status as stated on the page (convicted only if the page says convicted/found guilty/sentenced), each with the quote.\n\nPAGE TEXT\n"""\n${src.text.slice(0, max)}\n"""`
 
 function mkSource(n: number, url: string, title: string | undefined, text: string, kind: 'page' | 'snippet', o: ResearchOptions): Source {
   const { tier, reason } = classifySource(url, o.tiers); const thin = kind === 'page' && text.length < MIN_USEFUL_CHARS
@@ -68,12 +75,12 @@ function mkSource(n: number, url: string, title: string | undefined, text: strin
 }
 
 export async function runResearch(router: Router, ask: Ask, cache: ResearchCache, o: ResearchOptions): Promise<FactsTable> {
-  const maxSources = o.maxSources ?? 6; const jobId = o.jobId
+  const maxSources = o.maxSources ?? 12; const jobId = o.jobId
   // 1 search: the topic, plus queries that look for primary sources (filings, court records, official releases)
   if (!cache.hits) {
     const qs = [o.topic, ...((o.primaryQueries ?? !o.fixture) ? primaryQueries(o.topic) : [])]; const all: SearchHit[] = []
     for (let i = 0; i < qs.length; i++) {
-      try { all.push(...(await router.run<unknown, SearchHit[]>('search', { query: qs[i], urls: i === 0 ? o.urls : undefined, max: maxSources + 2 }, { jobId })).output) }
+      try { all.push(...(await router.run<unknown, SearchHit[]>('search', { query: qs[i], urls: i === 0 ? o.urls : undefined, max: Math.min(20, maxSources + 8) }, { jobId })).output) }
       catch (e) { if (i === 0) throw e } // a failed extra query never stops the run
     }
     cache.hits = all
@@ -81,10 +88,12 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
   // Studio rule: never read YouTube pages (no scraping YouTube). Dropped before any fetch. Then primary sources first, low quality last.
   const rank = (h: SearchHit) => TIER_RANK[classifySource(h.url, o.tiers).tier]
   const uniq = [...new Map(cache.hits.filter((h) => !BLOCKED_HOSTS.test(registrableDomain(h.url))).map((h) => [h.url, h])).values()]
-  const hits = uniq.map((h, i) => ({ h, i })).sort((a, b) => rank(a.h) - rank(b.h) || a.i - b.i).map((x) => x.h).slice(0, maxSources)
-  // 2 fetch real pages
-  const sources: Source[] = []; const fetchFailures: { url: string; reason: string }[] = []
-  for (const h of hits) {
+  const ranked = uniq.map((h, i) => ({ h, i })).sort((a, b) => rank(a.h) - rank(b.h) || a.i - b.i).map((x) => x.h)
+  // 2 fetch real pages: keep going down the ranked list until `maxSources` USEFUL pages (long enough, not low quality) or twice as many attempts
+  const sources: Source[] = []; const fetchFailures: { url: string; reason: string }[] = []; let attempts = 0
+  for (const h of ranked) {
+    if (sources.filter((x) => x.counts).length >= maxSources || attempts >= maxSources * 2) break
+    attempts++
     if (!(h.url in cache.pages)) {
       try { cache.pages[h.url] = (await router.run<unknown, FetchOut>('fetch', { url: h.url }, { jobId })).output }
       catch (e) { cache.pages[h.url] = { error: e instanceof AllProvidersExhausted ? `every fetch provider failed: ${e.attempts.map((a) => a.reason).join(' | ')}` : (e as Error).message } }
@@ -98,11 +107,15 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
   groupOrigins(sources)
   // 3 extract claims with quotes, per source
   type RawClaims = { claims: { claim: string; topic?: string; anchors: string[]; quote: string; sourceId: string }[]; people?: { name: string; role: string; legalStatus: LegalStatus; quote: string }[] }
+  const extractionFailures: { url: string; reason: string }[] = []
   const raw: { src: Source; claims: RawClaims['claims']; people: NonNullable<RawClaims['people']> }[] = []
-  for (const src of sources) {
-    const out = await ask<RawClaims>(`claims:${src.url}`, 'claims', { system: EXTRACT_SYSTEM, prompt: claimPrompt(src, o.topic, o.maxChars ?? 12000), maxTokens: 4000, jsonSchema: SCHEMAS.claims })
-    raw.push({ src, claims: out.claims ?? [], people: out.people ?? [] })
+  const extract = async (src: Source, prefer?: string[]) => {
+    const chars = (prefer && o.spread?.charsFor?.[prefer[0]]) || o.maxChars || 12000; const n = chars < 9000 ? 6 : 8
+    const out = await ask<RawClaims>(`claims:${src.url}`, 'claims', { system: EXTRACT_SYSTEM, prompt: claimPrompt(src, o.topic, chars, n), maxTokens: 4000, jsonSchema: SCHEMAS.claims }, { prefer })
+    return { src, claims: out.claims ?? [], people: out.people ?? [] }
   }
+  if (!o.spread) for (const src of sources) raw.push(await extract(src))
+  else { const r = await extractSpread(sources, extract, o.spread); raw.push(...r.done); for (const f of r.failed) extractionFailures.push({ url: f.src.url, reason: `the models could not return usable JSON (${f.why})` }) }
   // 4 programmatic verification: nothing the model says is trusted
   const rejected: Rejected[] = []; type Cand = { src: Source; c: RawClaims['claims'][number] }; const cands: Cand[] = []
   for (const { src, claims } of raw) for (const c of claims) {
@@ -144,23 +157,42 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
   for (const { src, people: ps } of raw) for (const p of ps) {
     if (!includesLiteral(src.text, p.quote) || !includesLiteral(p.quote, p.name)) continue
     const stated = /\b(convicted|found guilty|sentenced|pleaded guilty|pled guilty)\b/i.test(p.quote)
-    const status: LegalStatus = p.legalStatus === 'convicted' && !stated ? 'unconvicted' : p.legalStatus
+    const cleared = /\b(acquitted|cleared|not guilty|charges? (?:were )?dropped)\b/i.test(p.quote)
+    // A model answer of "unknown"/"charged" is raised to "convicted" only when the quote itself states a conviction or sentence and is about this person.
+    const status: LegalStatus = p.legalStatus === 'convicted' && !stated ? 'unconvicted' : stated && !cleared && (p.legalStatus === 'unknown' || p.legalStatus === 'charged') ? 'convicted' : p.legalStatus
     const ex = people.find((x) => norm(x.name) === norm(p.name))
     if (ex) { if (ex.legalStatus === 'convicted' && status !== 'convicted') ex.legalStatus = status; continue } // stricter status wins
     people.push({ name: p.name, role: p.role, legalStatus: status, quote: p.quote, sourceId: src.id })
   }
+  // A person is also "convicted" when a usable fact names them with a conviction/sentence stated in its own quote (never from a model's say-so alone).
+  for (const pe of people) if (pe.legalStatus !== 'convicted' && pe.legalStatus !== 'acquitted') {
+    const last = norm(pe.name).split(' ').pop()!
+    if (facts.some((f) => (f.status === 'confirmed' || f.status === 'single_source') && norm(`${f.claim}`).includes(norm(pe.name)) && norm(f.quote).includes(last) && /\b(convicted|found guilty|sentenced|pleaded guilty|pled guilty)\b/i.test(f.quote) && !/\b(acquitted|cleared|not guilty)\b/i.test(f.quote))) pe.legalStatus = 'convicted'
+  }
   // 6 disputes + "what could be wrong"
   const disputes = [...findMeasureDisputes(cands, sources, candFact), ...findDisputes(cands, sources)]
     .filter((d, i, all) => { const k = (x: Dispute) => x.values.flatMap((v) => v.sources.map((z) => z.id)).sort().join(','); return all.findIndex((x) => k(x) === k(d)) === i })
+  const matches = (f: Fact, v: DisputeSide) => f.anchors.some((a) => { const pa = parseAnchor(a), pb = parseAnchor(v.display); return pa && pb ? sameValue(pa, pb) : norm(a) === norm(v.display) }) && v.sources.some((x) => x.id === f.sourceId)
   for (const d of disputes) {
+    // A dispute blocks only when at least two sides each have a source that is not low quality. A low-quality source cannot block a better one.
+    d.blocking = d.values.filter((v) => v.sources.some((x) => x.tier !== 'low')).length >= 2
     const text = d.values.map((v) => `${v.display} (${[...new Set(v.sources.map((x) => x.domain))].join(', ')})`).join(' vs ')
-    for (const v of d.values) for (const f of facts) if (f.sourceId && v.sources.some((x) => x.id === f.sourceId) && f.anchors.some((a) => { const pa = parseAnchor(a), pb = parseAnchor(v.display); return pa && pb ? sameValue(pa, pb) : norm(a) === norm(v.display) }) ) { f.status = 'disputed'; f.dispute = d.topic; if (!f.issues.some((i) => i.startsWith('Sources disagree'))) f.issues.push(`Sources disagree on ${d.topic}: ${text}. Do not state either as fact.`) }
+    if (d.blocking) { for (const v of d.values) for (const f of facts) if (matches(f, v)) { f.status = 'disputed'; f.dispute = d.topic; if (!f.issues.some((i) => i.startsWith('Sources disagree'))) f.issues.push(`Sources disagree on ${d.topic}: ${text}. Do not state either as fact.`) } }
+    else {
+      const low = d.values.filter((v) => v.sources.every((x) => x.tier === 'low'))
+      for (const v of d.values.filter((x) => !low.includes(x))) for (const f of facts) if (matches(f, v) && f.status !== 'low_quality') {
+        const note = `Contradicted by a low-quality source: ${low.map((l) => `${[...new Set(l.sources.map((x) => x.domain))].join(', ')} says ${l.display}`).join('; ')}.`
+        f.contradictedBy = [...(f.contradictedBy ?? []), note]; f.issues.push(note)
+      }
+    }
   }
   const risks: Risk[] = []
   if (o.fixture) risks.push({ kind: 'fixture', message: 'FIXTURE DATA: recorded fictional pages used to test the pipeline. Nothing here is a real fact.' })
-  for (const d of disputes) risks.push({ kind: 'disputed', message: `Sources disagree on "${d.topic}": ${d.values.map((v) => `${v.display} (${[...new Set(v.sources.map((x) => x.domain))].join(', ')})`).join(' vs ')}`, refs: d.values.map((v) => v.url) })
+  for (const d of disputes.filter((x) => x.blocking)) risks.push({ kind: 'disputed', message: `Sources disagree on "${d.topic}": ${d.values.map((v) => `${v.display} (${[...new Set(v.sources.map((x) => x.domain))].join(', ')})`).join(' vs ')}`, refs: d.values.map((v) => v.url) })
+  for (const f of extractionFailures) risks.push({ kind: 'missing_source', message: `Claims could not be extracted from ${f.url}: ${f.reason}. Its facts are missing from this table.`, refs: [f.url] })
   for (const f of fetchFailures) risks.push({ kind: 'missing_source', message: `Could not fetch ${f.url}: ${f.reason}`, refs: [f.url] })
   for (const s of sources.filter((x) => x.thin && x.kind === 'page')) risks.push({ kind: 'thin_page', message: `${s.url} returned very little text (${s.text.length} characters); it is not counted as a source.`, refs: [s.url] })
+  for (const d of disputes.filter((x) => !x.blocking)) risks.push({ kind: 'low_quality', message: `A low-quality source disagrees on "${d.topic}" (${d.values.map((v) => `${[...new Set(v.sources.map((x) => x.domain))].join(', ')}: ${v.display}`).join(' vs ')}). It does not block the better source, which stays usable.`, refs: d.values.map((v) => v.url) })
   for (const s of sources.filter((x) => x.tier === 'low')) risks.push({ kind: 'low_quality', message: `${s.domain} is rated low quality (${s.tierReason}). It stays visible but never counts as an independent source and never confirms a fact alone.`, refs: [s.url] })
   const groups = new Map<string, Source[]>(); for (const s of sources) groups.set(s.group, [...(groups.get(s.group) ?? []), s])
   for (const g of groups.values()) if (g.length > 1) risks.push({ kind: 'syndicated', message: `These pages share one origin (same site or syndicated copy) and count as ONE source: ${g.map((s) => s.url).join(', ')}`, refs: g.map((s) => s.url) })
@@ -171,6 +203,26 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
   }
   if (rejected.length) risks.push({ kind: 'rejected_claims', message: `${rejected.length} model-extracted claim(s) were rejected because their quote or numbers were not in the page text.`, refs: rejected.map((r) => r.claim) })
   return { topic: o.topic, fixture: !!o.fixture, sources, facts, people, rejected, fetchFailures, disputes, risks }
+}
+
+/** Runs extraction on several providers at once. Each provider has its own queue, its own worker count and its own minimum gap between calls. A failing provider is covered by the router's normal failover. */
+async function extractSpread<R extends { src: Source }>(sources: Source[], extract: (s: Source, prefer: string[]) => Promise<R>, sp: Spread): Promise<{ done: R[]; failed: { src: Source; why: string; err: ManualInputRequired }[] }> {
+  const order: string[] = []; for (const p of sp.providers) for (let i = 0; i < (sp.weights?.[p] ?? 1); i++) order.push(p)
+  const queues = new Map<string, Source[]>(sp.providers.map((p) => [p, []])); sources.forEach((s, i) => queues.get(order[i % order.length])!.push(s))
+  const results = new Map<string, R>(); const errors: unknown[] = []; const last = new Map<string, number>(); const failed: { src: Source; why: string; err: ManualInputRequired }[] = []
+  const worker = async (p: string) => {
+    const q = queues.get(p)!
+    while (q.length && !errors.length) {
+      const s = q.shift()!; const gap = sp.gapMs?.[p] ?? 0; const wait = (last.get(p) ?? 0) + gap - Date.now(); last.set(p, Math.max(Date.now(), (last.get(p) ?? 0) + gap))
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+      try { results.set(s.id, await extract(s, [p])) } catch (e) { if (e instanceof ManualInputRequired) { failed.push({ src: s, why: e.reason, err: e }); continue } errors.push(e); return }
+    }
+  }
+  await Promise.all(sp.providers.flatMap((p) => Array.from({ length: sp.workers?.[p] ?? 1 }, () => worker(p))))
+  if (errors.length) throw errors[0]
+  // One page the models could not read must not end the whole run; if NO page could be read, hand over to manual mode.
+  if (!results.size && failed.length) throw failed[0].err
+  return { done: sources.filter((s) => results.has(s.id)).map((s) => results.get(s.id)!), failed }
 }
 
 function groupOrigins(sources: Source[]) {
@@ -193,7 +245,7 @@ function findDisputes(cands: { src: Source; c: { topic?: string; anchors: string
     let disputed = false
     for (let i = 0; i < groups.length && !disputed; i++) for (let j = i + 1; j < groups.length && !disputed; j++) {
       const onlyI = tok(groups[i]).filter((t) => !includesLiteral(text(groups[j]), t)); const onlyJ = tok(groups[j]).filter((t) => !includesLiteral(text(groups[i]), t))
-      if (onlyI.length && onlyJ.length) disputed = true
+      if (onlyI.length && onlyJ.length) { disputed = true }
     }
     if (disputed) out.push({ topic, metric: 'topic', entity: '', period: '', values: list.map((x) => ({ display: x.c.anchors.join(' / '), anchors: x.c.anchors, url: x.src.url, quote: x.c.quote, sources: [{ id: x.src.id, url: x.src.url, domain: x.src.domain, tier: x.src.tier }] })) })
   }
@@ -207,6 +259,11 @@ const MONEY_METRICS: [string, RegExp][] = [
   ['revenue', /\brevenues?\b|\bturnover\b/g], ['net loss', /\b(?:net )?loss(?:es)?\b|\blost\b/g], ['net income', /\b(?:net )?(?:income|profit|earnings)\b/g],
   ['sale price', /\b(?:(?:buy|buys|bought|acquire[sd]?|purchase[sd]?)\b[^.$]{0,60}?\bfor|sold for|sale price|purchase price|price of|price|priced at|bought for|acquired for|sale of)\b/g], ['market value', /\bmarket (?:value|cap(?:italization|italisation)?)\b|\bvalued at\b|\bvaluation\b/g],
   ['cash', /\bcash\b/g], ['funding raised', /\braised\b|\bfunding\b/g],
+]
+// counts of things: "109 of the 189 safe deposit boxes" vs "123 of the 160 boxes" is a conflict even though neither is money or a date
+const COUNT_METRICS: [string, RegExp][] = [
+  ['boxes', /\b(?:safe[- ]?deposit |lock |deposit |safety[- ]deposit )?boxes\b/g], ['employees', /\b(?:employees|staff|workers|employed)\b/g], ['victims', /\bvictims\b/g],
+  ['stores', /\b(?:stores|shops|branches|locations)\b/g], ['members', /\bmembers\b/g], ['suspects', /\bsuspects\b/g],
 ]
 const DATE_METRICS: [string, RegExp][] = [
   ['filing date', /\b(?:filed|filing)\b/g], ['founding date', /\b(?:founded|established|incorporated)\b/g], ['announcement date', /\bannounced\b/g], ['sentencing date', /\bsentenced\b/g],
@@ -232,9 +289,9 @@ function measuresOf(ci: number, src: Source, c: { claim: string; anchors: string
   const av = c.anchors.map(parseAnchor).filter((x): x is Value => !!x); const out: Measure[] = []
   const entities = entitiesIn(c.claim); const years = yearsIn(`${c.claim} ${c.quote}`)
   for (const f of scanValues(c.quote)) {
-    if (f.value.t !== 'money' && f.value.t !== 'date') continue
+    if (f.value.t !== 'money' && f.value.t !== 'date' && !(f.value.t === 'num' && f.value.v >= 10 && f.value.v < 1e7)) continue
     if (!av.some((a) => sameValue(a, f.value))) continue // only the values the claim is actually about
-    const hit = metricFor(c.quote, f, f.value.t === 'money' ? MONEY_METRICS : DATE_METRICS); if (!hit) continue
+    const hit = metricFor(c.quote, f, f.value.t === 'money' ? MONEY_METRICS : f.value.t === 'num' ? COUNT_METRICS : DATE_METRICS); if (!hit) continue
     out.push({ ci, src, metric: hit.m, value: f.value, entities, years: f.value.t === 'money' ? years : new Set(), quote: c.quote, gap: hit.gap })
   }
   // A list in one sentence ("$2.21 billion in total debt, including $1.24 billion in notes ...") must not hand the same metric to every amount:

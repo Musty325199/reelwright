@@ -79,6 +79,25 @@ Legend: [x] done and verified by running it, [~] in progress (only one), [ ] lef
 - [x] 8 see above.
 - [ ] 9 Phase 4: script + approval (next, in progress after commit).
 
+## Phase 4: Script, packaging, approval (2026-12-22)
+- [x] Refinement 1: a low-quality source never blocks a better one ("contradicted by a low-quality source: X says A" on the better fact, which stays usable). Two non-low sources that differ still block.
+- [x] Refinement 2: up to 12 useful pages per topic, primary-source queries, extraction spread over Gemini + 3 Groq models with per-minute gaps; one failing page no longer aborts a run.
+- [x] `core/src/script.ts`: 3 hook + 3 title options, each tied to facts (a tie to a fact the line does not use is dropped), clickbait check, title only on confirmed facts, outline with promise / chapters / re-hooks / payoff, script with up to 3 repair rounds, structure report.
+- [x] `core/src/approval.ts`: approval bound to a SHA-256 of the script text and its fact ids; editing withdraws it; the router refuses voice and render without it. Raw model answers are saved (`core/runs/*.json`, git-ignored) for exact replay.
+- [x] Approval screen: full script, flagged sentences, support per paragraph, Approve button; Live checklist waits until approved.
+- [x] Live true-crime run (Antwerp diamond heist, Notarbartolo): 21 pages (11 counted), 26 research model calls + about 7 for the script, 2 min 4 s research + 20 s script; findings and fixes below.
+  - Found and fixed: one 403 opened an hour-long breaker on all direct fetching; Groq answered in markdown (now JSON mode, gpt-oss with json_schema + reasoning_effort low); models' legal-status words outside our list (mapped); footnote markers `[ 6 ]` and non-breaking hyphens made correct quotes fail the literal check; day ranges ("15-16 February") clashed with single days (false BLOCKING dispute); trailing-comma number tokens; Notarbartolo recorded as legal status "unknown" although three confirmed facts state his sentence; count facts (109 of 189 vs 123 of 160 boxes) were both "confirmed" (now a count dispute).
+  - Still wrong / open: see "Later".
+- [ ] Your iPhone check of the approval screen and a decision on the open points below.
+
+## Later (not on the shortest path to the first rendered video)
+- Source naming in the script says "Reported by ax-h.com" (a Wikipedia mirror). Needs a display name per source (Wikipedia) and a rule that mirrors of one page count as one origin even when the text is rewritten.
+- The live run found no primary or major-outlet pages for the heist: all 11 counted pages are unrated blogs and mirrors, so "confirmed" is weaker than it sounds. Add the trusted-domain list per niche (court records, major newspapers) to the primary-source queries.
+- A dispute can mix two different measures ("boxes in the vault" 189/160 with "boxes opened" 123/109), and the "sources differ" sentence then lists four values, one from a low-quality site. Needs a measure split and low-quality-only sides left out of the wording.
+- Off-topic filler facts (Netflix release date) are used as chapter content; add a relevance score per fact against the outline chapter.
+- Outline text can carry model typos (a soft hyphen inside a name was seen); only the script is checked for names.
+- Niche generator screen, live API layer on Cloudflare, Supabase job store, Phase 5 render, Phase 6 spec, image sources.
+
 ## Phase 6 SPEC (from you, 2026-12-22; supersedes every earlier Phase 6 / image note)
 Goal: videos that look made for their niche, with real imagery and footage; charts/diagrams only as support; long form driven by pictures and clips cut to narration.
 **1 Edit decisions from the script**
@@ -122,7 +141,7 @@ Goal: videos that look made for their niche, with real imagery and footage; char
 
 ## Phases 4-9
 - [ ] 3 Niche profiles, research, facts table
-- [ ] 4 Script and approval gate
+- [x] 4 Script and approval gate (core + screens on fixtures; live true-crime run done 2026-12-22, see below; waiting for your iPhone check of the approval screen)
 - [ ] 5 Render workflow, live checklist, 20 s test
 - [ ] 6 Full engine, style profiles, transitions
 - [ ] 7 Thumbnails and metadata
