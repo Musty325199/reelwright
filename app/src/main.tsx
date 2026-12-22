@@ -5,6 +5,11 @@ import './styles/base.css'
 import Shell from './components/Shell'
 import * as S from './screens/Screens'
 import { DevChecklist } from './screens/Dev'
+import Presets from './screens/Presets'
+import { lazy, Suspense } from 'react'
+const Research = lazy(() => import('./screens/Research'))
+const Script = lazy(() => import('./screens/Script'))
+const Lazy = ({ children }: { children: React.ReactNode }) => <Suspense fallback={null}>{children}</Suspense>
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -15,7 +20,9 @@ createRoot(document.getElementById('root')!).render(
           <Route path="new" element={<S.NewVideo />} />
           <Route path="live" element={<S.Live />} />
           <Route path="packages" element={<S.Packages />} />
-          <Route path="studio" element={<S.Studio />} />
+          <Route path="studio" element={<Presets />} />
+          <Route path="project/research" element={<Lazy><Research /></Lazy>} />
+          <Route path="project/script" element={<Lazy><Script /></Lazy>} />
           <Route path="providers" element={<S.Providers />} />
           <Route path="settings" element={<S.Settings />} />
           <Route path="offline" element={<S.Offline />} />

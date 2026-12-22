@@ -153,6 +153,10 @@ describe('true crime fixture', () => {
     const good = checkScript([c('Tobias Wrenfield was charged with conspiracy on July 1, 2022 and pleaded not guilty.', [charge.id])], t, { safety: 'true_crime' })
     expect(good.errors.filter((e) => e.rule === 'unconvicted_wording')).toEqual([]); expect(good.reviewFlags).toHaveLength(1) // still flagged for human review
   })
+  it('a named witness needs no hedge and no review flag', async () => {
+    const { t, guard } = await mk(); const r = checkScript([c('Night guard Priya Anselm left her post for twenty minutes, according to Harlow Courier Example.', [guard.id])], t, { safety: 'true_crime' })
+    expect(r.errors).toEqual([]); expect(r.reviewFlags).toEqual([])
+  })
   it('allows plain wording for the convicted person, with no review flag', async () => {
     const { t, conv } = await mk(); const r = checkScript([c('According to County Court Docket Example, Odalys Pemberton was convicted of grand theft on June 9, 2022 and sentenced to 4 years.', [conv.id])], t, { safety: 'true_crime' })
     expect(r.errors).toEqual([]); expect(r.reviewFlags).toEqual([])

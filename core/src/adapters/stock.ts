@@ -2,7 +2,6 @@
  *  Pexels   https://www.pexels.com/api/documentation/  photos GET /v1/search, videos GET /v1/videos/search (old /videos/ is being deprecated), per_page max 80,
  *           Authorization header, X-Ratelimit-* only on 2xx and MONTHLY (reset = unix seconds). Attribution: prominent link to Pexels + credit photographers.
  *  Pixabay  https://pixabay.com/api/docs/  key as query param, per_page 3-200, cache 24 h, images must be DOWNLOADED (no permanent hotlinking), videos may be embedded but storing is recommended; `large` video may be an empty url.
- *  Coverr   https://api.coverr.co/docs (read 2026-12-21)
  *  Openverse https://api.openverse.org/v1/schema/?format=json (OpenAPI schema, 2026-12-22): GET /v1/images/, q, page_size (no max listed), license_type (all, all-cc, commercial, modification), mature; result fields as used below; token = POST /v1/auth_tokens/token/ (form, client_credentials). Numeric rate limits are not published. */
 import { httpAdapter, num } from '../http'
 import { type Adapter, type Asset, type StockIn, ProviderError } from '../types'
@@ -21,13 +20,6 @@ export const pixabayVideo = httpAdapter<StockIn, Asset[]>({
   limitHint: { limit: 100, period: 'minute', note: '100 requests per 60 s; responses must be cached 24 h' },
   build: (i, env) => ({ url: `https://pixabay.com/api/videos/?key=${env.PIXABAY_API_KEY}&q=${encodeURIComponent(i.query)}&per_page=${Math.max(i.max ?? 8, 3)}` }),
   parse: (j) => (j.hits ?? []).map((v: any) => { const f = v.videos?.large?.url ? v.videos.large : v.videos?.medium; return f?.url && A({ id: `pixabay:${v.id}`, kind: 'video', url: f.url, pageUrl: v.pageURL, creator: v.user, license: 'Pixabay Content License', licenseUrl: 'https://pixabay.com/service/license-summary/', attribution: `Video by ${v.user} on Pixabay`, width: f.width, height: f.height, duration: v.duration }) }).filter(Boolean),
-})
-// Coverr: endpoint, x-api-key header, `urls=true` and attribution rule read from https://api.coverr.co/docs on 2026-12-21. Keys are issued on request (team@coverr.co).
-export const coverr = httpAdapter<StockIn, Asset[]>({
-  id: 'coverr', label: 'Coverr', capability: 'stock_video', envKeys: ['COVERR_API_KEY'],
-  limitHint: { limit: 50, period: 'hour', note: 'Demo tier 50/hour; key by request; app-level "Videos by Coverr" link required' },
-  build: (i, env) => ({ url: `https://api.coverr.co/videos?query=${encodeURIComponent(i.query)}&page_size=${i.max ?? 8}&urls=true${i.orientation === 'portrait' ? '&filter=is_vertical:true' : ''}`, init: { headers: { 'x-api-key': env.COVERR_API_KEY! } } }),
-  parse: (j) => (j.hits ?? []).map((v: any) => v.urls?.mp4 && A({ id: `coverr:${v.id}`, kind: 'video', url: v.urls.mp4, pageUrl: 'https://coverr.co/', thumb: v.thumbnail, license: 'Coverr License', licenseUrl: 'https://coverr.co/license', attribution: 'Videos by Coverr', width: v.max_width, height: v.max_height, duration: v.duration })).filter(Boolean),
 })
 /** Always-available last resort: tells the engine to draw motion graphics itself. */
 const engineGraphics = (cap: 'stock_video' | 'stock_image'): Adapter<StockIn, Asset[]> => ({
@@ -57,6 +49,8 @@ export const pixabayImage = httpAdapter<StockIn, Asset[]>({
   build: (i, env) => ({ url: `https://pixabay.com/api/?key=${env.PIXABAY_API_KEY}&q=${encodeURIComponent(i.query)}&image_type=photo&per_page=${Math.max(i.max ?? 8, 3)}` }),
   parse: (j) => (j.hits ?? []).map((h: any) => A({ id: `pixabay:${h.id}`, kind: 'image', url: h.largeImageURL, pageUrl: h.pageURL, thumb: h.webformatURL, creator: h.user, license: 'Pixabay Content License', licenseUrl: 'https://pixabay.com/service/license-summary/', attribution: `Image by ${h.user} on Pixabay`, width: h.imageWidth, height: h.imageHeight })),
 })
-export const STOCK_VIDEO_CHAIN: Adapter[] = [pexelsVideo, pixabayVideo, coverr, engineGraphicsVideo]
-export const STOCK_IMAGE_CHAIN: Adapter[] = [openverse, pexelsImage, pixabayImage, engineGraphicsImage]
+/** Pexels has paused new key issuance and Coverr needs an emailed request: neither is in a chain (user rule: only instant self-serve, no card). Pexels adapters stay for existing-key holders and are reachable only by passing them explicitly. */
+export const DISABLED_STOCK: Adapter[] = [pexelsVideo, pexelsImage]
+export const STOCK_VIDEO_CHAIN: Adapter[] = [pixabayVideo, engineGraphicsVideo]
+export const STOCK_IMAGE_CHAIN: Adapter[] = [openverse, pixabayImage, engineGraphicsImage]
 void ProviderError

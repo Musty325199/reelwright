@@ -62,7 +62,7 @@ for (const [cap, list] of Object.entries(DEFAULT_CHAINS)) for (const a of list a
     run: async () => {
       if (optIn && !flag('tts')) throw Object.assign(new Error('skipped: pass --tts to test'), { skip: true })
       if (a.id === 'gemini_tts') env.GEMINI_TTS_CONFIRMED = '1'
-      const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 30_000)
+      const ac = new AbortController(); const t = setTimeout(() => ac.abort(), (a.timeoutMs ?? 30_000) + 5_000)
       try { const r = await a.call(input[cap] as never, ctx, ac.signal); if (a.isEmpty?.(r.output)) throw new ProviderError('empty', 'call succeeded but the response parsed to nothing: the response SHAPE may differ from the adapter (run with --verbose to see its top-level keys)'); return summarize(r.output) } finally { clearTimeout(t) }
     } })
 }
@@ -91,16 +91,17 @@ for (const p of selected) {
   const missing = p.need.filter((k) => !env[k])
   if (missing.length) { skip++; console.log(`${col('SKIP', 5)} ${col(p.id, 18)} ${col(p.cap, 12)} missing ${missing.join(', ')}`); continue }
   if (flag('list')) { console.log(`${col('READY', 5)} ${col(p.id, 18)} ${col(p.cap, 12)} would use ${p.note}`); continue }
-  seen = { limits: [] }
+  seen = { limits: [] }; const started = performance.now(); const took = () => `${((performance.now() - started) / 1000).toFixed(1)}s`
   try {
     const out = await p.run(); pass++
-    console.log(`${col('PASS', 5)} ${col(p.id, 18)} ${col(p.cap, 12)} HTTP ${seen.status ?? '-'}  ${mask(out)}${seen.limits.length ? `  [${mask(seen.limits.join(' '))}]` : ''}`)
+    console.log(`${col('PASS', 5)} ${col(p.id, 18)} ${col(p.cap, 12)} HTTP ${seen.status ?? '-'}  ${took()}  ${mask(out)}${seen.limits.length ? `  [${mask(seen.limits.join(' '))}]` : ''}`)
     if (flag('verbose') && seen.keys) console.log(`      response keys: ${seen.keys.join(', ')}`)
   } catch (e) {
     const err = e as Error & { skip?: boolean }
     if (err.skip) { skip++; console.log(`${col('SKIP', 5)} ${col(p.id, 18)} ${col(p.cap, 12)} ${err.message}`); continue }
     fail++; const kind = e instanceof ProviderError ? e.kind : 'error'; const status = (e instanceof ProviderError && e.opts.status) || seen.status
-    console.log(`${col('FAIL', 5)} ${col(p.id, 18)} ${col(p.cap, 12)} HTTP ${status ?? '-'}  ${kind}: ${mask(err.message).replace(/\s+/g, ' ').slice(0, 220)}`)
+    console.log(`${col('FAIL', 5)} ${col(p.id, 18)} ${col(p.cap, 12)} HTTP ${status ?? '-'}  ${took()}  ${kind}: ${mask(err.message).replace(/\s+/g, ' ').slice(0, 220)}`)
+    const cz = (err as { cause?: { code?: string; message?: string } }).cause; if (cz) console.log(`      cause: ${mask(`${cz.code ?? ''} ${cz.message ?? ''}`.trim())}`)
     if (flag('verbose')) { if (seen.body) console.log(`      body: ${seen.body.replace(/\s+/g, ' ')}`); if (seen.limits.length) console.log(`      headers: ${mask(seen.limits.join(' '))}`); if (seen.keys) console.log(`      response keys: ${seen.keys.join(', ')}`) }
   }
 }

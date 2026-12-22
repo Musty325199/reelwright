@@ -16,6 +16,9 @@ const GRAPHIC = /\b(gore|gory|mutilat\w*|dismember\w*|disembowel\w*|decapitat\w*
 const factText = (f: Fact) => `${f.claim} ${f.quote} ${f.anchors.join(' ')}`
 
 /** Capitalised word runs that look like names (skips a lone sentence-initial word and common function words). */
+/** Witnesses, victims and officials are not accused of anything: no hedge wording or review needed. Everyone else who is not convicted is. */
+export const isNeutralRole = (role: string) => /^(witness|victim|investigator|officer|detective|judge|prosecutor|attorney|journalist|expert)$/i.test(role.trim())
+
 export function namesIn(text: string): string[] {
   const out: string[] = []; const re = /\b([A-Z][\w'’-]+(?:\s+(?:of|de|van|von|the|&)\s+[A-Z][\w'’-]+|\s+[A-Z][\w'’-]+)*)/g; let m: RegExpExecArray | null
   while ((m = re.exec(text))) {
@@ -63,9 +66,11 @@ export function checkScript(sentences: ScriptSentence[], table: FactsTable, o: {
       for (const p of table.people) {
         const first = p.name.split(' ').at(-1)!
         if (!includesLiteral(s.text, p.name) && !new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(s.text)) continue
-        if (p.legalStatus !== 'convicted') {
+        // witnesses, victims and officials are not accused of anything: no hedge or review needed. Everyone else who is not convicted is.
+        const neutral = isNeutralRole(p.role)
+        if (p.legalStatus !== 'convicted' && !neutral) {
           const f = flags.get(p.name) ?? { name: p.name, legalStatus: p.legalStatus, sentences: [] }; f.sentences.push(n); flags.set(p.name, f)
-          if (!HEDGE.test(s.text) && p.role !== 'victim') err(n, 'unconvicted_wording', `${p.name} is ${p.legalStatus} on the record: use "alleged", "accused", "charged with" or similar.`)
+          if (!HEDGE.test(s.text)) err(n, 'unconvicted_wording', `${p.name} is ${p.legalStatus} on the record: use "alleged", "accused", "charged with" or similar.`)
         }
       }
       if (IMAGINED.test(s.text)) err(n, 'imagined_scene', 'Imagined or re-enacted scenes are not allowed unless clearly labelled as such by you.')

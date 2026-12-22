@@ -9,6 +9,8 @@ export function parseRetryAfter(h: Headers, now: number): number | undefined {
 export interface HttpSpec<I, O> {
   id: string; label: string; capability: Capability; envKeys: string[]
   limitHint?: LimitHint; cacheTtlMs?: number; timeoutMs?: number
+  /** one extra attempt when the first one hangs past perAttemptMs or the provider says it is overloaded (503). Other errors are never retried here: the router's failover handles them. `timeoutMs` must cover both attempts. */
+  retry?: { perAttemptMs: number; backoffMs: number }
   enabled?: Adapter['enabled']; disabledReason?: string
   build: (input: I, env: Ctx['env']) => { url: string; init?: RequestInit }
   parse: (json: any, input: I, env: Ctx['env']) => O
@@ -42,9 +44,21 @@ export function httpAdapter<I, O>(s: HttpSpec<I, O>): Adapter<I, O> {
     enabled: s.enabled, disabledReason: s.disabledReason, isEmpty: s.isEmpty,
     async call(input, ctx, signal) {
       const { url, init } = s.build(input, ctx.env)
+      const attempt = async (): Promise<Response> => {
+        const ac = new AbortController(); const onAbort = () => ac.abort(); signal.addEventListener('abort', onAbort)
+        const timer = s.retry ? setTimeout(() => ac.abort(), s.retry.perAttemptMs) : undefined
+        try { return await ctx.fetch(url, { ...init, signal: ac.signal }) }
+        catch (e) {
+          if (signal.aborted) throw new ProviderError('timeout', `${s.label} aborted`)
+          if ((e as { name?: string })?.name === 'AbortError') throw new ProviderError('timeout', `${s.label} gave no answer within ${s.retry?.perAttemptMs ?? '?'} ms`)
+          const c = (e as { cause?: { code?: string; message?: string } }).cause
+          throw new ProviderError('network', `${s.label}: ${(e as Error).message}${c ? ` (${c.code ?? c.message ?? 'cause'})` : ''}`)
+        } finally { clearTimeout(timer); signal.removeEventListener('abort', onAbort) }
+      }
       let res: Response
-      try { res = await ctx.fetch(url, { ...init, signal }) }
-      catch (e) { if ((e as { name?: string })?.name === 'AbortError') throw new ProviderError('timeout', `${s.label} aborted`); throw new ProviderError('network', `${s.label}: ${(e as Error).message}`) }
+      try { res = await attempt() }
+      catch (e) { if (s.retry && e instanceof ProviderError && e.kind === 'timeout' && !signal.aborted) { await new Promise((r) => setTimeout(r, s.retry!.backoffMs)); res = await attempt() } else throw e }
+      if (s.retry && res.status === 503 && !signal.aborted) { await res.text().catch(() => ''); await new Promise((r) => setTimeout(r, s.retry!.backoffMs)); res = await attempt() }
       if (!res.ok) {
         const body = (await res.text().catch(() => '')).slice(0, 300)
         const kind = s.classify?.(res.status, body) ?? classifyStatus(res.status, body)

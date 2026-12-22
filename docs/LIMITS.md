@@ -36,9 +36,9 @@ Free tiers change and can end without notice. The router treats every number bel
 
 | Provider | Free limit | License / attribution | Verified | Source |
 |---|---|---|---|---|
-| Pexels | 200 requests/hour, 20,000/month. Limit increases are currently paused | Free license; credit with link recommended and required for higher limits. We always store and print credits | Search summary | https://www.pexels.com/api/documentation/ |
+| ~~Pexels~~ | REMOVED from chains 2026-12-22: new key issuance paused. Adapter kept, disabled. | | |
 | Pixabay | 100 requests per 60 s per key; responses must be **cached 24 h**; no systematic mass downloads | Pixabay Content License (verify per asset at fetch time) | Search summary | https://pixabay.com/api/docs/ |
-| Coverr | 50 requests/hour (demo), 2,000/hour (production). **API keys are not self-serve: email team@coverr.co with your use case.** Docs read 2026-12-21: `GET https://api.coverr.co/videos?query=&urls=true`, header `x-api-key`. **Attribution resolved:** Demo-tier apps need one visible app-level "Videos by Coverr" link to coverr.co (credits screen/footer), not per video; Production apps need none. Video URLs carry a token valid at least 24 h | Commercial use allowed | **Page read** | https://api.coverr.co/docs |
+| ~~Coverr~~ | REMOVED 2026-12-22: API keys are not self-serve (email required). Adapter deleted. | | |
 | Openverse | Free; anonymous and authenticated tiers exist (`standard` tier is unlocked by authenticating). **The throttling page was read in full on 2026-12-21 and publishes no numbers**; token endpoint is documented elsewhere (https://api.openverse.org/v1/). Read rate-limit headers at runtime, quota shown as unknown. Keep creator, license and source URL for every image | Per-image CC licenses; attribution stored | **Page read**, no numbers published | https://docs.openverse.org/api/reference/authentication_and_throttling.html |
 
 ## tts
@@ -102,3 +102,11 @@ Every adapter's request/response shape was re-read from the official reference; 
 - Gemini / AI Studio: keys created since 2026-05-28 are "auth keys" bound to a service account; some accounts need a QR-code mobile-device verification. Card/phone/ID not stated for the free tier.
 - Card statements found on provider pages: Tavily "No credit card required"; Exa "No payment method required"; Firecrawl "no credit card required"; Diffbot "No credit card required"; Groq card only to upgrade. Pixabay, OpenRouter, Cloudflare, Coverr: not stated. Phone/ID: not stated anywhere I could read; several sign-up pages could not be read. See docs/KEYS.md.
 - Wikimedia pageviews: endpoint and mandatory User-Agent documented; response field names and rate limits were NOT shown on the page read, so the demand adapter's `items[].views` is unverified.
+
+## Stock chains (2026-12-22, user rule: instant self-serve, no card, no email)
+stock_video = Pixabay -> engine-drawn graphics. stock_image = Openverse -> Pixabay -> engine-drawn graphics.
+
+## Gemini live check (2026-12-22, real key, masked output)
+- Network fine (DNS 17 ms, TCP 46-152 ms, ListModels 200 in 631 ms, 54 models support generateContent). The earlier smoke timeout was NOT network or the adapter: the big Flash models are overloaded. gemini-3.8-flash answered 503 "high demand" after 38 s; gemini-3.7-flash and gemini-3.5-flash also 503; gemini-flash-latest hung over 30 s; gemini-2.5-flash is 404 "no longer available to new users".
+- gemini-3.5-flash-lite and gemini-3.1-flash-lite answered in under 1 s (one 4 s). Default model is now gemini-3.5-flash-lite (override with GEMINI_MODEL). Adapter: 45 s per attempt, one retry on a hang or 503, 100 s total. Smoke PASS took 15.1 s on one call, so latency varies a lot.
+- Gemini TTS default model changed to gemini-3.1-flash-tts-preview (name seen in ListModels); TTS stays OFF until confirmed.

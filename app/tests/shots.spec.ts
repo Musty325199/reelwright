@@ -1,17 +1,73 @@
 import { test, expect } from '@playwright/test'
-const routes = ['', 'new', 'live', 'packages', 'studio', 'providers', 'settings', 'offline', 'about', 'dev/checklist']
+const routes = ['', 'new', 'live', 'packages', 'studio', 'providers', 'settings', 'offline', 'about', 'dev/checklist', 'project/research?n=business', 'project/research?n=crime', 'project/research?n=business&manual=1', 'project/script?n=business', 'project/script?n=crime']
+const slug = (r: string) => r.replace(/[/?&=]/g, '_') || 'projects'
 for (const w of [320, 390, 430]) for (const mode of ['light', 'dark']) for (const r of routes) {
-  test(`${r || 'projects'} @${w} ${mode}`, async ({ page }) => {
+  test(`${slug(r)} @${w} ${mode}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: mode as 'light' | 'dark' })
     await page.setViewportSize({ width: w, height: 800 })
     await page.goto(`/#/${r}`)
     await page.waitForSelector('h1')
+    await page.waitForLoadState('networkidle'); await page.waitForTimeout(600) // let lazy routes and the fixture research settle before measuring
     // no horizontal overflow, tab bar visible
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
-    expect(overflow).toBeLessThanOrEqual(0)
+    expect(overflow, `horizontal overflow on ${r} @${w}`).toBeLessThanOrEqual(0)
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
     // touch targets in nav >= 44
     for (const a of await page.getByRole('navigation', { name: 'Main' }).getByRole('link').all()) { const b = await a.boundingBox(); expect(b!.height).toBeGreaterThanOrEqual(44) }
-    await page.screenshot({ path: `shots/${r.replace('/', '_') || 'projects'}-${w}-${mode}.png` })
+    await page.screenshot({ path: `shots/${slug(r)}-${w}-${mode}.png`, fullPage: true })
   })
 }
+
+test.describe('phase 3 behaviour', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+  test('flawed draft blocks approval and lists problems; clean draft approves', async ({ page }) => {
+    await page.goto('/#/project/script?n=business'); await page.waitForSelector('h1')
+    const approve = page.getByRole('button', { name: /Approve script/ }); await expect(approve).toBeEnabled()
+    await page.getByRole('radio', { name: 'Draft with problems' }).click()
+    await expect(page.getByRole('button', { name: /Fix \d+ problems? to approve/ })).toBeDisabled()
+    await expect(page.getByText('does not appear in the cited facts').first()).toBeVisible()
+    await page.getByRole('radio', { name: /Flagged/ }).click(); await expect(page.getByRole('listitem').filter({ hasText: /^0/ }).first()).toBeVisible()
+    await page.getByRole('radio', { name: 'Clean draft' }).click(); await page.getByRole('button', { name: /Approve script/ }).click(); await expect(page.getByText(/Approved\./)).toBeVisible()
+  })
+  test('true crime: named unconvicted people must be reviewed (custom checkbox) before approval', async ({ page }) => {
+    await page.goto('/#/project/script?n=crime'); await page.waitForSelector('h1')
+    const btn = page.getByRole('button', { name: /Review 1 named person to approve/ }); await expect(btn).toBeDisabled()
+    await page.getByRole('checkbox', { name: /I reviewed how Tobias Wrenfield/ }).click()
+    await expect(page.getByRole('button', { name: 'Approve script' })).toBeEnabled()
+    await page.getByRole('radio', { name: 'Draft with problems' }).click()
+    for (const t of [/alleged|accused|charged with/, /Imagined|re-enacted/, /Graphic wording/, /Dialogue-style/]) await expect(page.getByText(t).first()).toBeVisible()
+  })
+  test('editing a sentence re-runs the check', async ({ page }) => {
+    await page.goto('/#/project/script?n=business'); await page.waitForSelector('h1')
+    await page.getByRole('radio', { name: 'Draft with problems' }).click()
+    await page.getByRole('button', { name: 'Edit sentence 2' }).click()
+    await page.getByRole('textbox', { name: 'Sentence 2' }).fill('Lantern Holdings bought StreamNest for $480,000 on March 3, 2021.')
+    await expect(page.getByText('"$520,000" does not appear')).toHaveCount(0)
+  })
+  test('custom picker is a sheet, not a native select', async ({ page }) => {
+    await page.goto('/#/project/research?n=business'); await page.waitForSelector('h1')
+    expect(await page.locator('select').count()).toBe(0)
+    await page.getByRole('button', { name: /Fixture niche/ }).click(); await page.getByRole('radio', { name: /True crime/ }).click()
+    await expect(page.getByText('The Harlow Creek astrolabe theft').or(page.getByText('Harlow Creek')).first()).toBeVisible()
+  })
+  test('manual model mode: bad reply rejected, fixture reply accepted, job continues', async ({ page }) => {
+    await page.goto('/#/project/research?n=business&manual=1'); await page.waitForSelector('h1')
+    await expect(page.getByText('Waiting for you')).toBeVisible(); await expect(page.locator('pre.prompt-box')).toContainText('PAGE TEXT')
+    await page.getByLabel('Model reply').fill('not json'); await page.getByRole('button', { name: 'Check reply and continue' }).click()
+    await expect(page.getByText('That reply was not accepted')).toBeVisible()
+    for (let i = 0; i < 8; i++) {
+      if (await page.getByText('Facts table').first().isVisible().catch(() => false)) break
+      await page.getByRole('button', { name: /Fixture: fill in a canned reply/ }).click(); await page.getByRole('button', { name: 'Check reply and continue' }).click(); await page.waitForTimeout(150)
+    }
+    await expect(page.getByRole('heading', { name: 'Facts table' })).toBeVisible()
+  })
+  test('presets: edit, save, reset; no native controls', async ({ page }) => {
+    await page.goto('/#/studio'); await page.waitForSelector('h1')
+    await page.getByRole('button', { name: 'Edit' }).first().click(); await page.getByLabel('Tone', { exact: true }).fill('Edited tone here'); await page.getByRole('button', { name: 'Save preset' }).click()
+    await expect(page.getByText('Edited tone here')).toBeVisible(); await expect(page.getByRole('button', { name: /Reset to starter/ })).toBeVisible()
+  })
+  test('no native form controls in the DOM on any new screen', async ({ page }) => {
+    for (const r of ['new', 'settings', 'studio', 'project/research?n=crime', 'project/script?n=crime']) { await page.goto(`/#/${r}`); await page.waitForSelector('h1')
+      expect(await page.locator('select, input[type=checkbox]:not([aria-hidden=true]), input[type=radio]:not([aria-hidden=true]), input[type=date], input[type=range]').count(), r).toBe(0) }
+  })
+})

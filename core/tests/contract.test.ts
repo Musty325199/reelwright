@@ -1,7 +1,8 @@
 // Pins every adapter's REQUEST to what the official docs say (read 2026-12-21/22; URLs are in each adapter file's header comment).
 // These are mock-based: they prove we send what the docs describe, not that a live API accepts it.
 import { describe, expect, it } from 'vitest'
-import { makeWorld } from './world'
+import { gemini, pexelsVideo, ProviderError } from '../src'
+import { CHAINS, makeWorld } from './world'
 
 const body = (r?: { init?: RequestInit }) => JSON.parse(String(r?.init?.body))
 const hdr = (r: { init?: RequestInit } | undefined, k: string) => (r?.init?.headers as Record<string, string> | undefined)?.[k]
@@ -34,7 +35,7 @@ describe('request contracts', () => {
   it('Gemini: POST v1beta generateContent, x-goog-api-key, maxOutputTokens, responseJsonSchema when a schema is given', async () => {
     const w = makeWorld(); await w.router().run('llm', { prompt: 'p', system: 's', jsonSchema: { type: 'object' } })
     const req = w.requests.find((x) => x.id === 'gemini')!
-    expect(req.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent'); expect(hdr(req, 'x-goog-api-key')).toBe('k')
+    expect(req.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'); expect(hdr(req, 'x-goog-api-key')).toBe('k')
     expect(body(req)).toMatchObject({ systemInstruction: { parts: [{ text: 's' }] }, contents: [{ role: 'user', parts: [{ text: 'p' }] }], generationConfig: { maxOutputTokens: 2048, responseMimeType: 'application/json', responseJsonSchema: { type: 'object' } } })
   })
   it('Groq: max_completion_tokens (max_tokens is deprecated), openai/gpt-oss-20b', async () => {
@@ -56,20 +57,20 @@ describe('request contracts', () => {
   it('GitHub Models is gone from the chain (retired 2026-07-30)', () => {
     const ids = makeWorld().router(); return ids.status().then((s) => expect(s.some((x) => /github_models/.test(x.id))).toBe(false))
   })
-  it('Pexels: /v1/videos/search (old /videos/ is deprecated), Authorization header, per_page <= 80', async () => {
-    const { req } = await call('stock_video', { query: 'city', max: 500 }, 'pexels_video')
+  it('Pexels (disabled adapter, only reachable by passing it explicitly): /v1/videos/search, Authorization header, per_page <= 80', async () => {
+    const w = makeWorld(); await w.router({}, { stock_video: [pexelsVideo] }).run('stock_video', { query: 'city', max: 500 }); const req = w.requests.find((x) => x.id === 'pexels_video')!
     expect(req.url).toBe('https://api.pexels.com/v1/videos/search?query=city&per_page=80'); expect(hdr(req, 'authorization')).toBe('k')
   })
+  it('Pexels and Coverr are in no default chain (paused issuance / key by email)', () => {
+    const ids = Object.values(CHAINS).flat().map((a) => a.id); for (const x of ['pexels_video', 'pexels_image', 'coverr']) expect(ids).not.toContain(x)
+    expect(CHAINS.stock_video.map((a) => a.id)).toEqual(['pixabay_video', 'engine_graphics_video']); expect(CHAINS.stock_image.map((a) => a.id)).toEqual(['openverse', 'pixabay_image', 'engine_graphics_image'])
+  })
   it('Pixabay: key param, per_page >= 3', async () => {
-    const w = makeWorld(); w.modes.pexels_video = 'quota'; await w.router().run('stock_video', { query: 'x', max: 1 })
+    const w = makeWorld(); await w.router().run('stock_video', { query: 'x', max: 1 })
     expect(w.requests.find((x) => x.id === 'pixabay_video')!.url).toBe('https://pixabay.com/api/videos/?key=k&q=x&per_page=3')
   })
-  it('Coverr: x-api-key, urls=true', async () => {
-    const w = makeWorld(); w.modes.pexels_video = 'quota'; w.modes.pixabay_video = 'quota'; await w.router().run('stock_video', { query: 'x' })
-    const req = w.requests.find((x) => x.id === 'coverr')!; expect(req.url).toContain('https://api.coverr.co/videos?query=x'); expect(req.url).toContain('urls=true'); expect(hdr(req, 'x-api-key')).toBe('k')
-  })
   it('Openverse: /v1/images/ with license_type=commercial,modification, no key needed', async () => {
-    const { req } = await call('stock_image', { query: 'x' }, 'openverse', { PEXELS_API_KEY: undefined })
+    const { req } = await call('stock_image', { query: 'x' }, 'openverse')
     expect(req.url).toContain('https://api.openverse.org/v1/images/?q=x'); expect(req.url).toContain('license_type=commercial,modification')
   })
   it('GitHub dispatch: current API returns 200 + workflow_run_id (older: 204); both accepted; 2026-03-10 API version', async () => {
@@ -78,5 +79,24 @@ describe('request contracts', () => {
     const req = w.requests.find((x) => x.id === 'github_actions')!
     expect(req.url).toBe('https://api.github.com/repos/o/r/actions/workflows/render.yml/dispatches'); expect(hdr(req, 'x-github-api-version')).toBe('2026-03-10'); expect(body(req)).toMatchObject({ ref: 'main', inputs: { job_id: 'j', runner: 'github-hosted' } })
     w.dispatch204 = true; expect((await w.router().run<any, any>('render', { jobId: 'j' })).output.dispatched).toBe(true)
+  })
+})
+
+describe('Gemini retry (live check 2026-12-22: big Flash models answer 503 after ~38 s)', () => {
+  const ctxWith = (f: (n: number) => Promise<Response>) => { let n = 0; return { fetch: (async () => f(++n)) as unknown as typeof fetch, env: { GEMINI_API_KEY: 'k' }, now: () => 0, count: () => n } }
+  const ok = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }), { status: 200 })
+  it('retries once after a 503 and then succeeds', async () => {
+    const c = ctxWith(async (n) => (n === 1 ? new Response('{"error":{"status":"UNAVAILABLE"}}', { status: 503 }) : ok()))
+    const r = await gemini.call({ prompt: 'p' }, c, new AbortController().signal); expect(r.output.text).toBe('OK'); expect(c.count()).toBe(2)
+  })
+  it('gives up after the second 503 with a server error (router then fails over)', async () => {
+    const c = ctxWith(async () => new Response('x', { status: 503 })); await expect(gemini.call({ prompt: 'p' }, c, new AbortController().signal)).rejects.toMatchObject({ kind: 'server' }); expect(c.count()).toBe(2)
+  })
+  it('does not retry a 400 or a 500', async () => {
+    for (const status of [400, 500]) { const c = ctxWith(async () => new Response('x', { status })); await expect(gemini.call({ prompt: 'p' }, c, new AbortController().signal)).rejects.toBeInstanceOf(ProviderError); expect(c.count()).toBe(1) }
+  })
+  it('a network error keeps its cause code in the message', async () => {
+    const c = ctxWith(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } }) })
+    await expect(gemini.call({ prompt: 'p' }, c, new AbortController().signal)).rejects.toThrow(/UND_ERR_CONNECT_TIMEOUT/)
   })
 })

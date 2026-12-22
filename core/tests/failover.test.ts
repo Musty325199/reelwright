@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AllProvidersExhausted, type Capability, NoProviderConfigured, nextReset, runPipeline, type PipelineStep } from '../src'
+import { AllProvidersExhausted, pexelsVideo, type Capability, NoProviderConfigured, nextReset, runPipeline, type PipelineStep } from '../src'
 import { CHAINS, INPUT, MODES, makeWorld, type Mode } from './world'
 
 const CAPS = Object.keys(CHAINS) as Capability[]
@@ -107,15 +107,16 @@ describe('honest failure and quota reporting', () => {
     const st = await runPipeline(w.router(), [STEPS[2]], 'j5'); expect(st.status).toBe('failed'); expect(st.steps[0].error).toContain('returned an empty result')
   })
   it('quota is reported / estimated / unknown / none, and disabled or keyless providers say so', async () => {
-    const w = makeWorld(); const r = w.router({ COVERR_API_KEY: undefined })
+    const w = makeWorld(); const r = w.router()
     await r.run('stock_video', INPUT.stock_video); await r.run('search', INPUT.search); await r.run('stock_image', INPUT.stock_image); await r.run('tts', INPUT.tts)
     const by = Object.fromEntries((await r.status()).map((s) => [s.id, s]))
-    expect(by.pexels_video.quota).toMatchObject({ source: 'reported', remaining: 19000, limit: 20000 })
+    const px = w.router({}, { stock_video: [pexelsVideo] }); await px.run('stock_video', INPUT.stock_video)
+    expect((await px.status()).find((s) => s.id === 'pexels_video')!.quota).toMatchObject({ source: 'reported', remaining: 19000, limit: 20000 })
     expect(by.tavily.quota).toMatchObject({ source: 'estimated', remaining: 999, limit: 1000 })
     expect(by.openverse.quota.source).toBe('unknown'); expect(by.openverse.quota.remaining).toBeNull()
     expect(by.workers_ai.quota.source).toBe('unknown')
     expect(by.kokoro.quota.source).toBe('none')
-    expect(by.coverr.state).toBe('no_key')
+    expect(by.coverr).toBeUndefined()
     const off = await makeWorld().router({ GEMINI_TTS_CONFIRMED: undefined, PIPER_LICENSED_VOICES: undefined }).status()
     expect(off.find((s) => s.id === 'gemini_tts')).toMatchObject({ state: 'disabled', note: expect.stringContaining('confirmed') })
     expect(off.find((s) => s.id === 'piper')!.state).toBe('disabled')
@@ -127,7 +128,7 @@ describe('honest failure and quota reporting', () => {
   })
   it('stock results carry licence + attribution for the description credits', async () => {
     const w = makeWorld(); const v = await w.router().run<unknown, any[]>('stock_video', INPUT.stock_video)
-    expect(v.output[0]).toMatchObject({ license: 'Pexels License', attribution: 'Video by Ann on Pexels' })
+    expect(v.output[0]).toMatchObject({ license: 'Pixabay Content License', attribution: 'Video by Bob on Pixabay' })
     const i = await w.router().run<unknown, any[]>('stock_image', INPUT.stock_image)
     expect(i.output[0]).toMatchObject({ license: 'CC BY 4.0', creator: 'Cy' })
   })

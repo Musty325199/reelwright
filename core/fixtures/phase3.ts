@@ -19,9 +19,9 @@ const bq = {
   users: 'At its peak StreamNest had 2.4 million registered users.',
 }
 const filler = {
-  wire: 'Our correspondent covered the announcement from the press room, where reporters waited for a statement about the future of the product and the roadmap that investors had been promised during earlier funding rounds. Markets were quiet and the broader sector barely moved on the news throughout the afternoon.',
-  daily: 'Business Daily spoke to former customers who described the app as simple and cheerful, though several said the support queue grew slow in the final year. Industry observers argued that the pattern is familiar, with small teams building a loved product and then running short of patience and cash.',
-  blog: 'This post collects scattered notes from a long weekend of reading forum threads, old changelogs and archived screenshots. It is opinion, not reporting, and the author says so more than once. Readers should treat every figure here as a starting point for their own checking rather than an answer.',
+  wire: 'Our correspondent covered the announcement from the press room, where reporters waited for a statement about the future of the product and the roadmap that investors had been promised during earlier funding rounds. Markets were quiet and the broader sector barely moved on the news throughout the afternoon. A spokesperson for the buyer declined to comment further and said any questions about the transition should go through the usual investor channels.',
+  daily: 'Business Daily spoke to former customers who described the app as simple and cheerful, though several said the support queue grew slow in the final year. Industry observers argued that the pattern is familiar, with small teams building a loved product and then running short of patience and cash. One former contractor said the mood at the company changed quickly once the new owners started reviewing every recurring cost line by line.',
+  blog: 'This post collects scattered notes from a long weekend of reading forum threads, old changelogs and archived screenshots. It is opinion, not reporting, and the author says so more than once. Readers should treat every figure here as a starting point for their own checking rather than an answer. Where a number appears without a link, it is because the original post has since been deleted from the forum where it first appeared.',
 }
 export const BUSINESS: FixtureNiche = {
   topic: 'Why StreamNest collapsed after its sale',
@@ -69,8 +69,8 @@ const cq = {
   guard: 'Night guard Priya Anselm told investigators she left her post for twenty minutes.',
 }
 const cfill = {
-  court: 'This summary is compiled from the public docket for the matter and is provided for information only. It lists filings in the order received and does not include sealed exhibits. Readers seeking certified copies should apply to the clerk of the county court during ordinary office hours.',
-  local: 'The Harlow Creek Courier has followed the case since the first press conference outside the museum steps. Residents described a quiet town where the museum is a point of pride, and several said they now double check the locks on the community hall and library.',
+  court: 'This summary is compiled from the public docket for the matter and is provided for information only. It lists filings in the order received and does not include sealed exhibits. Readers seeking certified copies should apply to the clerk of the county court during ordinary office hours. Entries are updated by court staff and may lag behind hearings held that week; times shown are local to the courthouse and are not adjusted for daylight saving.',
+  local: 'The Harlow Creek Courier has followed the case since the first press conference outside the museum steps. Residents described a quiet town where the museum is a point of pride, and several said they now double check the locks on the community hall and library. The museum board has thanked volunteers for their patience and said the building will reopen to visitors once a review of its security arrangements is complete.',
 }
 export const TRUE_CRIME: FixtureNiche = {
   topic: 'The Harlow Creek astrolabe theft',

@@ -24,6 +24,7 @@ jobs:
             core/package-lock.json
       - run: node scripts/gen-tokens.mjs
       - run: node scripts/lint-tokens.mjs
+      - run: node scripts/lint-controls.mjs
       - run: python3 -I scripts/contrast.py > /dev/null
       - run: npm ci
         working-directory: core

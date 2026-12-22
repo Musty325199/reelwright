@@ -1,6 +1,7 @@
 /* Re-read from official references on 2026-12-22:
  *  Gemini      https://aistudio.google.com/api-reference/generate-content  (ai.google.dev redirects here). POST v1beta/models/{model}:generateContent, header x-goog-api-key,
  *              body contents/systemInstruction/generationConfig.maxOutputTokens/responseMimeType/responseJsonSchema. gemini-2.5-* are DEPRECATED; model is env-configurable.
+ *  2026-12-22 live check with a real key: ListModels works; gemini-3.8/3.7/3.5-flash returned 503 "high demand" (one after 38 s); gemini-3.5-flash-lite and gemini-3.1-flash-lite answered in <1 s; gemini-2.5-flash is 404 for new keys. Default = gemini-3.5-flash-lite; the adapter retries once on a hang or 503.
  *  Groq        https://console.groq.com/docs/api-reference#chat-create  max_completion_tokens (max_tokens deprecated); headers x-ratelimit-*-requests = per DAY; retry-after on 429
  *  OpenRouter  https://openrouter.ai/docs/api-reference/chat-completion  max_completion_tokens; error {error:{code,message}}. Free model ids rotate: no default, pick from /collections/free-models
  *  Workers AI  https://developers.cloudflare.com/workers-ai/get-started/rest-api/ + /models/gpt-oss-20b/ + /platform/pricing/ : messages+max_tokens confirmed; response field not documented (parse accepts two shapes); some models are paid-only
@@ -14,13 +15,13 @@ const oaiParse = (model: string) => (j: any): LlmOut => ({ text: String(j.choice
 
 // Model names change often; all are overridable by env. Defaults are unverified against live APIs until keys exist (Phase 3 smoke test).
 export const gemini = httpAdapter<LlmIn, LlmOut>({
-  id: 'gemini', label: 'Gemini', capability: 'llm', envKeys: ['GEMINI_API_KEY'], timeoutMs: 60_000,
+  id: 'gemini', label: 'Gemini', capability: 'llm', envKeys: ['GEMINI_API_KEY'], timeoutMs: 100_000, retry: { perAttemptMs: 45_000, backoffMs: 2_000 },
   limitHint: { limit: 20, period: 'day', tz: 'pacific', note: 'free text limits are not published on the docs page; learn from 429s. Free-tier prompts may be used by Google: public content only' },
   build: (i, env) => {
-    const model = env.GEMINI_MODEL ?? 'gemini-3.8-flash'
+    const model = env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite'
     return { url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, init: { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! }, body: JSON.stringify({ ...(i.system ? { systemInstruction: { parts: [{ text: i.system }] } } : {}), contents: [{ role: 'user', parts: [{ text: i.prompt }] }], generationConfig: { maxOutputTokens: i.maxTokens ?? 2048, ...(i.jsonSchema ? { responseMimeType: 'application/json', responseJsonSchema: i.jsonSchema } : {}) } }) } }
   },
-  parse: (j, _i, env) => ({ text: (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join(''), model: env.GEMINI_MODEL ?? 'gemini-3.8-flash' }),
+  parse: (j, _i, env) => ({ text: (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join(''), model: env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite' }),
 })
 export const groq = httpAdapter<LlmIn, LlmOut>({
   id: 'groq', label: 'Groq', capability: 'llm', envKeys: ['GROQ_API_KEY'], timeoutMs: 45_000,

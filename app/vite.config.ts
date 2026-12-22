@@ -2,9 +2,14 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { fileURLToPath } from 'node:url'
+
+const core = (p: string) => fileURLToPath(new URL(`../core/${p}`, import.meta.url))
 
 export default defineConfig({
   base: process.env.BASE_PATH ?? '/',
+  resolve: { alias: { '@core': core('src/index.ts'), '@fixtures': core('fixtures/phase3.ts') } },
+  server: { fs: { allow: ['..'] } },
   plugins: [
     react(),
     tailwindcss(),

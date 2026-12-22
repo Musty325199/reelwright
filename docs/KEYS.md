@@ -26,8 +26,6 @@ Never paste a key into chat. Never commit `.env`. The browser app never receives
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | OpenRouter (model id must end in `:free`) | optional | yes | no | yes |
 | `CF_ACCOUNT_ID`, `CF_API_TOKEN` | Cloudflare Workers AI | optional | yes | no | not needed (Worker has a native AI binding) |
 | `PIXABAY_API_KEY` | Pixabay (video + images) | recommended | yes | yes | yes |
-| `COVERR_API_KEY` | Coverr (video; by email request) | optional | yes | yes | yes |
-| `PEXELS_API_KEY` | Pexels | **cannot be created right now** (see below) | yes | yes | yes |
 | `OPENVERSE_TOKEN` | Openverse (works without it) | optional | yes | no | yes |
 | `GH_DISPATCH_TOKEN`, `GH_REPO`, `GH_REF` | GitHub: start render runs | Phase 5 | yes | **no** (it is the caller's secret) | yes |
 
@@ -49,8 +47,7 @@ Order is by how much Phase 3 needs: something to search, something to write, the
 | 7 | **Exa** | Pricing page: "No payment method required" | Not stated (sign-up page could not be read; dashboard returned 429) | Not stated | |
 | 8 | **Firecrawl** | "no credit card required" | Not stated | Not stated | Sign-in with email, GitHub, ChatGPT or Google. |
 | 9 | **Diffbot** | "No credit card required" | Not stated | Not stated | Form asks name, role and use case; email activation. |
-| 10 | **Coverr** | Not stated | Not stated | Not stated | Keys are requested by email. The demo tier needs one app-level "Videos by Coverr" link. |
-| - | **Pexels** | - | - | - | **Their page says: "New API key issuance is currently paused and cannot be requested."** Nothing to sign up for. Stock video is Pixabay, then Coverr, then engine graphics. |
+| - | **Removed: Pexels, Coverr** | | | | Pexels: "New API key issuance is currently paused and cannot be requested." Coverr: key only by emailing the company. Both break the rule "instant self-serve, no card, no email", so neither is in any chain (Pexels adapter kept, disabled; Coverr deleted). |
 
 ## Run the smoke test
 

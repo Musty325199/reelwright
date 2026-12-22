@@ -19,7 +19,7 @@ export const geminiTts: Adapter<TtsIn, TtsOut> = {
   id: 'gemini_tts', label: 'Gemini TTS', capability: 'tts', envKeys: ['GEMINI_API_KEY'],
   enabled: (env) => env.GEMINI_TTS_CONFIRMED === '1', disabledReason: 'Off until the free-tier TTS limits are confirmed',
   async call(i, ctx, signal) {
-    const model = ctx.env.GEMINI_TTS_MODEL ?? 'gemini-3.8-flash-tts'; const parts: TtsOut['parts'] = []; let t = 0; const rate = 24000
+    const model = ctx.env.GEMINI_TTS_MODEL ?? 'gemini-3.1-flash-tts-preview'; const parts: TtsOut['parts'] = []; let t = 0; const rate = 24000
     for (const text of i.parts) {
       const res = await ctx.fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': ctx.env.GEMINI_API_KEY! }, body: JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: i.voice ?? 'Kore' } } } } }) })
       if (!res.ok) throw await errorFromResponse(res, 'Gemini TTS', ctx.now())

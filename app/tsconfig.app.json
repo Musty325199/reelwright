@@ -19,8 +19,9 @@
     /* Linting */
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "erasableSyntaxOnly": true,
+    "erasableSyntaxOnly": false,
+    "paths": { "@core": ["../core/src/index.ts"], "@fixtures": ["../core/fixtures/phase3.ts"] },
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src", "../core/src", "../core/fixtures"]
 }

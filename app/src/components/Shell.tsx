@@ -1,7 +1,7 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import * as Dialog from '@radix-ui/react-dialog'
-import { FolderOpen, Plus, Radio, PackageCheck, Palette, MoreHorizontal, Gauge, Settings, WifiOff, Info, ChevronRight } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { ArrowLeft, FolderOpen, Plus, Radio, PackageCheck, Palette, MoreHorizontal, Gauge, Settings, WifiOff, Info, ChevronRight } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 const TABS = [
   { to: '/', label: 'Projects', icon: FolderOpen, end: true },
@@ -11,15 +11,18 @@ const TABS = [
   { to: '/studio', label: 'Studio', icon: Palette },
 ]
 
-export function Header({ title, kicker }: { title: string; kicker?: string }) {
+export function Header({ title, kicker, back }: { title: string; kicker?: string; back?: string }) {
   const [open, setOpen] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
   const nav = useNavigate()
   const go = (to: string) => { setOpen(false); nav(to) }
+  useEffect(() => { const f = () => setScrolled(window.scrollY > 6); f(); window.addEventListener('scroll', f, { passive: true }); return () => window.removeEventListener('scroll', f) }, [])
   return (
-    <header className="flex items-end justify-between gap-3 px-4 pt-[calc(var(--safe-t)+20px)] pb-3 md:px-8">
-      <div className="min-w-0">
-        {kicker && <p className="label-caps mb-1">{kicker}</p>}
-        <h1 className="text-[length:clamp(1.75rem,7vw,2.25rem)] font-extrabold truncate">{title}</h1>
+    <header className={`topbar ${scrolled ? 'topbar-compact' : ''}`}>
+      {back && <Link to={back} className="btn quiet !min-h-12 !w-12 !p-0 shrink-0" aria-label="Back"><ArrowLeft size={22} aria-hidden /></Link>}
+      <div className="min-w-0 flex-1">
+        {kicker && <p className="label-caps topbar-kicker">{kicker}</p>}
+        <h1 className="topbar-title truncate">{title}</h1>
       </div>
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Trigger className="btn quiet !min-h-12 !w-12 !p-0" aria-label="More: providers, settings, about"><MoreHorizontal /></Dialog.Trigger>

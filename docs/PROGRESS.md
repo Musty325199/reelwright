@@ -38,7 +38,14 @@ Legend: [x] done and verified by running it, [~] in progress (only one), [ ] lef
 - [x] Contract tests pin each request to the docs; 123 tests passing; doc URL + date in each adapter header and in LIMITS.md
 - [x] Manual LLM mode: exact prompt + schema shown, reply pasted and validated, job resumes from cache without repeating searches/fetches (tested: round trip, 1 auto-repair then manual, manual-on)
 
-## Phase 3: Niche profiles, research, facts (core done on fixtures; UI screens + real run pending)
+## Phase 3: Niche profiles, research, facts (core + screens done on fixtures; real run pending your keys)
+- [x] Screens (WebKit 320/390/430, light + dark, 97 tests): Research + facts ledger (quote highlighted, evidence disclosure), "What could be wrong" (disputes side by side, thin/syndicated/missing/rejected), People with legal status, Script approval (flagged-sentence view, per-sentence problems, inline edit re-runs the check, named-unconvicted review checkboxes, approve blocked with reason), Manual model paste screen (prompt copy, reply validation, resume), Studio presets editor. All run the REAL core code on labelled fixtures
+- [x] Custom controls (Radix Dialog/Switch/Checkbox/RadioGroup; restyled real input/textarea; hidden file input behind button); scripts/lint-controls.mjs in CI; no native select/checkbox/radio in the DOM (tested)
+- [x] Sticky top bar with back button, compacts on scroll, safe-area aware
+- [ ] Bottom tab bar still the Phase 1 design (raised New button); more polish pending your review on device
+- [ ] Niche generator UI (generate a profile from a topic) not built; core prompt exists
+- Bugs the screenshots found and fixed: disabled approve button looked active; witness shown as "say alleged"; Title Case on segmented labels; blank gap while script loaded; 84 px horizontal overflow at 320 px (grid column stretched by no-wrap chips); fixture pages under 500 chars all flagged "thin"
+- Test-method bug found: overflow was measured before the page settled, so a real overflow passed; now measured after network idle
 - [x] (core) Niche profile schema, generator prompt, 3 starter presets as editable data, save/override/remove. [ ] editor UI not built
 - [x] Fetch capability (direct, Tavily extract, Exa contents, Firecrawl scrape)
 - [x] Claims extracted WITH verbatim quote; confirmed only when anchors AND the claim's own words co-occur in 2 independent origin groups (syndication check). Fixture-tested, mutation-checked
@@ -51,15 +58,48 @@ Legend: [x] done and verified by running it, [~] in progress (only one), [ ] lef
 ## Keys and smoke test (your request)
 - [x] docs/KEYS.md: exact variable names, where each goes (.env / GitHub secrets / Worker secrets), sign-up facts read from provider pages (gaps marked as not stated)
 - [x] .env.example and `npm run smoke` (one call per adapter, masks secrets, never dispatches a render); list mode and masking verified with a FAKE key
-- [ ] You create keys; I then run the smoke test and fix mismatches (Exa/Firecrawl/Gemini 429 bodies, OpenRouter headers, Workers AI field, Gemini auth-key header)
+- [~] Keys: Gemini works (smoke PASS, see below). Tavily, Groq, Pixabay pending. I then run the smoke test and fix mismatches (Exa/Firecrawl/Gemini 429 bodies, OpenRouter headers, Workers AI field, Gemini auth-key header)
 
-## Phase 6 additions (from you, 2026-12-22)
-- [ ] Beats carry intent tags (reveal_number, timeline, map, document, quote, comparison, list, location, stock_mood, text_only); engine picks scene component from intent + style profile
-- [ ] Transitions chosen by meaning (hard cut on impact, whip on time jump, zoom into documents), not rotation
-- [ ] Scene libraries as data: business/tech collapse (ported), true crime (timeline, pin map, case-file/document cards, redactions, evidence board, clipping, message card, waveform, moody stock, grain), one lifestyle/education
-- [ ] Quality gate: same layout/transition twice in a row, >8 s with no visual change, variety score, contact sheet
-- [ ] True-crime safety enforcement (court records/reliable reporting, "alleged", no invented dialogue/scenes, no graphic content, no real victim/suspect photos, flag unconvicted named people for review)
-- [ ] Phase 5: 20 s test, frames + variety report, ask you what feels dull before Phase 6 (no quality claims)
+## Phase 6 SPEC (from you, 2026-12-22; supersedes every earlier Phase 6 / image note)
+Goal: videos that look made for their niche, with real imagery and footage; charts/diagrams only as support; long form driven by pictures and clips cut to narration.
+**1 Edit decisions from the script**
+- [ ] Beat intent tags: reveal_number, timeline, map, document, quote, comparison, list, location, stock_mood, text_only + media intents illustrate, mood, evidence, place, object, person, footage; engine picks scene component from intent + style profile
+- [ ] Transitions by meaning from a rules table (hard cut on impact, whip on time jump, zoom into documents, match cut between similar shapes); never random; never the same twice in a row
+- [ ] Different slow camera move per beat, exit blur, shakes on big numbers, generated SFX tied to visuals, quiet beats before reveals, music level from style profile
+**2 Image and clip scene types**
+- [ ] Full-bleed photo + Ken Burns + palette grade; photo + caption bar; split screen photo/clip + text; layered cutout/parallax; quick B-roll cutaway sequences timed to narration; full-frame clip (trim, crop, zoom, grade, captions, narration over); picture-in-picture clip with frame; newspaper-style and document cards (original layouts, quoted headline + "Source: X", no copied mastheads); evidence board from my photos; image + screenshot/document card; beat-synced zooms into a detail
+**3 Sources**
+- [ ] Source modes per project, shown clearly: Safe (licensed only: Pixabay, Openverse, Wikimedia Commons, public-domain archives, other verified self-serve) and Standard = DEFAULT (licensed + my uploads)
+- [ ] Upload slot on every scene (real file input behind custom button; iPhone photos + videos). Images: Ken Burns, grade, captions, crops, timing. Clips: trim in/out, crop to format, zoom, grade, mute/duck own audio, captions. Also offers licensed results for the same scene
+- [ ] Upload handling: in-browser compress/downscale of big iPhone video, progress, resume after dropped connection; VERIFY free storage + upload limits of chosen storage (Supabase or other) from current official docs into LIMITS.md; delete uploads after project or on command; never commit uploads
+- [ ] Never auto-fetch/scrape photos of real people (people photos only from my uploads; otherwise upload prompt, name card, quote card or silhouette). Never scrape screenshots of copyrighted sites/products/other channels' clips (offer redrawn/simplified UI scenes or my uploads)
+- [ ] Up to 3 licensed candidates (images + clips) per beat; I pick or replace
+- [ ] Labels not blocks: every image/clip labelled in the contact sheet (licensed, public domain, user-supplied); no refusal of my uploads, no legal lectures in the UI
+- [ ] Credits: licensed assets' source/creator/license auto-added to description; user media listed as "supplied by the channel"
+- [ ] Optional image generation: check Cloudflare Workers AI and others from current official docs (no card, no email, self-serve); verify terms; label every generated image; remind me to switch on YouTube AI disclosure when it looks realistic
+- [ ] Provider rule: only instant self-serve free providers, no card, no email approval
+**4 Niche scene libraries (data, driven by style profile)**
+- [ ] Business/tech collapse (ported from reference engine: timelines, counters, charts, quote cards, stamps, comparisons)
+- [ ] True crime (timeline, case-file/document cards, redactions, evidence board, message/transcript card, waveform, stylized region maps with pins from public-domain Natural Earth, labelled schematic for street level, moody licensed stock, grain)
+- [ ] Education/habit-science (step cards, diagrams, before/after, analogies, labelled illustrations)
+- [ ] Other niches: generic components + image/clip scenes styled by project palette/fonts; new libraries addable as data
+**5 True-crime rules**
+- [x] (core, fixtures) every claim/quote maps to a fetched source row; named people carry legal status; unconvicted must be "alleged" or approval is blocked; unconvicted named people flagged for my review; imagined scenes / graphic words / unsourced dialogue blocked (keyword best-effort)
+- [ ] Stock searches never include person-related queries (query filter, to build in Phase 5/6)
+**6 Quality gate**
+- [ ] Flag same layout or transition twice in a row; flag >8 s with no visual change, image or clip; report share of video with real imagery/footage + variety score + contact sheet; media label table shipped with the package
+**7 Delivery and testing**
+- [ ] Phase 5: 20-second test with real images, B-roll and ONE uploaded video clip (not only graphics), true-crime fixture topic; show frames; ask me what looks generic before Phase 6 continues. No quality claims: show frames, variety report, contact sheet
+- [ ] App screens for this phase checked at 320/390/430 in light + dark in WebKit
+- [ ] Keep this list and docs/LIMITS.md updated
+
+## Source candidates (checked 2026-12-22 by page reader; awaiting your decision before any adapter)
+- Wikimedia Commons: no key; CC BY / CC BY-SA / CC0 / PD only (NC not allowed). Attribution + share-alike apply per file; people and trademark limits; needs a meaningful User-Agent. Usable with per-file licence capture.
+- NASA: general "not copyrighted" but guidelines sit under NON-COMMERCIAL heading; editorial non-promotional use OK; no logos/insignia, no implied endorsement, identifiable people and third-party items need care. Conditional. API key page could not be read.
+- Internet Archive: terms and API docs unreadable (404/empty). Unverified, not added.
+- Library of Congress free-to-use: commercial use not stated on page. Per-item check. Not added.
+- Unsplash: commercial use OK, but app must hotlink, report downloads and credit photographer; api terms bind "Developer Apps". Not added, needs your call.
+- Pixabay: basic key needs login; full-resolution fields (fullHDURL etc.) need extra approval, which breaks the no-approval rule for those fields.
 
 ## Phases 4-9
 - [ ] 3 Niche profiles, research, facts table
