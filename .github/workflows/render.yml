@@ -49,17 +49,16 @@ jobs:
         env:
           CLIP_URL: ${{ inputs.clip_url }}
         run: if [ -n "$CLIP_URL" ]; then echo "::add-mask::$CLIP_URL"; fi
-      - name: Stand-in clip for a technical test (generated here, nothing third-party)
+      - name: Stand-in clip (technical test jobs only; any other job is refused with exit 6)
         env:
           CLIP_URL: ${{ inputs.clip_url }}
           JOB: ${{ inputs.job }}
         run: |
-          D=$(dirname "$JOB")
-          if [ -z "$CLIP_URL" ] && [ ! -f "$D/local/clip.mp4" ] && node -e "process.exit(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).technical_test?0:1)" "$JOB"; then
-            mkdir -p "$D/local"
-            ffmpeg -hide_banner -loglevel error -f lavfi -i "testsrc2=s=1080x1920:r=30:d=8" -f lavfi -i "sine=frequency=330:duration=8" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$D/local/clip.mp4"
-            echo "Technical test: the clip slot uses a generated test pattern, not a real clip."
-          fi
+          cd core
+          set +e
+          npx tsx scripts/standin-clip.ts "../$JOB"
+          c=$?
+          if [ "$c" = 6 ]; then echo "Not a technical test, so no stand-in clip. The render will refuse an empty clip slot."; elif [ "$c" != 0 ]; then exit $c; fi
       - name: Render
         env:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}

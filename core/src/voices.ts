@@ -7,6 +7,6 @@ export const OFFERED_VOICES: VoiceOption[] = [
 ]
 /** Samples that exist but are not offered. */
 export const HELD_BACK_VOICES = ['af_nicole', 'bf_emma', 'bm_george', 'bm_fable']
-/** Per-channel default voice. null = the owner has not chosen one yet; the app then makes the user pick and nothing is guessed. */
-export const CHANNEL_DEFAULT_VOICE: Record<string, string | null> = { 'went-dark': null }
+/** Per-channel default voice. went-dark: af_heart is PROVISIONAL (owner, 2026-12-22: docs grade A, the only evidence so far; to be changed after comparing). null = not chosen: the app makes the user pick. */
+export const CHANNEL_DEFAULT_VOICE: Record<string, string | null> = { 'went-dark': 'af_heart' }
 export const isOffered = (id: string) => OFFERED_VOICES.some((v) => v.id === id)

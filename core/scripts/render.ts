@@ -60,7 +60,10 @@ let clipFile: string | undefined
 if (job.clip) {
   const local = resolve(jobDir, job.clip.file ?? 'local/clip.mp4')
   if (process.env.CLIP_URL) { clipFile = join(work, 'clip_dl.mp4'); try { await dl(process.env.CLIP_URL, clipFile); log('clip downloaded at render time (address not logged)') } catch { clipFile = undefined; log('clip download failed') } }
-  else if (existsSync(local)) clipFile = local
+  else if (existsSync(local)) {
+    if (existsSync(join(dirname(local), 'clip.standin')) && !job.technical_test) { console.error('Refused: the clip in the clip slot is a generated test pattern (stand-in), which only a technical test may use. Supply your own clip or choose "use a drawn card" in the shot review.'); process.exit(6) }
+    clipFile = local
+  }
 }
 const scenes: Scene[] = planScenes(job.sentences, { format: fmt, topic: job.topic, durations, gap, avoidNames: job.avoidNames })
 const intents = job.sentences.map((s, i) => intentFor(s.text, i, { topic: job.topic, avoidNames: job.avoidNames, clipSlot: i === clipSentence }))
@@ -126,7 +129,8 @@ for (const sc of scenes) {
 
 log('shots ready')
 const placeholders = choices.filter((c) => c.placeholder)
-if (placeholders.length && !flag('allow-placeholders')) { console.error(`Refused: ${placeholders.length} shot(s) still show a placeholder (sentence ${[...new Set(placeholders.map((c) => c.sentence + 1))].join(', ')}). Upload a file for each, or choose "use a drawn card" in the shot review.`); process.exit(5) }
+// --allow-placeholders is honoured for technical tests only
+if (placeholders.length && !(flag('allow-placeholders') && job.technical_test)) { console.error(`Refused: ${placeholders.length} shot(s) still show a placeholder (sentence ${[...new Set(placeholders.map((c) => c.sentence + 1))].join(', ')}). Upload a file for each, or choose "use a drawn card" in the shot review.`); process.exit(5) }
 // 6. one segment per scene. Stills and stock clips get a slow move; the same move never runs twice in a row. Cards have their own motion.
 const W = spec.width, H = spec.height, FPS = spec.fps
 const enc = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-an']

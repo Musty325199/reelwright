@@ -245,3 +245,11 @@ Goal: videos that look made for their niche, with real imagery and footage; char
 - [x] Voice shortlist: picker offers af_heart, af_bella, am_michael, am_fenrir (`core/src/voices.ts`). **Default voice for Went Dark: not set, the request left the name blank.**
 - [x] Cloud test render, once per caption style: runs 51163303713 (plain) and 51163334685 (editorial), job test20, both success; contact sheets rebuilt from each run's own choices.json and video.mp4 (app/shots/cloud-contact-*.png). Earlier attempts: 51162966465 and 51163000699 refused (clip slot empty in the cloud), fixed with a generated stand-in clip for technical tests.
 - [x] Find topics: core/src/topics.ts, scripts/topics.ts, app screen project/topics (saved live batch for Went Dark). Ranks SOURCING only. Live use: 3 batches x 12 Tavily searches = 36 searches and 3 model requests while tuning (wire releases and video sites were wrongly counted in batch 1, fixed; batch 3 saved the raw hits so re-scoring is offline). vidIQ never called.
+
+## Round 9
+- [x] Test outputs published for phone review: release test-outputs-2026-12-22 on the public repo (2 cloud mp4s, caption sheets, 2 contact sheets). publish_release stays default off.
+- [x] Test-pattern guard: scripts/standin-clip.ts (technical tests only, exit 6 otherwise), render.ts refuses the stand-in clip in a real job (exit 6), --allow-placeholders honoured for technical tests only, real job with empty clip slot exits 5. Tests: core/tests/guard.test.ts (6).
+- [x] docs/PHONE_VS_LAPTOP.md (literal table).
+- [x] docs/SETUP.md rewritten; private-repo release test passed (run 51172422070; anonymous 404, authenticated download valid). iPhone Safari save: untested.
+- [ ] NOT BUILT: Worker, job store, app screens that start jobs, research/script/topics workflows in the private repo, approval that reaches the job record. Laptop-off is not achievable until these exist and pass on the phone.
+- Default voice for Went Dark: af_heart (provisional, owner will change after comparing).
