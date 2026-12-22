@@ -1,0 +1,48 @@
+name: render
+# Start from GitHub: Actions -> render -> Run workflow. Public repo, so the runner is free.
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Path to the job file'
+        default: 'jobs/test20/job.json'
+        required: true
+      tts:
+        description: 'Voice engine (kokoro, silent)'
+        default: 'kokoro'
+        required: true
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: core/package-lock.json }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install ffmpeg and espeak-ng
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg espeak-ng
+      - name: Install Kokoro
+        if: inputs.tts == 'kokoro'
+        run: pip install -q -U kokoro-onnx soundfile
+      - name: Cache Kokoro model files
+        if: inputs.tts == 'kokoro'
+        uses: actions/cache@v4
+        with: { path: jobs/models, key: kokoro-model-files-v1.1 }
+      - run: cd core && npm ci
+      - name: Render
+        env:
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: |
+          cd core && npx tsx scripts/render.ts ../${{ inputs.job }} --tts ${{ inputs.tts }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: render-output
+          path: |
+            jobs/**/out/video.mp4
+            jobs/**/out/credits.txt
+            jobs/**/out/manifest.json
+          retention-days: 7

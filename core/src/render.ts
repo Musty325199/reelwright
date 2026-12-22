@@ -69,7 +69,7 @@ export function toAss(scenes: Scene[], format: RenderFormat): string {
   const { width, height } = FORMATS[format]; const size = format === 'short' ? 74 : 56; const margin = format === 'short' ? 360 : 90
   const head = `[Script Info]\nScriptType: v4.00+\nPlayResX: ${width}\nPlayResY: ${height}\nWrapStyle: 2\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Cap,Arial,${size},&H00FFFFFF,&H000000FF,&H00000000,&H96000000,1,0,0,0,100,100,0,0,1,5,1,2,60,60,${margin},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
   const esc = (s: string) => s.replace(/\\/g, '').replace(/[{}]/g, '').replace(/\n/g, ' ')
-  return head + scenes.flatMap((s) => s.captions).map((c) => `Dialogue: 0,${ts(c.start)},${ts(c.end)},Cap,,0,0,0,,${esc(c.text)}`).join('\n') + '\n'
+  return head + [...new Map(scenes.flatMap((s) => s.captions).map((c) => [`${c.start}|${c.end}|${c.text}`, c] as const)).values()].map((c) => `Dialogue: 0,${ts(c.start)},${ts(c.end)},Cap,,0,0,0,,${esc(c.text)}`).join('\n') + '\n'
 }
 
 /** The credits that go in the video description: one line per stock asset used, plus the user's own clip. */

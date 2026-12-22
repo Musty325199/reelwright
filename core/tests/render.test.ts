@@ -31,3 +31,13 @@ describe('render plan', () => {
     const t = creditsText(sc); expect(t.match(/Vault by Ann/g)?.length).toBe(1); expect(t).toContain('Owner clip: supplied by the channel owner')
   })
 })
+
+import { toAss as toAss2, planScenes as plan2 } from '../src/render'
+describe('captions are not repeated when a long sentence spans scenes', () => {
+  it('writes each caption line once', () => {
+    const sc = plan2([{ text: 'A long sentence about the quiet harbour that goes on for quite a while so that it splits.' }], { format: 'short', topic: 'harbour', durations: [9] })
+    expect(sc.length).toBeGreaterThan(1)
+    const lines = toAss2(sc, 'short').split('\n').filter((l) => l.startsWith('Dialogue'))
+    expect(new Set(lines).size).toBe(lines.length)
+  })
+})
