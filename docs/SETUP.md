@@ -86,7 +86,8 @@ Tested with mocks and local tests (core 447 tests, app tests at 320, 390, 430 px
 **Not tested live (needs the accounts):**
 - Deploying with the workflow (KV find-or-create through Cloudflare's API, `wrangler deploy`, setting secrets, the workers.dev address).
 - The Worker running on Cloudflare with real KV (limits as stated above).
-- Every workflow in the private repo running (they have been written and parsed, not run): topics, research, script, approve, render, and the commit-back of the job files.
+- **Run live on 22 Dec (no keys needed):** in the private repo, `ping` (success), `job` with kind topics and no secrets (run 51184517087: stopped with "Missing Actions secret(s): TAVILY_API_KEY, GEMINI_API_KEY, GROQ_API_KEY" and committed that status back to `jobs/<id>/status.json`), and `approve` on a job that cannot be approved (refused in plain words, recorded). That proves checkout of both repos, `npm ci`, the runner, the missing-secret message and the commit-back.
+- **Not run:** research and script with real keys, and the whole `render` workflow (Kokoro, ffmpeg, release creation, release asset id written to status).
 - The scoped token and every permission name.
 - Saving the video from iPhone Safari or Android Chrome; uploading it to YouTube Studio from a phone.
 - Mobile GitHub website: adding secrets and starting workflows from a phone browser.
