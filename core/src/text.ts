@@ -6,7 +6,16 @@ export const norm = (s: string) => s
   .replace(/[\u2010\u2011\u2012]/g, '-')
   .replace(/\s*\[\s*(?:\d{1,3}|[a-z])\s*\]/gi, '') // footnote markers such as "[ 6 ]" or "[a]" in copied encyclopedia text
   .replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
-export const includesLiteral = (haystack: string, needle: string) => norm(needle).length > 0 && norm(haystack).includes(norm(needle))
+/** Page text from HTML often has a space before punctuation ("filing ."); that is an artefact of conversion, not a different wording. */
+const tight = (s: string) => norm(s).replace(/\s+([.,;:!?)\]”"'])/g, '$1').replace(/([(\[“"'])\s+/g, '$1').replace(/[\u00AD\u200B-\u200D\uFEFF]/g, '')
+/**
+ * A quote is literal when its words appear contiguously and in order in the page. Allowed differences, and only these: case, quote/dash style, footnote markers, runs of whitespace,
+ * a stray space before punctuation, and the quote's own final . , ; : (a model closes a clause that the page continues). Rearranged, dropped or added words never match.
+ */
+export const includesLiteral = (haystack: string, needle: string) => {
+  const n = norm(needle); if (!n.length) return false; const h = norm(haystack); if (h.includes(n)) return true
+  const tn = tight(needle).replace(/[.,;:]+$/, '').trim(); return tn.length > 0 && tight(haystack).includes(tn)
+}
 
 /** all anchors occur within `window` characters of the first anchor (stops a stray "2012" elsewhere on the page counting as support). An anchor matches literally or as an equivalent value ("$6.75 billion" = "6.751 billion dollars"). */
 export function anchorsCoOccur(text: string, anchors: string[], window = 400): boolean {

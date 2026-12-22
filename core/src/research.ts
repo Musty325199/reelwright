@@ -1,6 +1,8 @@
 import { AllProvidersExhausted, NoProviderConfigured, type Router } from './router'
 import { buildManualRequest, type ManualRequest } from './manual'
 import { parseModelJson, SCHEMAS, type SchemaName } from './schemas'
+import { resolvePeople } from './subjects'
+import { mergeNearDuplicates } from './merge'
 import { supports, includesLiteral, norm, numbersIn, overlap, registrableDomain, shingles } from './text'
 import { parseAnchor, scanValues, sameValue, type Value } from './values'
 import { classifySource, topicRelevance, pageFocus, pageKey, primaryQueries, isWikipediaCopy, wikipediaTitle, SOCIAL_DOMAINS, MAJOR_DOMAINS, PRIMARY_DOMAINS, MIN_USEFUL_CHARS, TIER_RANK, type Tier } from './sources'
@@ -19,7 +21,9 @@ export interface Fact {
   /** set when another source gives a different value for the same entity and metric */ dispute?: string
 }
 export type LegalStatus = 'convicted' | 'acquitted' | 'charged' | 'unconvicted' | 'unknown'
-export interface Person { name: string; role: string; legalStatus: LegalStatus; quote: string; sourceId: string }
+export interface Person { name: string; role: string; legalStatus: LegalStatus; quote: string; sourceId: string
+  /** other forms of the name that were merged into this entry */ aliases?: string[]; /** the exact wording of the status, e.g. "pleaded guilty (…); no sentence stated on the pages read" */ statusText?: string; sourceUrl?: string; statusDate?: string
+  /** every status sentence found, strongest first, each with its source, tier and date */ history?: { kind: string; sourceId: string; url: string; tier: string; date?: string; sentence: string }[] }
 export interface Rejected { claim: string; sourceId: string; reason: string }
 export interface Risk { kind: 'disputed' | 'low_quality' | 'missing_source' | 'unverified' | 'single_source' | 'syndicated' | 'thin_page' | 'rejected_claims' | 'fixture'; message: string; refs?: string[] }
 export interface FactsTable { topic: string; fixture: boolean; sources: Source[]; facts: Fact[]; people: Person[]; rejected: Rejected[]; fetchFailures: { url: string; reason: string }[]; disputes: Dispute[]; risks: Risk[] }
@@ -82,7 +86,7 @@ export interface Spread { providers: string[]; weights?: Record<string, number>;
 export interface ResearchOptions { topic: string; spread?: Spread; tiers?: Record<string, Tier>; primaryQueries?: boolean; urls?: string[]; maxSources?: number; fixture?: boolean; publishers?: Record<string, string>; jobId?: string; maxChars?: number }
 
 const EXTRACT_SYSTEM = 'Reply with ONE JSON object only, no markdown. You extract checkable claims from ONE web page. Copy quotes exactly. Never add facts, numbers, names or sources that are not in the page text. If unsure, omit the claim.'
-const claimPrompt = (src: Source, topic: string, max: number, n = 8) => `Topic: ${topic}\nsourceId: ${src.id}\nURL: ${src.url}\n\nExtract up to ${n} specific factual claims relevant to the topic from the PAGE TEXT below. For each claim give:\n- claim: one plain sentence\n- topic: a short key naming what the number/date is about (e.g. "sale price")\n- anchors: the exact strings (numbers, dates, key names) that appear in your quote\n- quote: ONE sentence copied word for word from the page\n- sourceId: "${src.id}"\nKeep every string short. Also list in "people" (at most 6) every named person with their role and legal status as stated on the page (convicted only if the page says convicted/found guilty/sentenced), each with the quote.\n\nPAGE TEXT\n"""\n${src.text.slice(0, max)}\n"""`
+const claimPrompt = (src: Source, topic: string, max: number, n = 8) => `Topic: ${topic}\nsourceId: ${src.id}\nURL: ${src.url}\n\nExtract up to ${n} specific factual claims relevant to the topic from the PAGE TEXT below. For each claim give:\n- claim: one plain sentence\n- topic: a short key naming what the number/date is about (e.g. "sale price")\n- anchors: the exact strings (numbers, dates, key names) that appear in your quote\n- quote: the SHORTEST stretch of one sentence (a single clause, under 200 characters) copied word for word from the page, containing every anchor. Never join two pieces with \"...\", never reorder, never leave out words in the middle\n- sourceId: "${src.id}"\nKeep every string short. Also list in "people" (at most 6) every named person with their role and legal status as stated on the page (convicted only if the page says convicted/found guilty/sentenced), each with the quote.\n\nPAGE TEXT\n"""\n${src.text.slice(0, max)}\n"""`
 
 function mkSource(n: number, url: string, title: string | undefined, text: string, kind: 'page' | 'snippet', o: ResearchOptions): Source {
   const c = classifySource(url, o.tiers); const thin = kind === 'page' && text.length < MIN_USEFUL_CHARS
@@ -179,6 +183,8 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
     const f: Fact = { id: `F${facts.length + 1}`, claim: c.claim, topic: c.topic, anchors: c.anchors, quote: c.quote, sourceId: src.id, url: src.url, reportedBy: label(src), status: 'unverified', support, issues: [], fixture: o.fixture, tier: src.tier }
     facts.push(f); candFact.set(ci, f)
   })
+  // near-duplicate claims (same values, entity and metric in different words) become one fact backed by every page that states it
+  { const { remap } = mergeNearDuplicates(facts); for (const [ci, f] of candFact) candFact.set(ci, remap.get(f) ?? f); facts.forEach((f, i) => { f.id = `F${i + 1}` }) }
   for (const f of facts) {
     const src = sources.find((s) => s.id === f.sourceId)!
     const counted = f.support.filter((s) => s.counts); const groups = new Set(counted.map((s) => s.group))
@@ -193,23 +199,9 @@ export async function runResearch(router: Router, ask: Ask, cache: ResearchCache
     else { f.status = 'unverified'; f.issues.push('The only page behind this is very short (paywall or partial page), so it is not counted as a source.') }
     for (const s of f.support) { const x = sources.find((z) => z.id === s.sourceId)!; if (x.thin && x.kind === 'page') { if (!f.issues.some((i) => i.includes('very short'))) f.issues.push(`${x.domain}: page text is very short, not counted as a source.`) } }
   }
-  // 5 people with conservative legal status: "convicted" must be stated in the quote
-  const people: Person[] = []
-  for (const { src, people: ps } of raw) for (const p of ps) {
-    if (!includesLiteral(src.text, p.quote) || !includesLiteral(p.quote, p.name)) continue
-    const stated = /\b(convicted|found guilty|sentenced|pleaded guilty|pled guilty)\b/i.test(p.quote)
-    const cleared = /\b(acquitted|cleared|not guilty|charges? (?:were )?dropped)\b/i.test(p.quote)
-    // A model answer of "unknown"/"charged" is raised to "convicted" only when the quote itself states a conviction or sentence and is about this person.
-    const status: LegalStatus = p.legalStatus === 'convicted' && !stated ? 'unconvicted' : stated && !cleared && (p.legalStatus === 'unknown' || p.legalStatus === 'charged') ? 'convicted' : p.legalStatus
-    const ex = people.find((x) => norm(x.name) === norm(p.name))
-    if (ex) { if (ex.legalStatus === 'convicted' && status !== 'convicted') ex.legalStatus = status; continue } // stricter status wins
-    people.push({ name: p.name, role: p.role, legalStatus: status, quote: p.quote, sourceId: src.id })
-  }
-  // A person is also "convicted" when a usable fact names them with a conviction/sentence stated in its own quote (never from a model's say-so alone).
-  for (const pe of people) if (pe.legalStatus !== 'convicted' && pe.legalStatus !== 'acquitted') {
-    const last = norm(pe.name).split(' ').pop()!
-    if (facts.some((f) => (f.status === 'confirmed' || f.status === 'single_source') && norm(`${f.claim}`).includes(norm(pe.name)) && norm(f.quote).includes(last) && /\b(convicted|found guilty|sentenced|pleaded guilty|pled guilty)\b/i.test(f.quote) && !/\b(acquitted|cleared|not guilty)\b/i.test(f.quote))) pe.legalStatus = 'convicted'
-  }
+  // 5 people: merged, subjects only, status from the sentence about that person (see people.ts)
+  const resolved = resolvePeople(raw.flatMap(({ src, people: ps }) => ps.filter((p) => includesLiteral(src.text, p.quote)).map((p) => ({ name: p.name, role: p.role, quote: p.quote, src }))), sources.filter((x) => !x.loose), facts)
+  const people: Person[] = resolved.people
   // 6 disputes + "what could be wrong"
   const disputes = [...findMeasureDisputes(cands, sources, candFact), ...findDisputes(cands, sources)]
     .filter((d, i, all) => { const k = (x: Dispute) => x.values.flatMap((v) => v.sources.map((z) => z.id)).sort().join(','); return all.findIndex((x) => k(x) === k(d)) === i })

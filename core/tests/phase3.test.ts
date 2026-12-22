@@ -149,7 +149,7 @@ describe('true crime fixture', () => {
   it('does not let the model call an accused person "convicted"', async () => {
     const t = await setup(TRUE_CRIME).run()
     expect(t.people.find((p) => p.name === 'Odalys Pemberton')!.legalStatus).toBe('convicted')
-    expect(t.people.find((p) => p.name === 'Tobias Wrenfield')!.legalStatus).toBe('unconvicted')
+    expect(t.people.find((p) => p.name === 'Tobias Wrenfield')!.legalStatus).toBe('charged') // charged and pleaded not guilty: never "convicted"
   })
   const mk = async () => { const t = await setup(TRUE_CRIME).run(); return { t, theft: byAnchor(t, 'October 14, 2021'), charge: byAnchor(t, 'July 1, 2022'), conv: byAnchor(t, 'June 9, 2022'), guard: byAnchor(t, 'twenty minutes') } }
   const c = (text: string, ids: string[]): ScriptSentence => ({ text, factIds: ids, kind: 'claim' })
