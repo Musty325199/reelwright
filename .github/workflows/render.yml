@@ -11,12 +11,16 @@ on:
         description: 'Optional: direct https link to your clip, fetched at render time (never committed). Leave empty for none.'
         default: ''
         required: false
+      publish_release:
+        description: 'Attach video, preview and credits to a release (in a private repo only the people with access can open it)'
+        type: boolean
+        default: false
       tts:
         description: 'Voice engine (kokoro, silent)'
         default: 'kokoro'
         required: true
 permissions:
-  contents: read
+  contents: write
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -54,9 +58,17 @@ jobs:
           name: render-output
           path: |
             jobs/**/out/video.mp4
+            jobs/**/out/preview.jpg
             jobs/**/out/credits.txt
             jobs/**/out/manifest.json
             jobs/**/out/choices.json
             jobs/**/out/shots.json
             jobs/**/out/contact.html
           retention-days: 7
+      - name: Attach to a release
+        if: inputs.publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          D=$(dirname ${{ inputs.job }})/out
+          gh release create "render-${{ github.run_id }}" "$D/video.mp4" "$D/preview.jpg" "$D/credits.txt" --title "Render ${{ github.run_id }}" --notes "Rendered from ${{ inputs.job }}. Credits are in credits.txt."

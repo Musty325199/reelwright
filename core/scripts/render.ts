@@ -10,7 +10,7 @@ const argv = process.argv.slice(2); const jobPath = resolve(argv.find((a) => !a.
 const flag = (n: string) => { const i = argv.indexOf(`--${n}`); return i < 0 ? undefined : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : 'true') }
 if (!existsSync(jobPath)) { console.error('usage: render.ts <job.json>'); process.exit(2) }
 interface Job { id: string; format: RenderFormat; topic: string; title?: string; technical_test?: boolean; sentences: (RenderSentence & { kind?: 'claim' | 'framing'; factIds?: string[] })[]
-  avoidNames?: string[]; clip?: { file?: string; sentence?: number; label?: string; trimStart?: number; cropX?: number; keepAudio?: boolean; duck?: number }; voice?: { engine?: string; name?: string }; approval?: { jobId: string; scriptHash: string } }
+  avoidNames?: string[]; uploads?: { sentence: number; file: string }[]; clip?: { file?: string; sentence?: number; label?: string; trimStart?: number; cropX?: number; keepAudio?: boolean; duck?: number }; voice?: { engine?: string; name?: string }; approval?: { jobId: string; scriptHash: string } }
 const job: Job = JSON.parse(readFileSync(jobPath, 'utf8')); const jobDir = dirname(jobPath); const outDir = join(jobDir, 'out'); const work = join(outDir, 'work')
 mkdirSync(work, { recursive: true })
 const T0 = Date.now(); const log = (...a: unknown[]) => console.log(`[render +${Math.round((Date.now() - T0) / 1000)}s]`, ...a)
@@ -64,7 +64,7 @@ const scenes: Scene[] = planScenes(job.sentences, { format: fmt, topic: job.topi
 const intents = job.sentences.map((s, i) => intentFor(s.text, i, { topic: job.topic, avoidNames: job.avoidNames, clipSlot: i === clipSentence }))
 
 // 5. choose a visual for every scene. Stock only when its own title/tags pass the relevance check; otherwise a labelled card.
-interface Choice { scene: number; sentence: number; text: string; mode: string; visual: string; why: string; query?: string; asset?: { id: string; title?: string; tags?: string[]; license: string; creator?: string; page?: string }; matched?: string[]; rejected: { title: string; reason: string }[]; weak?: string; move?: string }
+interface Choice { scene: number; sentence: number; text: string; mode: string; visual: string; why: string; query?: string; asset?: { id: string; title?: string; tags?: string[]; license: string; creator?: string; page?: string }; matched?: string[]; layout?: string; rejected: { title: string; reason: string }[]; weak?: string; move?: string }
 const choices: Choice[] = []; const cache = new Map<string, Asset[]>()
 let lastCall = 0
 const search = async (kind: 'stock_video' | 'stock_image', query: string) => { const k = `${kind}|${query}`; if (cache.has(k)) return cache.get(k)!; let r: Asset[] = []; const wait = 700 - (Date.now() - lastCall); if (wait > 0) await new Promise((res) => setTimeout(res, wait)); lastCall = Date.now(); try { r = (await router.run<{ query: string; max: number }, Asset[]>(kind, { query, max: 15 }, { jobId: job.id })).output.filter((a) => a.kind !== 'engine') } catch (e) { log(`${kind} "${query}":`, mask(String((e as Error).message)).slice(0, 120)) } cache.set(k, r); return r }
@@ -93,6 +93,7 @@ else {
 }
 writeFileSync(join(outDir, 'shots.json'), JSON.stringify(plan, null, 2))
 if (!job.technical_test && plan.entries.some((e) => !e.locked)) { console.error('Refused: some shots are not confirmed. Review and lock every shot first.'); process.exit(4) }
+const isImageFile = (f: string) => /\.(jpe?g|png|webp|gif|heic)$/i.test(f)
 const partOf = new Map<number, number>()
 for (const sc of scenes) {
   const e = plan.entries[sc.sentence]; const it = e.intent; const k = partOf.get(sc.sentence) ?? 0; partOf.set(sc.sentence, k + 1)
@@ -109,6 +110,7 @@ for (const sc of scenes) {
       if (it.setting.length && !c.matched.some((m) => it.setting.includes(m))) ch.weak = `does not match the setting (${it.setting.join(', ')}); matches ${c.matched.join(', ')}`
     } catch { sc.visual = cardFor(it, sc.text); ch.visual = `${it.fallback} card (fallback)`; ch.why = 'The chosen file could not be downloaded; a card is used.'; ch.weak = 'download failed' }
   } else { sc.visual = cardFor(it, sc.text); ch.visual = `${it.fallback} card`; if (it.mode === 'stock') ch.weak = 'no licensed stock matched; card used' }
+  const up = job.uploads?.find((u) => u.sentence === sc.sentence); if (up && existsSync(resolve(jobDir, up.file))) { sc.visual = { kind: 'clip', file: resolve(jobDir, up.file), label: 'Your upload' }; ch.visual = isImageFile(up.file) ? 'your image' : 'your clip'; ch.why = 'Your upload for this sentence.'; ch.asset = undefined; ch.weak = undefined }
   choices.push(ch)
 }
 
@@ -140,17 +142,33 @@ const moveFilter = (mv: typeof MOVES[number], d: number, amp: number, still: boo
   const xy = { panR: `x='(iw-ow)*t/${D}':y='(ih-oh)/2'`, panL: `x='(iw-ow)*(1-t/${D})':y='(ih-oh)/2'`, tiltU: `x='(iw-ow)/2':y='(ih-oh)*(1-t/${D})'`, tiltD: `x='(iw-ow)/2':y='(ih-oh)*t/${D}'` }[mv]
   return `${big},crop=${W}:${H}:${xy}`
 }
+// scene layouts for pictures and clips: full-bleed, photo + caption bar (credit line), picture-in-picture over a blurred copy, split screen with a text panel. Never the same layout twice in a row.
+const LAYOUTS = ['full', 'pip', 'full', 'split', 'full', 'bar'] as const; let layoutN = 0
+const textAss = (name: string, lines: { text: string; y: number; style?: string; size?: number }[], d: number) => writeFileSync(join(work, name), assHead() + lines.map((l) => `Dialogue: 0,${hms(0)},${hms(d)},${l.style ?? 'T'},,0,0,0,,{\\an5\\pos(${Math.round(W / 2)},${Math.round(H * l.y)})${l.size ? `\\fs${l.size}` : ''}}${l.text.replace(/[\\{}]/g, '')}`).join('\n') + '\n')
 scenes.forEach((sc, i) => {
-  const out = join(work, `seg${String(i).padStart(3, '0')}.mp4`); const d = sc.duration.toFixed(3); const v = sc.visual; const ch = choices[i]
-  if (v.kind === 'card') cardSegment(sc, v, out)
-  else if (v.kind === 'clip') {
-    const c = job.clip!; const ax = Math.min(1, Math.max(0, c.cropX ?? 0.5)); const first = scenes.find((s) => s.visual.kind === 'clip')!; const trim = Math.max(0, c.trimStart ?? 0) + (sc.start - first.start)
-    ff(['-ss', String(trim), '-stream_loop', '-1', '-i', v.file, '-t', d, '-vf', `fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}:x='(iw-ow)*${ax}':y='(ih-oh)/2',setsar=1,format=yuv420p`, ...enc, out])
-  } else if ((v.kind === 'image' || v.kind === 'video') && v.file) {
-    const mv = MOVES[moveN++ % MOVES.length]; ch.move = mv; const amp = v.kind === 'image' ? 0.16 : 0.10
-    const src = v.kind === 'image' ? ['-loop', '1', '-framerate', String(FPS), '-i', v.file] : ['-stream_loop', '-1', '-i', v.file]
-    ff([...src, '-t', d, '-vf', `fps=${FPS},${moveFilter(mv, sc.duration, amp, v.kind === 'image')},setsar=1,format=yuv420p`, ...enc, out])
-  } else throw new Error(`scene ${i} has no visual`)
+  const out = join(work, `seg${String(i).padStart(3, '0')}.mp4`); const d = sc.duration; const ds = d.toFixed(3); const v = sc.visual; const ch = choices[i]
+  if (v.kind === 'card') { cardSegment(sc, v, out); return }
+  if (!(v.kind === 'clip' || ((v.kind === 'image' || v.kind === 'video') && v.file))) throw new Error(`scene ${i} has no visual`)
+  const file = v.file as string; const img = v.kind === 'image' || (v.kind === 'clip' && isImageFile(file)); const slotClip = v.kind === 'clip' && sc.sentence === clipSentence
+  const layout = slotClip ? 'full' : LAYOUTS[layoutN++ % LAYOUTS.length]; ch.layout = layout
+  let base: string
+  if (v.kind === 'clip' && !img) { const c = job.clip ?? {}; const ax = Math.min(1, Math.max(0, (slotClip ? c.cropX : undefined) ?? 0.5)); base = `fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}:x='(iw-ow)*${ax}':y='(ih-oh)/2',setsar=1` }
+  else { const mv = MOVES[moveN++ % MOVES.length]; ch.move = mv; base = `fps=${FPS},${moveFilter(mv, d, img ? 0.16 : 0.10, img)},setsar=1` }
+  const first = scenes.find((x) => x.visual.kind === 'clip' && x.sentence === sc.sentence) ?? sc; const trim = slotClip ? Math.max(0, job.clip?.trimStart ?? 0) + (sc.start - first.start) : 0
+  const src = img ? ['-loop', '1', '-framerate', String(FPS), '-i', file] : ['-ss', String(trim), '-stream_loop', '-1', '-i', file]
+  const credit = v.kind === 'clip' ? (img ? 'Your photo' : 'Your clip') : `${(v.license?.source ?? '').replace(/^./, (c) => c.toUpperCase())} · ${v.license?.creator ?? 'unknown'}`
+  const pw = Math.round(W * 0.8), ph = Math.round(pw * 1.12)
+  if (layout === 'full') ff([...src, '-t', ds, '-vf', `${base},format=yuv420p`, ...enc, out])
+  else if (layout === 'bar') {
+    textAss(`bar${i}.ass`, [{ text: credit.toUpperCase(), y: 0.628, style: 'K' }], d)
+    ff([...src, '-t', ds, '-vf', `${base},drawbox=x=0:y=${Math.round(H * 0.595)}:w=${W}:h=${Math.round(H * 0.066)}:color=black@0.6:t=fill,subtitles=bar${i}.ass,format=yuv420p`, ...enc, out], work)
+  } else if (layout === 'pip') {
+    ff([...src, '-t', ds, '-filter_complex', `[0:v]${base},split=2[a][b];[a]boxblur=30:3,eq=brightness=-0.22[bg];[b]scale=${pw}:${ph}:force_original_aspect_ratio=increase,crop=${pw}:${ph},pad=iw+16:ih+16:8:8:color=white[fg];[bg][fg]overlay=(W-w)/2:${Math.round(H * 0.36)}-h/2,format=yuv420p[o]`, '-map', '[o]', ...enc, out])
+  } else { // split: picture on top, text panel below
+    const it = intents[sc.sentence]; const label = [...new Set([...it.subject, ...it.setting])].slice(0, 3).join(' · ').toUpperCase() || 'NOTE'
+    textAss(`split${i}.ass`, [{ text: label, y: 0.585, style: 'T', size: Math.round(W * 0.07) }], d)
+    ff([...src, '-f', 'lavfi', '-i', `gradients=s=${W}x${Math.round(H / 2)}:d=${ds}:c0=0x14213d:c1=0x0b132b:speed=0.03:rate=${FPS}`, '-t', ds, '-filter_complex', `[0:v]${base},crop=${W}:${Math.round(H / 2)}:0:${Math.round(H / 4)}[top];[top][1:v]vstack,subtitles=split${i}.ass,format=yuv420p[o]`, '-map', '[o]', ...enc, out], work)
+  }
 })
 writeFileSync(join(work, 'list.txt'), scenes.map((_, i) => `file 'seg${String(i).padStart(3, '0')}.mp4'`).join('\n'))
 ff(['-f', 'concat', '-safe', '0', '-i', join(work, 'list.txt'), '-c', 'copy', join(work, 'video_only.mp4')])
@@ -170,6 +188,7 @@ writeFileSync(join(work, 'captions.ass'), toAss(scenes, fmt))
 const finalOut = join(outDir, 'video.mp4')
 ff(['-i', 'video_only.mp4', '-i', audioIn, '-vf', 'subtitles=captions.ass', '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-shortest', '../video.mp4'], work)
 
+ff(['-ss', String(Math.min(1.5, probe(finalOut) / 3)), '-i', finalOut, '-frames:v', '1', '-q:v', '3', join(outDir, 'preview.jpg')])
 // 8. credits, manifest and the data the contact sheet is built from
 const credits = creditsText(scenes); writeFileSync(join(outDir, 'credits.txt'), credits + (credits ? '\n' : ''))
 const kinds: Record<string, number> = {}; for (const c of choices) kinds[c.visual.replace(/ \(fallback\)/, '')] = (kinds[c.visual.replace(/ \(fallback\)/, '')] ?? 0) + 1

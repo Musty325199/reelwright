@@ -6,6 +6,7 @@
   "technical_test": true,
   "note": "Technical test of the render pipeline. The narration is invented filler and states no facts. Not a video to publish.",
   "voice": { "engine": "auto", "name": "af_sarah" },
+  "uploads": [{ "sentence": 4, "file": "local/photo.jpg" }],
   "clip": { "file": "local/clip.mp4", "sentence": 2, "label": "Your clip", "trimStart": 0, "cropX": 0.5, "keepAudio": true },
   "sentences": [
     { "text": "This is a test of the render pipeline.", "kind": "framing" },
