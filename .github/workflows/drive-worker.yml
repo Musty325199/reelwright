@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       call:
-        description: "health | selftest | start | status | approve | download"
+        description: "health | selftest | start | status | approve | download | shots | saveshots | uploads | package"
         required: true
       job_id:
         description: "job id (for status, approve, download)"
@@ -59,6 +59,10 @@ jobs:
                 echo "Link answered: $(head -n 1 "$RUNNER_TEMP/h.txt" | tr -d '\r') | content-range: $(grep -i '^content-range' "$RUNNER_TEMP/h.txt" | tr -d '\r') | disposition: $(grep -i '^content-disposition' "$RUNNER_TEMP/h.txt" | tr -d '\r' | sed 's/filename=.*/filename=.../')"
                 echo "{\"worker\":\"gave a link\"}" > "$out"
               fi ;;
+            shots)     CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/jobs/$JOB_ID/shots"); jq -c '{jobId, scriptJob, rev, entries: (.entries|length), locked: ([.entries[]|select(.locked)]|length), open: ([.entries[]|select(.locked|not)]|length), choices: ([.entries[].choice.type]|group_by(.)|map({(.[0]): length})|add)}' "$out" > "$out.s" 2>/dev/null && mv "$out.s" "$out" ;;
+            saveshots) CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" -X POST --data "$BODY" "$URL/jobs/$JOB_ID/shots") ;;
+            uploads)   CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/jobs/$JOB_ID/uploads") ;;
+            package)   CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/jobs/$JOB_ID/package"); jq -c '{titles: [.titles[]|{text,basis}], chapters: [.chapters[]|"\(.time) \(.title)"], thumbnail, thumbnailFile, hashtags, tagsLine, notes, descriptionFirstTwoLines: (.description|split("\n")[0:2])}' "$out" > "$out.s" 2>/dev/null && mv "$out.s" "$out" ;;
             *) echo "::error::Unknown call."; exit 1 ;;
           esac
           echo "HTTP $CODE from the Worker ($CALL)"
