@@ -1,0 +1,67 @@
+name: drive-worker
+# Calls the live Worker the way the phone app does, using the APP_PASSPHRASE secret of this repo (nobody ever types or sees it).
+# It exists so the whole phone path (start a job, read its status, approve, ask for the download link) can be tested without a phone.
+# It prints only safe fields: job state, messages, counts, HTTP codes. It never prints the passphrase, the token or a signed download link.
+# This repo is public, so the run log is public: use it only for TEST jobs, never to print a real video's facts.
+on:
+  workflow_dispatch:
+    inputs:
+      call:
+        description: "health | selftest | start | status | approve | download"
+        required: true
+      job_id:
+        description: "job id (for status, approve, download)"
+        required: false
+        default: ""
+      body:
+        description: "JSON body (start: {kind, input}; approve: {what, scriptHash, reviewed})"
+        required: false
+        default: "{}"
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  drive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      APP_PASSPHRASE: ${{ secrets.APP_PASSPHRASE }}
+      CALL: ${{ inputs.call }}
+      JOB_ID: ${{ inputs.job_id }}
+      BODY: ${{ inputs.body }}
+    steps:
+      - name: Call the Worker
+        run: |
+          [[ "$JOB_ID" =~ ^[A-Za-z0-9_-]{0,40}$ ]] || { echo "::error::Bad job id."; exit 1; }
+          SUB=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain')
+          [ -n "$SUB" ] && [ "$SUB" != null ] || { echo "::error::No workers.dev subdomain."; exit 1; }
+          URL="https://reelwright.$SUB.workers.dev"; echo "::add-mask::$URL"
+          H=(-H "X-Passphrase: $APP_PASSPHRASE" -H "Content-Type: application/json")
+          out="$RUNNER_TEMP/out.json"
+          case "$CALL" in
+            health)   CODE=$(curl -sS -o "$out" -w '%{http_code}' "$URL/health") ;;
+            selftest) CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/selftest") ;;
+            start)    CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" -X POST --data "$BODY" "$URL/jobs") ;;
+            status)   CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/jobs/$JOB_ID/status") ;;
+            approve)  CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" -X POST --data "$BODY" "$URL/jobs/$JOB_ID/approve") ;;
+            download)
+              CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/jobs/$JOB_ID/download")
+              LINK=$(jq -r '.url // empty' "$out" 2>/dev/null || true)
+              if [ -n "$LINK" ]; then
+                echo "::add-mask::$LINK"
+                echo "Worker answered with a link that expires in $(jq -r '.expiresInSeconds' "$out") s for file $(jq -r '.name' "$out")."
+                # Follow it the way the phone does: no passphrase, no token, just the link. Ask for the first byte and the headers only.
+                curl -sS -o /dev/null -D "$RUNNER_TEMP/h.txt" -r 0-0 "$LINK" || true
+                echo "Link answered: $(head -n 1 "$RUNNER_TEMP/h.txt" | tr -d '\r') | content-range: $(grep -i '^content-range' "$RUNNER_TEMP/h.txt" | tr -d '\r') | disposition: $(grep -i '^content-disposition' "$RUNNER_TEMP/h.txt" | tr -d '\r' | sed 's/filename=.*/filename=.../')"
+                echo "{\"worker\":\"gave a link\"}" > "$out"
+              fi ;;
+            *) echo "::error::Unknown call."; exit 1 ;;
+          esac
+          echo "HTTP $CODE from the Worker ($CALL)"
+          # Safe fields only. The status of a job: state, step, message (never the research content).
+          jq -c 'del(.url) | if has("checks") then {ok, checks: [.checks[] | {name, ok, note}]} else . end' "$out" | head -c 3000
+          [[ "$CODE" =~ ^2 ]] || exit 1
