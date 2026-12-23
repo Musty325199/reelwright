@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Download } from 'lucide-react'
+import { Copy, Download } from 'lucide-react'
 import { Header, Page } from '../components/Shell'
 import { Checkbox } from '../components/controls'
 import { Chip, Disclosure } from '../components/Facts'
 import { StateChip } from './Phone'
-import { api, KIND_LABEL, type Status } from '../lib/phone'
+import { api, apiImage, KIND_LABEL, type PackageT, type Status } from '../lib/phone'
 
 interface FactRow { id: string; claim: string; status: string; reportedBy: string; url: string; quote: string; dispute?: string }
 interface ResearchResult { topic: string; counts: Record<string, number>; facts: number; factList?: FactRow[] }
@@ -72,6 +72,35 @@ function Download_({ id, st }: { id: string; st: Status }) {
   )
 }
 
+function CopyBtn({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false)
+  return <button type="button" className="btn quiet !min-h-10" aria-label={`Copy ${label}`} onClick={async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1800) } catch { setDone(false) } }}><Copy size={16} aria-hidden />{done ? 'Copied' : 'Copy'}</button>
+}
+function Block({ label, text, children }: { label: string; text?: string; children?: React.ReactNode }) {
+  return <div className="grid gap-1.5"><div className="flex items-center justify-between gap-2"><span className="label-caps">{label}</span>{text && <CopyBtn text={text} label={label.toLowerCase()} />}</div>{children ?? <pre className="m-0 whitespace-pre-wrap break-words font-[inherit] text-[length:inherit]">{text}</pre>}</div>
+}
+/** Titles, description, tags, hashtags, pinned comment, chapters and the thumbnail, built from the final timeline. Read from the job folder; nothing here is made up on the phone. */
+function Publish({ id }: { id: string }) {
+  const [pkg, setPkg] = useState<PackageT | null | 'none'>(null); const [thumb, setThumb] = useState<string | null>(null)
+  useEffect(() => { let live = true; void api<PackageT>(`/jobs/${id}/package`).then(async (r) => { if (!live) return; if (!r.ok) { setPkg('none'); return } setPkg(r.body); if (r.body.thumbnailFile) { const u = await apiImage(`/jobs/${id}/thumbnail`); if (live) setThumb(u) } }); return () => { live = false } }, [id])
+  if (pkg === null) return <p className="m-0 text-muted">Loading the publish package...</p>
+  if (pkg === 'none') return <p className="card m-0 p-3">No publish package was made for this video.</p>
+  return (
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-4" aria-label="Publish package">
+      <h2 className="text-xl m-0">Publish package</h2>
+      <p className="m-0 text-sm text-muted">Made from the finished video's real timeline. It is for you to paste into YouTube Studio; nothing is uploaded for you. Nothing here predicts views.</p>
+      {thumb ? <div className="grid gap-1.5"><span className="label-caps">Thumbnail (1280 x 720)</span><img src={thumb} alt={`Thumbnail with the words ${pkg.thumbnail?.text ?? ''}`} className="rounded-md w-full" style={{ aspectRatio: '16 / 9' }} /><a className="btn quiet !min-h-10 justify-self-start no-underline" href={thumb} download="thumbnail.jpg"><Download size={16} aria-hidden />Save the thumbnail</a><p className="m-0 text-sm text-muted">Frame at {pkg.thumbnail?.seconds}s: {pkg.thumbnail?.reason}. Words: {pkg.thumbnail?.textBasis}.</p></div> : <p className="card m-0 p-3 text-sm">No thumbnail was made.</p>}
+      <Block label="Title options">{<ul className="m-0 p-0 list-none grid gap-2">{pkg.titles.map((t, i) => <li key={i} className="card p-3 grid gap-1.5"><span className="break-words font-semibold">{t.text}</span><span className="text-sm text-muted">{t.basis === 'checked title' ? 'Checked: rests on confirmed facts or a court outcome only' : 'Built from the topic name only'} · {t.text.length} characters</span><CopyBtn text={t.text} label={`title ${i + 1}`} /></li>)}</ul>}</Block>
+      <Block label="Description" text={pkg.description} />
+      <Block label="Tags (comma separated)" text={pkg.tagsLine} />
+      <Block label="Hashtags" text={pkg.hashtags.join(' ')} />
+      <Block label="Pinned comment" text={pkg.pinnedComment} />
+      {pkg.chapters.length > 0 && <Block label="Chapters" text={pkg.chapters.map((c) => `${c.time} ${c.title}`).join('\n')} />}
+      {pkg.notes.length > 0 && <Disclosure label="Notes" count={pkg.notes.length} defaultOpen><ul className="m-0 pl-5 grid gap-1">{pkg.notes.map((n, i) => <li key={i} className="break-words">{n}</li>)}</ul></Disclosure>}
+    </section>
+  )
+}
+
 export default function PhoneJob() {
   const [params] = useSearchParams(); const id = params.get('id') ?? ''; const [st, setSt] = useState<Status | null>(null); const [res, setRes] = useState<unknown>(null); const [err, setErr] = useState('')
   const load = useCallback(async () => {
@@ -97,8 +126,9 @@ export default function PhoneJob() {
         {kind === 'research' && st?.state === 'waiting' && !!res && <Facts r={res as ResearchResult} id={id} onChanged={load} />}
         {kind === 'research' && st?.state === 'done' && <Link className="btn accent justify-self-start no-underline" to={`/phone?kind=script&from=${id}`}>Write a script from these facts</Link>}
         {kind === 'script' && st?.state === 'waiting' && !!res && <Script r={res as ScriptResult} id={id} onChanged={load} />}
-        {kind === 'script' && st?.state === 'done' && <Link className="btn accent justify-self-start no-underline" to={`/phone?kind=render&from=${id}`}>Make the video from this script</Link>}
-        {kind === 'render' && st?.state === 'done' && <Download_ id={id} st={st} />}
+        {kind === 'script' && st?.state === 'done' && <Link className="btn accent justify-self-start no-underline" to={`/phone?kind=plan&from=${id}`}>Plan the shots for this script</Link>}
+        {kind === 'plan' && st?.state === 'done' && <Link className="btn accent justify-self-start no-underline" to={`/phone/shots?id=${id}`}>Review the shots</Link>}
+        {kind === 'render' && st?.state === 'done' && <><Download_ id={id} st={st} /><Publish id={id} /></>}
       </div>
     </Page></>
   )

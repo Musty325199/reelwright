@@ -3,7 +3,9 @@ import { useSyncExternalStore } from 'react'
  * Client for the phone-run Worker. The Worker address and the passphrase live on THIS phone only: the passphrase is kept for the visit (sessionStorage)
  * unless "remember on this phone" is on (localStorage). It is sent in the X-Passphrase header and never put in a URL. No GitHub token or API key is ever in the app.
  */
-export type Kind = 'topics' | 'research' | 'script' | 'render'
+export type Kind = 'topics' | 'research' | 'script' | 'plan' | 'render'
+/** The private repository the jobs live in. Used only to link to GitHub's own upload page; no access happens from here. */
+export const JOBS_REPO = 'Musty325199/reelwright-jobs'
 export interface Config { url: string; passphrase: string; remember: boolean }
 const CFG = 'rw.phone.cfg', PASS = 'rw.phone.pass', JOBS = 'rw.phone.jobs'
 const safe = <T,>(f: () => T, d: T): T => { try { return f() } catch { return d } }
@@ -42,4 +44,21 @@ export const forgetJob = (id: string) => { const all = loadJobs().filter((x) => 
 
 export interface Status { id: string; kind?: Kind; state: 'queued' | 'running' | 'waiting' | 'done' | 'failed'; step?: string; message?: string; waitingFor?: 'facts_approval' | 'script_approval'; updatedAt?: string; release?: { name: string; bytes?: number } }
 export const STATE_LABEL: Record<Status['state'], string> = { queued: 'Waiting to start', running: 'Working', waiting: 'Needs you', done: 'Done', failed: 'Stopped' }
-export const KIND_LABEL: Record<Kind, string> = { topics: 'Find topics', research: 'Research', script: 'Script', render: 'Video' }
+export const KIND_LABEL: Record<Kind, string> = { topics: 'Find topics', research: 'Research', script: 'Script', plan: 'Shots', render: 'Video' }
+
+/** A picture from the Worker (it needs the passphrase header, so an <img src> cannot fetch it directly). Returns an object URL, cached for the visit. */
+const blobs = new Map<string, string>()
+export async function apiImage(path: string): Promise<string | null> {
+  if (!isConfigured(cfg)) return null; const hit = blobs.get(path); if (hit) return hit
+  try { const r = await fetch(`${cfg.url}${path}`, { headers: { 'x-passphrase': cfg.passphrase } }); if (!r.ok) return null; const u = URL.createObjectURL(await r.blob()); blobs.set(path, u); return u } catch { return null }
+}
+
+export interface ShotCandidate { id: string; kind: 'video' | 'image'; title?: string; creator?: string; license: string; page?: string; thumbFile?: string }
+export type ShotChoiceT = { type: 'candidate'; id: string } | { type: 'card' } | { type: 'upload'; file?: string }
+export interface ShotEntryT { sentence: number; text: string; mode: string; fallback: string; why: string; choice: { type: 'candidate'; id: string } | { type: 'card' } | { type: 'upload' }; locked: boolean; uploadFile?: string; slot: boolean; candidates: ShotCandidate[] }
+export interface ShotsT { jobId: string; scriptJob?: string; rev: number; savedAt?: string; entries: ShotEntryT[] }
+export interface UploadsT { files: { name: string; size: number; usable: boolean }[] }
+export interface PackageT {
+  titles: { text: string; factIds: string[]; basis: string }[]; description: string; tags: string[]; tagsLine: string; hashtags: string[]; pinnedComment: string
+  chapters: { seconds: number; time: string; title: string }[]; thumbnail: { text: string; textBasis: string; sentence: number; seconds: number; reason: string } | null; thumbnailFile: string | null; notes: string[]; videoSeconds?: number
+}

@@ -10,10 +10,10 @@ export interface KV { get(k: string): Promise<string | null>; put(k: string, v: 
 export interface Env { APP_PASSPHRASE?: string; GITHUB_TOKEN?: string; GH_REPO: string; ALLOWED_ORIGIN: string; LOCK?: KV }
 export type Ctx = { fetch: typeof fetch; now: () => number }
 
-export const KINDS = ['topics', 'research', 'script', 'render'] as const
+export const KINDS = ['topics', 'research', 'script', 'plan', 'render'] as const
 export type Kind = (typeof KINDS)[number]
 /** The workflow files the Worker dispatches, in the private repo. */
-export const WORKFLOWS = { job: 'job.yml', approve: 'approve.yml', render: 'render.yml', ping: 'ping.yml' } as const
+export const WORKFLOWS = { job: 'job.yml', approve: 'approve.yml', plan: 'plan.yml', shots: 'shots.yml', render: 'render.yml', ping: 'ping.yml' } as const
 export const ID_RE = /^[a-z0-9][a-z0-9-]{5,39}$/
 const MAX_PAYLOAD = 20_000
 /** wrong-attempt policy: LIMIT wrong tries per WINDOW seconds from one address lock that address for LOCK seconds; ALL_LIMIT wrong tries from anywhere in ALL_WINDOW lock everyone for ALL_LOCK */
@@ -78,6 +78,30 @@ const dispatch = (env: Env, ctx: Ctx, workflow: string, inputs: Record<string, s
 export function newJobId(now: number, rnd: (n: number) => number[] = (n) => [...crypto.getRandomValues(new Uint8Array(n))]): string {
   return `j${now.toString(36)}${rnd(3).map((b) => b.toString(36).padStart(2, '0')).join('')}`.slice(0, 20)
 }
+const UPLOAD_OK = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,80}\.(jpe?g|png|webp)$/i
+export type ShotDecisionIn = { sentence: number; choice: { type: 'candidate'; id: string } | { type: 'card' } | { type: 'upload'; file?: string }; locked?: boolean }
+/** Checks the shape of the phone's shot choices before they are dispatched. The workflow checks them again against the plan and the files. */
+export function validateShotChoices(b: unknown): { ok: true; value: { decisions: ShotDecisionIn[]; lockAll?: boolean } } | { ok: false; error: string } {
+  if (!b || typeof b !== 'object') return { ok: false, error: 'Send {decisions, lockAll}.' }
+  const { decisions, lockAll } = b as { decisions?: unknown; lockAll?: unknown }; if (!Array.isArray(decisions) || decisions.length > 400) return { ok: false, error: 'decisions must be a list of at most 400 choices.' }
+  const out: ShotDecisionIn[] = []
+  for (const d of decisions as Record<string, unknown>[]) {
+    const c = d?.choice as Record<string, unknown> | undefined
+    if (!Number.isInteger(d?.sentence) || (d.sentence as number) < 0 || (d.sentence as number) > 2000 || !c || typeof c !== 'object') return { ok: false, error: 'Each choice needs a sentence number and a choice.' }
+    if (d.locked !== undefined && typeof d.locked !== 'boolean') return { ok: false, error: 'locked must be true or false.' }
+    if (c.type === 'candidate') { if (typeof c.id !== 'string' || !/^[\w:.-]{1,80}$/.test(c.id)) return { ok: false, error: 'Bad picture id.' }; out.push({ sentence: d.sentence as number, choice: { type: 'candidate', id: c.id }, locked: d.locked as boolean | undefined }) }
+    else if (c.type === 'card') out.push({ sentence: d.sentence as number, choice: { type: 'card' }, locked: d.locked as boolean | undefined })
+    else if (c.type === 'upload') { if (c.file !== undefined && !(typeof c.file === 'string' && UPLOAD_OK.test(c.file))) return { ok: false, error: 'An upload must be a JPG, PNG or WebP file name without folders.' }; out.push({ sentence: d.sentence as number, choice: { type: 'upload', ...(c.file ? { file: c.file as string } : {}) }, locked: d.locked as boolean | undefined }) }
+    else return { ok: false, error: 'Unknown choice type.' }
+  }
+  return { ok: true, value: { decisions: out, ...(lockAll === true ? { lockAll: true } : {}) } }
+}
+/** What the phone needs from shots.json: no internal intent data. */
+export function trimShots(p: { jobId?: string; scriptJob?: string; rev?: number; savedAt?: string; entries?: Record<string, unknown>[] }) {
+  return { jobId: p.jobId, scriptJob: p.scriptJob, rev: p.rev ?? 0, savedAt: p.savedAt, entries: (p.entries ?? []).map((e) => ({
+    sentence: e.sentence, text: e.text, mode: e.mode, fallback: e.fallback, why: e.why, choice: e.choice, locked: !!e.locked, uploadFile: e.uploadFile, slot: !!e.slot,
+    candidates: ((e.candidates as Record<string, unknown>[] | undefined) ?? []).map((c) => ({ id: c.id, kind: c.kind, title: c.title, creator: c.creator, license: c.license, page: c.page, thumbFile: c.thumbFile })) })) }
+}
 export interface JobRequest { kind: Kind; input: Record<string, unknown> }
 export function validateRequest(b: unknown): { ok: true; req: JobRequest } | { ok: false; error: string } {
   if (!b || typeof b !== 'object') return { ok: false, error: 'Send a JSON object with a kind and an input.' }
@@ -86,7 +110,8 @@ export function validateRequest(b: unknown): { ok: true; req: JobRequest } | { o
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'input must be a JSON object.' }
   const inp = input as Record<string, unknown>
   if (JSON.stringify(inp).length > MAX_PAYLOAD) return { ok: false, error: 'input is too large.' }
-  if ((kind === 'script' || kind === 'render') && !(typeof inp.from === 'string' && ID_RE.test(inp.from))) return { ok: false, error: `${kind} needs input.from: the id of the earlier job it continues.` }
+  if ((kind === 'script' || kind === 'plan' || kind === 'render') && !(typeof inp.from === 'string' && ID_RE.test(inp.from))) return { ok: false, error: `${kind} needs input.from: the id of the earlier job it continues.` }
+  if (kind === 'render' && inp.job !== undefined && !(typeof inp.job === 'string' && ID_RE.test(inp.job))) return { ok: false, error: 'input.job must be the id of the shot plan this video uses.' }
   if (kind === 'research' && !(typeof inp.topic === 'string' && inp.topic.trim().length >= 3)) return { ok: false, error: 'research needs input.topic.' }
   if (kind === 'topics' && !(typeof inp.channel === 'string' && inp.channel.trim())) return { ok: false, error: 'topics needs input.channel.' }
   return { ok: true, req: { kind: kind as Kind, input: inp } }
@@ -112,7 +137,7 @@ export async function selfTest(env: Env, ctx: Ctx): Promise<{ ok: boolean; check
     const r = await gh(env, ctx, '/actions/workflows'); if (!r.ok) return { ok: false, status: r.status, note: await ghError(r) }
     const j = await readJson(r); have = ((j.workflows as { path: string }[] | undefined) ?? []).map((w) => w.path.split('/').pop() ?? ''); return { ok: true, status: r.status, note: `${have.length} workflow(s) found` }
   })
-  await run('Workflow files present', 'the workflow files must be pushed to the jobs repo (see SETUP.md)', async () => { const miss = Object.values(WORKFLOWS).filter((w) => !have.includes(w)); return miss.length ? { ok: false, note: `missing: ${miss.join(', ')}` } : { ok: true, note: 'job, approve, render and ping are all there' } })
+  await run('Workflow files present', 'the workflow files must be pushed to the jobs repo (see SETUP.md)', async () => { const miss = Object.values(WORKFLOWS).filter((w) => !have.includes(w)); return miss.length ? { ok: false, note: `missing: ${miss.join(', ')}` } : { ok: true, note: 'job, approve, plan, shots, render and ping are all there' } })
   await run('List runs (GET actions/runs)', 'Actions: Read and write', async () => { const r = await gh(env, ctx, '/actions/runs?per_page=1'); return r.ok ? { ok: true, status: r.status, note: 'can read run status' } : { ok: false, status: r.status, note: await ghError(r) } })
   await run('Start a workflow (POST dispatch ping.yml)', 'Actions: Read and write', async () => { const r = await dispatch(env, ctx, WORKFLOWS.ping, { job_id: 'selftest' }); return r.status === 204 ? { ok: true, status: 204, note: 'dispatch accepted (a harmless ping run starts)' } : { ok: false, status: r.status, note: await ghError(r) } })
   let assetId: number | null = null
@@ -153,11 +178,18 @@ export default {
       if (path === '/jobs' && req.method === 'POST') {
         let body: unknown; try { body = await req.json() } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) }
         const v = validateRequest(body); if (!v.ok) return out({ error: 'bad_request', message: v.error }, 400)
-        const id = newJobId(ctx.now()); const wf = v.req.kind === 'render' ? WORKFLOWS.render : WORKFLOWS.job
+        // a video made from a reviewed shot plan keeps the plan's job id, so the plan, the uploads and the video are one record
+        const id = v.req.kind === 'render' && typeof v.req.input.job === 'string' ? v.req.input.job : newJobId(ctx.now()); const wf = v.req.kind === 'render' ? WORKFLOWS.render : v.req.kind === 'plan' ? WORKFLOWS.plan : WORKFLOWS.job
         const r = await dispatch(env, ctx, wf, { job_id: id, kind: v.req.kind, payload: JSON.stringify(v.req.input) })
         return r.status === 204 ? out({ id, kind: v.req.kind }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
       }
-      const m = /^\/jobs\/([^/]+)(?:\/(status|result|approve|download))?$/.exec(path)
+      const th = /^\/jobs\/([^/]+)\/thumb\/([A-Za-z0-9_-]{1,100}\.jpg)$/.exec(path)
+      if (th && req.method === 'GET') {
+        if (!ID_RE.test(th[1])) return out({ error: 'bad_request', message: 'Bad job id.' }, 400)
+        const r = await gh(env, ctx, `/contents/jobs/${th[1]}/thumbs/${th[2]}`, { raw: true }); if (!r.ok) return out({ error: 'not_found', message: 'No preview.' }, 404)
+        return new Response(r.body, { status: 200, headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', ...h } })
+      }
+      const m = /^\/jobs\/([^/]+)(?:\/(status|result|approve|download|shots|uploads|package|thumbnail))?$/.exec(path)
       if (m) {
         const id = m[1]; const what = m[2] ?? 'status'; if (!ID_RE.test(id)) return out({ error: 'bad_request', message: 'Bad job id.' }, 400)
         if (what === 'approve' && req.method === 'POST') {
@@ -168,7 +200,31 @@ export default {
           const r = await dispatch(env, ctx, WORKFLOWS.approve, { job_id: id, what: b.what, script_hash: b.scriptHash ?? '', reviewed: JSON.stringify(reviewed) })
           return r.status === 204 ? out({ id, approving: b.what }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
         }
+        if (what === 'shots' && req.method === 'POST') {
+          let b: unknown; try { b = await req.json() } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) }
+          const v = validateShotChoices(b); if (!v.ok) return out({ error: 'bad_request', message: v.error }, 400)
+          const r = await dispatch(env, ctx, WORKFLOWS.shots, { job_id: id, decisions: JSON.stringify(v.value) })
+          return r.status === 204 ? out({ id, saving: v.value.decisions.length, lockAll: !!v.value.lockAll }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
+        }
         if (req.method !== 'GET') return out({ error: 'method', message: 'Use GET.' }, 405)
+        if (what === 'shots') {
+          const r = await gh(env, ctx, `/contents/jobs/${id}/shots.json`, { raw: true }); if (r.status === 404) return out({ error: 'not_found', message: 'The shots have not been planned yet.' }, 404); if (!r.ok) return out({ error: 'github', message: await ghError(r) }, 502)
+          return out(trimShots(JSON.parse(await r.text())))
+        }
+        if (what === 'package') {
+          const r = await gh(env, ctx, `/contents/jobs/${id}/package.json`, { raw: true }); if (r.status === 404) return out({ error: 'not_found', message: 'No publish package for this job yet.' }, 404); if (!r.ok) return out({ error: 'github', message: await ghError(r) }, 502)
+          return out(JSON.parse(await r.text()))
+        }
+        if (what === 'thumbnail') {
+          const r = await gh(env, ctx, `/contents/jobs/${id}/thumbnail.jpg`, { raw: true }); if (!r.ok) return out({ error: 'not_found', message: 'No thumbnail for this job.' }, 404)
+          return new Response(r.body, { status: 200, headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=300', ...h } })
+        }
+        if (what === 'uploads') {
+          const r = await gh(env, ctx, `/contents/uploads/${id}`); if (r.status === 404) return out({ files: [], note: 'The uploads folder does not exist yet.' })
+          if (!r.ok) return out({ error: 'github', message: await ghError(r) }, 502)
+          const list = (await r.json()) as { name: string; size: number; type: string }[]
+          return out({ files: list.filter((f) => f.type === 'file' && f.name !== '.keep').map((f) => ({ name: f.name, size: f.size, usable: UPLOAD_OK.test(f.name) })) })
+        }
         if (what === 'status' || what === 'result') {
           const r = await gh(env, ctx, `/contents/jobs/${id}/${what === 'status' ? 'status' : 'result'}.json`, { raw: true })
           if (r.status === 404) return out(what === 'status' ? { id, state: 'queued', message: 'Waiting for GitHub to start the job. This can take a minute.' } : { error: 'not_found', message: 'No result yet.' }, what === 'status' ? 200 : 404)

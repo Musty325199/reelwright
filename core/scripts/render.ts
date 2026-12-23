@@ -1,10 +1,10 @@
 /** Render runner: job.json -> video.mp4 + credits.txt + manifest.json. Used by .github/workflows/render.yml and locally.
  *  npx tsx scripts/render.ts ../jobs/test20/job.json [--tts silent|sapi|kokoro] [--no-net]
  *  Never prints a key. Real videos need an approval in the job file whose hash matches the script; the 20-second test is marked technical_test. */
-import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync, statSync } from 'node:fs'
+import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync, statSync, renameSync, unlinkSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { createRouter, MemoryStore, planScenes, toAss, creditsText, totalSeconds, FORMATS, scriptHash, type RenderFormat, type RenderSentence, type Scene, type Asset, intentFor, planShots, buildCard, resolveStyle, assColor, ffColor, type StyleChoice, type CardSpec, type ShotIntent, type ShotPlan } from '../src'
+import { createRouter, MemoryStore, planScenes, toAss, creditsText, totalSeconds, FORMATS, scriptHash, type RenderFormat, type RenderSentence, type Scene, type Asset, intentFor, planShots, planTransitions, buildPackage, stamp, FADES, buildCard, resolveStyle, assColor, ffColor, type StyleChoice, type CardSpec, type ShotIntent, type ShotPlan } from '../src'
 
 const argv = process.argv.slice(2); const jobPath = resolve(argv.find((a) => !a.startsWith('--')) ?? '')
 const flag = (n: string) => { const i = argv.indexOf(`--${n}`); return i < 0 ? undefined : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : 'true') }
@@ -34,7 +34,7 @@ const probe = (f: string) => parseFloat(execFileSync('ffprobe', ['-v', 'error', 
 
 // 3. voice: one wav per sentence + exact durations
 const texts = job.sentences.map((s) => s.text); const wavDir = join(work, 'voice'); mkdirSync(wavDir, { recursive: true })
-let engine = flag('tts') ?? job.voice?.engine ?? 'auto'
+let engine = flag('plan-only') ? 'silent' : (flag('tts') ?? job.voice?.engine ?? 'auto') // planning shots needs no voice: sentence timing is not used
 const have = (cmd: string[]) => spawnSync(cmd[0], cmd.slice(1), { encoding: 'utf8' }).status === 0
 if (engine === 'auto') engine = have(['python', '-c', 'import kokoro_onnx']) ? 'kokoro' : have(['python3', '-c', 'import kokoro_onnx']) ? 'kokoro' : process.platform === 'win32' ? 'sapi' : 'silent'
 const wav = (i: number) => join(wavDir, `s${String(i).padStart(3, '0')}.wav`)
@@ -98,11 +98,12 @@ let plan: ShotPlan
 if (existsSync(planFile)) { plan = JSON.parse(readFileSync(planFile, 'utf8')); log('using the locked shot plan', planFile.split(/[\\/]/).slice(-2).join('/')) }
 else {
   plan = await planShots(job.sentences, { jobId: job.id, topic: job.topic, avoidNames: job.avoidNames, clipSentence }, (kind, q) => search(kind, q))
-  // small previews for the shot review screen, saved once (never hotlinked)
+  // small previews for the shot review screen, saved once (never hotlinked): the first six options of each sentence
   const tdir = join(jobDir, 'thumbs'); mkdirSync(tdir, { recursive: true })
-  for (const e of plan.entries) for (const c of e.candidates) if (c.thumb) { const raw = join(tdir, `${c.id.replace(/[^\w]/g, '_')}.src`); const jpg = join(tdir, `${c.id.replace(/[^\w]/g, '_')}.jpg`); try { await dl(c.thumb, raw); ff(['-i', raw, '-vf', 'scale=240:-2', '-frames:v', '1', '-q:v', '5', jpg]); c.thumbFile = `thumbs/${c.id.replace(/[^\w]/g, '_')}.jpg` } catch { /* no preview: the screen shows the title only */ } }
+  for (const e of plan.entries) for (const c of e.candidates.slice(0, 6)) if (c.thumb) { const raw = join(tdir, `${c.id.replace(/[^\w]/g, '_')}.src`); const jpg = join(tdir, `${c.id.replace(/[^\w]/g, '_')}.jpg`); try { await dl(c.thumb, raw); ff(['-i', raw, '-vf', 'scale=240:-2', '-frames:v', '1', '-q:v', '5', jpg]); c.thumbFile = `thumbs/${c.id.replace(/[^\w]/g, '_')}.jpg`; unlinkSync(raw) } catch { /* no preview: the screen shows the title only */ } }
   writeFileSync(planFile, JSON.stringify(plan, null, 2)); log('planned shots and wrote', planFile.split(/[\\/]/).slice(-2).join('/'))
 }
+if (flag('plan-only')) { log('plan only: shots.json and thumbs are written, nothing rendered'); process.exit(0) }
 writeFileSync(join(outDir, 'shots.json'), JSON.stringify(plan, null, 2))
 if (!job.technical_test && plan.entries.some((e) => !e.locked)) { console.error('Refused: some shots are not confirmed. Review and lock every shot first.'); process.exit(4) }
 const isImageFile = (f: string) => /\.(jpe?g|png|webp|gif|heic)$/i.test(f)
@@ -179,6 +180,22 @@ scenes.forEach((sc, i) => {
     ff([...src, '-f', 'lavfi', '-i', `color=c=${ffColor(look.layout.panelFill)}:s=${W}x${Math.round(H / 2)}:d=${ds}:r=${FPS},noise=alls=${look.layout.panelGrain}:allf=t,vignette=${look.vignette}`, '-t', ds, '-filter_complex', `[0:v]${base},crop=${W}:${Math.round(H / 2)}:0:${Math.round(H / 4)}[top];[top][1:v]vstack,subtitles=split${i}.ass:fontsdir=fonts,format=yuv420p[o]`, '-map', '[o]', ...enc, out], work)
   }
 })
+// transitions by meaning (see src/transitions.ts): a fade is added to the two segments that touch, the rest stay plain cuts
+const trans = planTransitions(job.sentences.map((x) => ({ text: x.text, beat: x.beat })), { minSeconds: (i) => durations[i] })
+{
+  const fades = new Map<number, { in?: { d: number; c: string }; out?: { d: number; c: string } }>()
+  scenes.forEach((sc, i) => {
+    if (i === 0 || sc.sentence === scenes[i - 1].sentence) return
+    const t = trans[sc.sentence]; if (!t || t.kind === 'cut') return; const f = FADES[t.kind]; const col = f.color === 'paper' ? BGC.paper : f.color
+    if (f.in) fades.set(i, { ...fades.get(i), in: { d: f.in, c: col } }); if (f.out) fades.set(i - 1, { ...fades.get(i - 1), out: { d: f.out, c: col } })
+  })
+  for (const [i, f] of fades) {
+    const seg = join(work, `seg${String(i).padStart(3, '0')}.mp4`); const tmp = seg.replace(/\.mp4$/, '_t.mp4'); const d = scenes[i].duration
+    const chain = [f.in && `fade=t=in:st=0:d=${f.in.d}:color=${f.in.c}`, f.out && `fade=t=out:st=${Math.max(0, d - f.out.d).toFixed(3)}:d=${f.out.d}:color=${f.out.c}`].filter(Boolean).join(',')
+    ff(['-i', seg, '-vf', `${chain},format=yuv420p`, '-t', d.toFixed(3), ...enc, tmp]); renameSync(tmp, seg)
+  }
+  log('transitions', trans.filter((t) => t.kind !== 'cut').map((t) => `${t.sentence + 1}:${t.kind}`).join(' ') || 'none')
+}
 writeFileSync(join(work, 'list.txt'), scenes.map((_, i) => `file 'seg${String(i).padStart(3, '0')}.mp4'`).join('\n'))
 ff(['-f', 'concat', '-safe', '0', '-i', join(work, 'list.txt'), '-c', 'copy', join(work, 'video_only.mp4')])
 
@@ -203,7 +220,25 @@ const credits = creditsText(scenes); writeFileSync(join(outDir, 'credits.txt'), 
 const kinds: Record<string, number> = {}; for (const c of choices) kinds[c.visual.replace(/ \(fallback\)/, '')] = (kinds[c.visual.replace(/ \(fallback\)/, '')] ?? 0) + 1
 writeFileSync(join(outDir, 'choices.json'), JSON.stringify(scenes.map((s, i) => ({ ...choices[i], start: +s.start.toFixed(2), end: +s.end.toFixed(2), intent: intents[s.sentence] })), null, 2))
 const manifest = { id: job.id, format: fmt, style: { look: look.id, captions: capStyle.id, captionFont: capStyle.font, cardFonts: look.fonts }, technical_test: !!job.technical_test, voice_engine: engine, seconds: +probe(finalOut).toFixed(2), video_mbps: +(+spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=bit_rate', '-of', 'csv=p=0', finalOut], { encoding: 'utf8' }).stdout.trim() / 1e6).toFixed(2), file_mbps: +(statSync(finalOut).size * 8 / probe(finalOut) / 1e6).toFixed(2), planned_seconds: +totalSeconds(scenes).toFixed(2), width: W, height: H, fps: FPS, visual_kinds: kinds, weak_shots: choices.filter((c) => c.weak).length,
-  scenes: scenes.map((s, i) => ({ i, start: +s.start.toFixed(2), end: +s.end.toFixed(2), sentence: s.sentence, visual: choices[i].visual, move: choices[i].move, source: 'license' in s.visual && s.visual.license ? s.visual.license : undefined })) }
+  transitions: trans.filter((t) => t.kind !== 'cut'), scenes: scenes.map((s, i) => ({ i, start: +s.start.toFixed(2), end: +s.end.toFixed(2), sentence: s.sentence, visual: choices[i].visual, move: choices[i].move, source: 'license' in s.visual && s.visual.license ? s.visual.license : undefined })) }
 writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2))
+// 9. the publish package, from the FINAL timeline (only when the job carries its packaging record; technical tests do not)
+const pkgFile = join(jobDir, 'packaging.json')
+if (existsSync(pkgFile) && !job.technical_test) {
+  const pk = JSON.parse(readFileSync(pkgFile, 'utf8')) as { topic: string; titles: never[]; outline?: never; table: never; nicheTags?: string[] }
+  const starts = job.sentences.map((_, si) => scenes.find((x) => x.sentence === si)?.start ?? 0); const secs = probe(finalOut)
+  const pkg = buildPackage({ topic: pk.topic, format: fmt, titles: pk.titles, outline: pk.outline, sentences: job.sentences as never, table: pk.table, sentenceStarts: starts, durationSeconds: secs, scenes: scenes.map((x, i) => ({ sentence: x.sentence, start: x.start, end: x.end, real: /^(stock|your)/.test(choices[i].visual) })), credits, nicheTags: pk.nicheTags })
+  let made = false
+  if (pkg.thumbnail && fmt === 'long') {
+    const th = pkg.thumbnail; const lines: string[] = []; for (const w of th.text.replace(/[\\{}]/g, '').split(/\s+/)) { const l = lines.at(-1); if (l !== undefined && (l + ' ' + w).length <= 14) lines[lines.length - 1] = l + ' ' + w; else lines.push(w) }
+    const longest = Math.max(...lines.map((l) => l.length)); const fs0 = Math.max(56, Math.min(lines.length > 2 ? 104 : 128, Math.floor(1100 / (longest * 0.68)))) // bold capitals are about 0.68 of the size wide
+    const ass = `[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\nWrapStyle: 2\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: T,${capStyle.font},${fs0},${assColor(capStyle.color)},&H000000FF,${assColor(capStyle.outlineColor)},${assColor(capStyle.outlineColor)},${capStyle.bold ? -1 : 0},0,0,0,100,100,0,0,1,9,0,1,60,60,50,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:05.00,T,,0,0,0,,${lines.join('\\N')}\n`
+    writeFileSync(join(work, 'thumb.ass'), ass)
+    try { ff(['-ss', String(th.seconds), '-i', 'video_only.mp4', '-frames:v', '1', '-vf', `scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,${Array.from({ length: 16 }, (_, k) => `drawbox=x=0:y=ih*${(0.4 + k * 0.0375).toFixed(4)}:w=iw:h=ih*${(0.6 - k * 0.0375).toFixed(4)}:color=black@0.045:t=fill`).join(',')},subtitles=thumb.ass:fontsdir=fonts`, '-q:v', '3', join(outDir, 'thumbnail.jpg')], work); made = statSync(join(outDir, 'thumbnail.jpg')).size > 5000 } catch (e) { log('thumbnail failed:', String(e).slice(0, 200)) }
+    if (made && statSync(join(outDir, 'thumbnail.jpg')).size > 2_000_000) { pkg.notes.push('The thumbnail is over YouTube\'s 2 MB limit; re-export it smaller.') }
+  } else if (fmt === 'short') pkg.notes.push('A Short takes its cover from a frame you pick in YouTube Studio; no 1280x720 thumbnail was made.')
+  if (pkg.thumbnail && fmt === 'long' && !made) pkg.notes.push('The thumbnail could not be made (see the run log).')
+  writeFileSync(join(outDir, 'package.json'), JSON.stringify({ ...pkg, thumbnailFile: made ? 'thumbnail.jpg' : null, videoSeconds: +secs.toFixed(2) }, null, 2)); log('package written', `${pkg.titles.length} titles, ${pkg.chapters.length} chapters, thumbnail ${made ? 'yes' : 'no'}`)
+}
 log('done', finalOut, `${manifest.seconds}s`, JSON.stringify(kinds))
 function probeHasAudio(f: string) { return spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', f], { encoding: 'utf8' }).stdout.trim().length > 0 }

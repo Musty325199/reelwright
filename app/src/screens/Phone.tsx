@@ -49,13 +49,13 @@ function Start({ jobs, onStarted, preset }: { jobs: SavedJob[]; onStarted: (j: S
   const cfg = useConfig(); const [kind, setKind] = useState<Kind>(preset?.kind ?? 'research'); const [channel, setChannel] = useState(''); const [niche, setNiche] = useState(STARTER_PRESETS[0].id); const [covered, setCovered] = useState('')
   const [topic, setTopic] = useState(''); const [from, setFrom] = useState(preset?.from ?? ''); const [format, setFormat] = useState<'short' | 'long'>('long'); const [captions, setCaptions] = useState<'plain' | 'editorial'>('plain')
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('')
-  const need: Kind | null = kind === 'script' ? 'research' : kind === 'render' ? 'script' : null; const choices = jobs.filter((j) => j.kind === need)
+  const need: Kind | null = kind === 'script' ? 'research' : kind === 'plan' ? 'script' : kind === 'render' ? 'plan' : null; const choices = jobs.filter((j) => j.kind === need)
   useEffect(() => { if (preset) { setKind(preset.kind); setFrom(preset.from ?? '') } }, [preset?.kind, preset?.from]) // eslint-disable-line react-hooks/exhaustive-deps
   const est = estimateTopics(5, 12)
   const valid = kind === 'topics' ? !!channel.trim() : kind === 'research' ? topic.trim().length >= 3 : !!from
   const start = async () => {
     setBusy(true); setErr('')
-    const input: Record<string, unknown> = kind === 'topics' ? { channel: channel.trim(), niche, covered: covered.split(';').map((x) => x.trim()).filter(Boolean), cap: 12 } : kind === 'research' ? { topic: topic.trim() } : kind === 'script' ? { from, format } : { from, captions }
+    const input: Record<string, unknown> = kind === 'topics' ? { channel: channel.trim(), niche, covered: covered.split(';').map((x) => x.trim()).filter(Boolean), cap: 12 } : kind === 'research' ? { topic: topic.trim() } : kind === 'script' ? { from, format } : kind === 'plan' ? { from } : { from: choices.find((c) => c.id === from)?.from ?? from, job: from, captions }
     const r = await api<{ id: string }>('/jobs', { method: 'POST', body: { kind, input } }); setBusy(false)
     if (!r.ok) { setErr(r.message ?? 'Could not start.'); return }
     const label = kind === 'topics' ? `Topics for ${channel.trim()}` : kind === 'research' ? topic.trim() : `${KIND_LABEL[kind]} of ${choices.find((c) => c.id === from)?.label ?? from}`
@@ -64,7 +64,7 @@ function Start({ jobs, onStarted, preset }: { jobs: SavedJob[]; onStarted: (j: S
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-3" aria-label="Start a job">
       <h2 className="text-xl m-0">2. Start a job</h2>
-      <Picker label="What to do" value={kind} onChange={setKind} options={[{ value: 'topics', label: 'Find topics', sub: 'about 12 searches and 1 model call' }, { value: 'research', label: 'Research a topic', sub: 'facts table with sources, then you approve it' }, { value: 'script', label: 'Write a script', sub: 'needs approved facts' }, { value: 'render', label: 'Make the video', sub: 'needs an approved script' }]} />
+      <Picker label="What to do" value={kind} onChange={setKind} options={[{ value: 'topics', label: 'Find topics', sub: 'about 12 searches and 1 model call' }, { value: 'research', label: 'Research a topic', sub: 'facts table with sources, then you approve it' }, { value: 'script', label: 'Write a script', sub: 'needs approved facts' }, { value: 'plan', label: 'Plan the shots', sub: 'needs an approved script; then you review every shot' }, { value: 'render', label: 'Make the video', sub: 'needs shots you reviewed and locked' }]} />
       {kind === 'topics' && <>
         <TextField label="Channel" value={channel} onChange={setChannel} placeholder="Your channel name" />
         <Picker label="Niche" value={niche} onChange={setNiche} options={STARTER_PRESETS.map((p) => ({ value: p.id, label: p.name }))} />
@@ -72,8 +72,8 @@ function Start({ jobs, onStarted, preset }: { jobs: SavedJob[]; onStarted: (j: S
         <p className="m-0 text-sm text-muted">Costs {est.searches} of the 1,000 free searches a month. It ranks how well a topic can be sourced, not how many people will watch it.</p></>}
       {kind === 'research' && <><TextField label="Topic" value={topic} onChange={setTopic} placeholder="What is the video about?" /><p className="m-0 text-sm text-muted">Runs searches and reads pages, which uses free search and model allowances. Nothing is written or voiced until you approve the facts.</p></>}
       {need && (choices.length === 0
-        ? <p className="card m-0 p-3">No {need} job on this phone yet. {need === 'research' ? 'Start a research job first.' : 'Write and approve a script first.'}</p>
-        : <Picker label={need === 'research' ? 'Which research' : 'Which script'} value={from} onChange={setFrom} options={choices.map((c) => ({ value: c.id, label: c.label, sub: c.id }))} />)}
+        ? <p className="card m-0 p-3">No {need} job on this phone yet. {need === 'research' ? 'Start a research job first.' : need === 'script' ? 'Write and approve a script first.' : 'Plan the shots first, then review and lock them.'}</p>
+        : <Picker label={need === 'research' ? 'Which research' : need === 'script' ? 'Which script' : 'Which shot plan'} value={from} onChange={setFrom} options={choices.map((c) => ({ value: c.id, label: c.label, sub: c.id }))} />)}
       {kind === 'script' && <Segmented label="Format" value={format} onChange={setFormat} options={[{ value: 'long', label: 'Long form' }, { value: 'short', label: 'Short' }]} />}
       {kind === 'render' && <Segmented label="Caption style" value={captions} onChange={setCaptions} options={[{ value: 'plain', label: 'Plain' }, { value: 'editorial', label: 'Editorial' }]} />}
       {err && <p role="alert" className="card m-0 p-3 text-error">{err}</p>}

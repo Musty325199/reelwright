@@ -1,0 +1,49 @@
+name: shots
+# Saves the choices made on the phone's shot review (swap, lock, lock all, use my upload) into jobs/<id>/shots.json. Started by the Worker.
+# The choices are checked against the plan and the files really in uploads/<id>/ before anything is written.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'The plan job id'
+        required: true
+      decisions:
+        description: 'JSON: {"decisions":[{"sentence":0,"choice":{"type":"card"},"locked":true}],"lockAll":false}'
+        required: true
+        default: '{"decisions":[]}'
+permissions:
+  contents: write
+concurrency:
+  group: state-${{ inputs.job_id }}
+  cancel-in-progress: false
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      JOB_ID: ${{ inputs.job_id }}
+      DECISIONS: ${{ inputs.decisions }}
+      JOBS_ROOT: ${{ github.workspace }}
+    steps:
+      - name: Check the inputs
+        run: |
+          [[ "$JOB_ID" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad job id"; exit 2; }
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: Musty325199/reelwright
+          path: engine
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: engine/core/package-lock.json }
+      - run: cd engine/core && npm ci
+      - name: Apply the choices
+        run: cd engine/core && npx tsx scripts/job-runner.ts shots-apply "$JOB_ID" "$DECISIONS"
+      - name: Save
+        if: always()
+        run: |
+          git config user.name "reelwright-bot"; git config user.email "reelwright-bot@users.noreply.github.com"
+          git add "jobs/$JOB_ID/shots.json" "jobs/$JOB_ID/status.json"
+          git diff --cached --quiet && exit 0
+          git commit -qm "job $JOB_ID: shots saved"
+          for i in 1 2 3 4 5; do if git pull -q --rebase && git push -q; then exit 0; fi; sleep $((RANDOM % 5 + 2)); done
+          exit 1

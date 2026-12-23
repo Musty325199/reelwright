@@ -98,7 +98,7 @@ describe('Worker: download hands the phone GitHub\'s own short-lived link', () =
 describe('Worker: self-test', () => {
   const good = (o: Record<string, (c: Call) => Response> = {}) => ({
     'GET ': () => ok({ private: true }, 200, { 'github-authentication-token-expiration': '2027-03-01 00:00:00 UTC' }), 'GET /contents/': () => ok([]),
-    'GET /actions/workflows': () => ok({ workflows: ['job', 'approve', 'render', 'ping'].map((n) => ({ path: `.github/workflows/${n}.yml` })) }), 'GET /actions/runs': () => ok({ workflow_runs: [] }),
+    'GET /actions/workflows': () => ok({ workflows: ['job', 'approve', 'plan', 'shots', 'render', 'ping'].map((n) => ({ path: `.github/workflows/${n}.yml` })) }), 'GET /actions/runs': () => ok({ workflow_runs: [] }),
     'POST /actions/workflows/ping.yml/dispatches': () => ok(null, 204), 'GET /releases': () => ok([{ assets: [{ id: 5 }] }]),
     'GET /releases/assets/5': () => new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/a?se=2027' } }), ...o })
   it('S1 every call passes: one line per call, ok overall, and the token is nowhere in the answer', async () => {
@@ -125,4 +125,46 @@ describe('Worker: helpers', () => {
   it('H1 job ids are plain, unique across calls and match the id rule', () => { const a = newJobId(1_800_000_000_000), b = newJobId(1_800_000_000_001); expect(a).not.toBe(b); expect(a).toMatch(/^[a-z0-9]{6,20}$/) })
   it('H2 validateRequest accepts the four kinds with the right input', () => {
     expect(validateRequest({ kind: 'topics', input: { channel: 'c' } }).ok).toBe(true); expect(validateRequest({ kind: 'research', input: { topic: 'MoviePass' } }).ok).toBe(true); expect(validateRequest({ kind: 'script', input: { from: 'jabc123456' } }).ok).toBe(true); expect(validateRequest({ kind: 'render', input: { from: 'jabc123456' } }).ok).toBe(true) })
+})
+
+describe('Worker: shot review routes', () => {
+  const PLAN = { jobId: 'jplan000001', scriptJob: 'jscript0001', rev: 2, savedAt: 'x', entries: [{ sentence: 0, text: 'Hello.', mode: 'stock', fallback: 'drawn', why: 'w', intent: { secret: 'internal' }, choice: { type: 'candidate', id: 'pixabay:1' }, locked: false, candidates: [{ id: 'pixabay:1', kind: 'image', url: 'https://cdn/full.jpg', thumb: 'https://cdn/t.jpg', title: 'T', creator: 'C', license: 'L', page: 'https://p', thumbFile: 'thumbs/pixabay_1.jpg', tags: ['a'] }], rejected: [] }] }
+  it('H1 shots are read from the plan file and trimmed: no internal intent, no hotlink addresses', async () => {
+    const { call } = mk({ 'GET /contents/jobs/jplan000001/shots.json': () => ok(PLAN) }); const r = await call('/jobs/jplan000001/shots'); expect(r.status).toBe(200); const t = JSON.stringify(await r.json())
+    expect(t).toContain('pixabay:1'); expect(t).toContain('thumbs/pixabay_1.jpg'); expect(t).not.toContain('internal'); expect(t).not.toContain('cdn/full'); expect(t).not.toContain('cdn/t.jpg')
+  })
+  it('H2 a missing plan is a plain 404', async () => { const { call } = mk(); const r = await call('/jobs/jplan000001/shots'); expect(r.status).toBe(404) })
+  it('H3 saving choices dispatches shots.yml with the checked choices and refuses malformed ones', async () => {
+    const { call, gh } = mk({ 'POST /actions/workflows/shots.yml/dispatches': () => ok({}, 204) })
+    const good = { decisions: [{ sentence: 3, choice: { type: 'candidate', id: 'pixabay:3b' }, locked: true }, { sentence: 4, choice: { type: 'upload', file: 'my photo.jpg' } }, { sentence: 5, choice: { type: 'card' } }], lockAll: true, extra: 'ignored' }
+    const r = await call('/jobs/jplan000001/shots', { method: 'POST', body: JSON.stringify(good) }); expect(r.status).toBe(202)
+    const sent = JSON.parse(gh.calls.at(-1)!.body!) as { ref: string; inputs: { job_id: string; decisions: string } }; expect(sent.ref).toBe('main'); expect(sent.inputs.job_id).toBe('jplan000001'); const dec = JSON.parse(sent.inputs.decisions); expect(dec.lockAll).toBe(true); expect(dec.decisions).toHaveLength(3); expect(JSON.stringify(dec)).not.toContain('ignored')
+    for (const bad of [{ decisions: 'x' }, { decisions: [{ sentence: -1, choice: { type: 'card' } }] }, { decisions: [{ sentence: 1, choice: { type: 'upload', file: '../../.env' } }] }, { decisions: [{ sentence: 1, choice: { type: 'upload', file: 'a.heic' } }] }, { decisions: [{ sentence: 1, choice: { type: 'candidate', id: 'bad id!' } }] }, { decisions: [{ sentence: 1, choice: { type: 'other' } }] }]) expect((await call('/jobs/jplan000001/shots', { method: 'POST', body: JSON.stringify(bad) })).status, JSON.stringify(bad)).toBe(400)
+  })
+  it('H4 the uploads list shows only files, hides .keep, and flags the unusable ones', async () => {
+    const { call } = mk({ 'GET /contents/uploads/jplan000001': () => ok([{ name: '.keep', size: 3, type: 'file' }, { name: 'a.jpg', size: 900, type: 'file' }, { name: 'b.heic', size: 100, type: 'file' }, { name: 'sub', size: 0, type: 'dir' }]) })
+    expect(await readBody(await call('/jobs/jplan000001/uploads'))).toEqual({ files: [{ name: 'a.jpg', size: 900, usable: true }, { name: 'b.heic', size: 100, usable: false }] })
+    expect(await readBody(await mk().call('/jobs/jplan000001/uploads'))).toMatchObject({ files: [] })
+  })
+  it('H5 a preview is returned as an image, and only for a plain jpg name', async () => {
+    const { call } = mk({ 'GET /contents/jobs/jplan000001/thumbs/pixabay_1.jpg': () => new Response(new Uint8Array([255, 216, 255]), { status: 200 }) })
+    const r = await call('/jobs/jplan000001/thumb/pixabay_1.jpg'); expect(r.status).toBe(200); expect(r.headers.get('content-type')).toBe('image/jpeg'); expect((await r.arrayBuffer()).byteLength).toBe(3)
+    expect((await call('/jobs/jplan000001/thumb/..%2F..%2Fstatus.json')).status).toBe(404); expect((await call('/jobs/jplan000001/thumb/x.png')).status).toBe(404)
+  })
+  it('H6 plan starts plan.yml; a render that continues a plan keeps the plan\'s job id; other ids are refused', async () => {
+    const { call, gh } = mk({ 'POST /actions/workflows/plan.yml/dispatches': () => ok({}, 204), 'POST /actions/workflows/render.yml/dispatches': () => ok({}, 204) })
+    const p = await readBody(await call('/jobs', { method: 'POST', body: JSON.stringify({ kind: 'plan', input: { from: 'jscript0001' } }) })); expect(p.kind).toBe('plan'); expect(gh.calls.at(-1)!.url).toContain('plan.yml')
+    const r = await readBody(await call('/jobs', { method: 'POST', body: JSON.stringify({ kind: 'render', input: { from: 'jscript0001', job: 'jplan000001' } }) })); expect(r.id).toBe('jplan000001'); expect(gh.calls.at(-1)!.url).toContain('render.yml')
+    expect((await call('/jobs', { method: 'POST', body: JSON.stringify({ kind: 'render', input: { from: 'jscript0001', job: '../x' } }) })).status).toBe(400)
+    expect((await call('/jobs', { method: 'POST', body: JSON.stringify({ kind: 'plan', input: {} }) })).status).toBe(400)
+  })
+})
+
+
+describe('Worker: publish package routes', () => {
+  it('K1 the package is read from the job folder and the thumbnail is returned as an image; a missing one is a plain 404', async () => {
+    const { call } = mk({ 'GET /contents/jobs/jrender0001/package.json': () => ok({ titles: [{ text: 'T' }] }), 'GET /contents/jobs/jrender0001/thumbnail.jpg': () => new Response(new Uint8Array([255, 216, 255, 1]), { status: 200 }) })
+    expect(await readBody(await call('/jobs/jrender0001/package'))).toEqual({ titles: [{ text: 'T' }] }); const t = await call('/jobs/jrender0001/thumbnail'); expect(t.headers.get('content-type')).toBe('image/jpeg'); expect((await t.arrayBuffer()).byteLength).toBe(4)
+    expect((await call('/jobs/jrender0002/package')).status).toBe(404); expect((await call('/jobs/jrender0002/thumbnail')).status).toBe(404)
+  })
 })

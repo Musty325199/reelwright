@@ -115,7 +115,7 @@ export function fixtureTaskReply(prompt: string) {
   const say = (f: typeof facts[number]) => (f.status === 'single' ? `${f.claim.replace(/\.$/, '')}, reported by ${f.by}.` : f.claim)
   const task = /^TASK: (\w+)/.exec(prompt)![1]
   if (task === 'packaging') {
-    const h = plain.slice(0, 3); const t = (conf.length ? conf : plain).slice(0, 3)
+    const h = (/STRONGEST VERIFIED MOMENTS/.test(prompt) && conf.length ? conf : plain).slice(0, 3); const t = (conf.length ? conf : plain).slice(0, 3)
     const pick = <T,>(a: T[], i: number) => a[i % Math.max(a.length, 1)]
     return { hooks: [0, 1, 2].map((i) => ({ text: pick(h, i) ? `Start with what the record shows. ${say(pick(h, i))}` : 'Start with what the record shows.', factIds: pick(h, i) ? [pick(h, i).id] : [] })),
       titles: [0, 1, 2].map((i) => ({ text: ['What the record shows', 'The record, step by step', 'What happened, from the sources'][i], factIds: pick(t, i) ? [pick(t, i).id] : [], promise: 'Walks through the sourced facts in order and says where sources differ.' })) }

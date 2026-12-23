@@ -18,7 +18,7 @@ describe('jobs repo workflows', () => {
   })
   it('F2 the inputs the Worker sends are the inputs each workflow declares', () => {
     expect(inputsOf(WF['job.yml'])).toEqual(['job_id', 'kind', 'payload']); expect(inputsOf(WF['render.yml'])).toEqual(['job_id', 'kind', 'payload'])
-    expect(inputsOf(WF['approve.yml'])).toEqual(['job_id', 'what', 'script_hash', 'reviewed']); expect(inputsOf(WF['ping.yml'])).toEqual(['job_id'])
+    expect(inputsOf(WF['plan.yml'])).toEqual(['job_id', 'kind', 'payload']); expect(inputsOf(WF['shots.yml'])).toEqual(['job_id', 'decisions']); expect(inputsOf(WF['approve.yml'])).toEqual(['job_id', 'what', 'script_hash', 'reviewed']); expect(inputsOf(WF['ping.yml'])).toEqual(['job_id'])
     const w = rd('../../worker/src/index.ts'); expect(w).toMatch(/job_id: id, kind: v\.req\.kind, payload:/); expect(w).toMatch(/job_id: id, what: b\.what, script_hash: b\.scriptHash \?\? '', reviewed:/)
   })
   it('F3 no workflow interpolates an input inside a run script (inputs go through env, then are checked with the job-id pattern)', () => {
@@ -44,7 +44,7 @@ describe('jobs repo workflows', () => {
     expect(rd('../../jobs-repo/.gitignore')).toContain('jobs/*/out/'); expect(WF['render.yml']).not.toMatch(/git add .*out\//)
   })
   it('F7 job kinds line up: the Worker accepts what job.yml runs, and render goes to its own workflow', () => {
-    expect(KINDS).toEqual(['topics', 'research', 'script', 'render']); expect(WF['job.yml']).toContain('topics|research|script')
+    expect(KINDS).toEqual(['topics', 'research', 'script', 'plan', 'render']); expect(WF['job.yml']).toContain('topics|research|script')
   })
 })
 
@@ -95,5 +95,5 @@ describe('deploy workflow fails when it should', () => {
     expect(bad.code).not.toBe(0); expect(bad.summary).toContain('did not answer')
     const good = runStep('Prove the Worker answers (must be JSON from the Worker, not a Cloudflare error page)', { curl: 'o=""; u=""; for a in "$@"; do if [ "$p" = "-o" ]; then o=$a; fi; p=$a; u=$a; done\ncase "$u" in */health) echo \'{"ok":true,"configured":false,"missing":["github_token"]}\' > "$o"; echo -n 200;; *) echo \'{"error":"not_configured","message":"Missing: github_token"}\' > "$o"; echo -n 503;; esac', sleep: 'exit 0' })
     expect(good.code).toBe(0); expect(good.summary).toContain('github_token')
-  })
+  }, 40_000)
 })

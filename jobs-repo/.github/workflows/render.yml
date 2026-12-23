@@ -12,7 +12,7 @@ on:
         required: false
         default: 'render'
       payload:
-        description: 'JSON: {"from": "<script job id>", "captions": "plain|editorial" (optional)}'
+        description: 'JSON: {"from": "<script job id>", "captions": "plain|editorial" (optional)}. The job id is the PLAN job id when the shots were reviewed.'
         required: true
         default: '{}'
 permissions:
@@ -33,13 +33,21 @@ jobs:
       - name: Check the inputs
         run: |
           [[ "$JOB_ID" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad job id"; exit 2; }
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           repository: Musty325199/reelwright
           path: engine
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm, cache-dependency-path: engine/core/package-lock.json }
+      - run: cd engine/core && npm ci
+      - name: Check the approval and write the render job file
+        run: |
+          FROM=$(node -e 'process.stdout.write(String(JSON.parse(process.env.PAYLOAD).from||""))')
+          CAPS=$(node -e 'process.stdout.write(String(JSON.parse(process.env.PAYLOAD).captions||""))')
+          [[ "$FROM" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad script job id"; exit 2; }
+          case "$CAPS" in ""|plain|editorial) ;; *) echo "Bad caption style"; exit 2;; esac
+          cd engine/core && npx tsx scripts/job-runner.ts render-prep "$JOB_ID" "$FROM" "$CAPS"
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - name: Install ffmpeg and espeak-ng
@@ -49,14 +57,6 @@ jobs:
       - name: Cache Kokoro model files
         uses: actions/cache@v4
         with: { path: engine/jobs/models, key: kokoro-model-files-v1.1 }
-      - run: cd engine/core && npm ci
-      - name: Check the approval and write the render job file
-        run: |
-          FROM=$(node -e 'process.stdout.write(String(JSON.parse(process.env.PAYLOAD).from||""))')
-          CAPS=$(node -e 'process.stdout.write(String(JSON.parse(process.env.PAYLOAD).captions||""))')
-          [[ "$FROM" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad script job id"; exit 2; }
-          case "$CAPS" in ""|plain|editorial) ;; *) echo "Bad caption style"; exit 2;; esac
-          cd engine/core && npx tsx scripts/job-runner.ts render-prep "$JOB_ID" "$FROM" "$CAPS"
       - name: Render
         env:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
@@ -66,13 +66,18 @@ jobs:
       - name: Attach the video to a private release
         run: |
           D="jobs/$JOB_ID/out"; TAG="video-$JOB_ID"
-          gh release create "$TAG" "$D/video.mp4" "$D/credits.txt" --title "Video $JOB_ID" --notes "Credits are in credits.txt. Paste them into the video description."
+          # the small files go into the job folder too, so the phone can show the publish package and the thumbnail without a download link
+          for f in package.json thumbnail.jpg manifest.json; do [ -f "$D/$f" ] && cp "$D/$f" "jobs/$JOB_ID/$f"; done; true
+          EXTRA=""; [ -f "$D/thumbnail.jpg" ] && EXTRA="$D/thumbnail.jpg"; [ -f "$D/package.json" ] && EXTRA="$EXTRA $D/package.json"
+          gh release create "$TAG" "$D/video.mp4" "$D/credits.txt" $EXTRA --title "Video $JOB_ID" --notes "Credits are in credits.txt. Paste them into the video description. package.json has the titles, description, tags, chapters and pinned comment."
           ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | select(.name=="video.mp4") | .id')
           BYTES=$(stat -c %s "$D/video.mp4")
           cd engine/core && npx tsx scripts/job-runner.ts status "$JOB_ID" render done "Your video is ready." "{\"tag\":\"$TAG\",\"assetId\":$ID,\"name\":\"video.mp4\",\"bytes\":$BYTES}"
       - name: Record a failure in plain words
         if: failure()
         run: |
+          # a refusal by render-prep (shots not locked, script not approved...) already wrote its plain message; keep it
+          [ -f "$RUNNER_TEMP/render.log" ] || exit 0
           MSG=$(grep -E "Refused|Error|error" "$RUNNER_TEMP/render.log" 2>/dev/null | tail -n 2 | tr '\n' ' ' | cut -c1-300)
           [ -n "$MSG" ] || MSG="The render stopped. Open the run in GitHub Actions for details."
           cd engine/core && npx tsx scripts/job-runner.ts status "$JOB_ID" render failed "$MSG"
@@ -80,7 +85,7 @@ jobs:
         if: always()
         run: |
           git config user.name "reelwright-bot"; git config user.email "reelwright-bot@users.noreply.github.com"
-          git add "jobs/$JOB_ID/job.json" "jobs/$JOB_ID/status.json"
+          git add "jobs/$JOB_ID/job.json" "jobs/$JOB_ID/status.json" "jobs/$JOB_ID/packaging.json" "jobs/$JOB_ID/package.json" "jobs/$JOB_ID/thumbnail.jpg" "jobs/$JOB_ID/manifest.json" 2>/dev/null || git add "jobs/$JOB_ID/job.json" "jobs/$JOB_ID/status.json"
           git diff --cached --quiet && exit 0
           git commit -qm "job $JOB_ID: render"
           for i in 1 2 3 4 5; do if git pull -q --rebase && git push -q; then exit 0; fi; sleep $((RANDOM % 5 + 2)); done
