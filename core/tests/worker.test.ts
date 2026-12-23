@@ -44,6 +44,12 @@ describe('Worker: passphrase, rate limit and lockout', () => {
   it('P7 many addresses guessing together hit the global lock', async () => { const { call } = mk(); for (let i = 0; i < POLICY.allLimit; i++) await call('/auth', { pass: 'bad', ip: `9.9.${i}.1` }); const r = await call('/auth', { ip: '8.8.8.8' }); expect(r.status).toBe(429) })
   it('P8 if the counter store refuses a write the Worker fails closed', async () => { const { call, kv } = mk(); kv.fail = true; expect((await call('/auth', { pass: 'bad' })).status).toBe(429) })
   it('P9 a missing secret or lock store gives 503, not open access', async () => { expect((await mk({}, { LOCK: undefined }).call('/auth')).status).toBe(503); expect((await mk({}, { APP_PASSPHRASE: undefined }).call('/auth')).status).toBe(503) })
+  it('P9b the 503 names exactly which of the three parts is missing, and never a value', async () => {
+    const one = async (over: Record<string, unknown>, want: string[]) => { const r = await mk({}, over).call('/auth'); const b = await r.json() as { error: string; missing: string[]; message: string }; expect(r.status).toBe(503); expect(b.error).toBe('not_configured'); expect(b.missing).toEqual(want); for (const w of want) expect(b.message).toContain(w); return b }
+    await one({ APP_PASSPHRASE: undefined }, ['passphrase']); await one({ GITHUB_TOKEN: undefined }, ['github_token']); await one({ LOCK: undefined }, ['lock_store'])
+    const all = await one({ APP_PASSPHRASE: undefined, GITHUB_TOKEN: undefined, LOCK: undefined }, ['passphrase', 'github_token', 'lock_store']); expect(all.message).not.toMatch(/Deploy it again/)
+    const h = await (await mk({}, { GITHUB_TOKEN: undefined }).call('/health')).json() as { configured: boolean; missing: string[] }; expect(h).toMatchObject({ configured: false, missing: ['github_token'] })
+  })
   it('P10 the comparison matches only the exact passphrase', async () => { expect(await passphraseMatches(PASS, PASS)).toBe(true); expect(await passphraseMatches(PASS + ' ', PASS)).toBe(false); expect(await passphraseMatches('', PASS)).toBe(false) })
   it('P11 CORS: only the app origin is allowed, preflight works without a passphrase, and the header list includes x-passphrase', async () => {
     const { call } = mk(); const r = await call('/auth', { method: 'OPTIONS', pass: null }); expect(r.status).toBe(204); expect(r.headers.get('access-control-allow-origin')).toBe('https://musty325199.github.io'); expect(r.headers.get('access-control-allow-headers')).toContain('x-passphrase')

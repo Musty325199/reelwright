@@ -4,10 +4,15 @@ name: deploy-worker
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   (to deploy)
 #   APP_PASSPHRASE                                (the passphrase the app sends)
 #   JOBS_GITHUB_TOKEN                             (the scoped GitHub token; add it AFTER the first deploy and the self-test exist)
+# Every step fails the run when its command fails: `shell: bash` below means `bash -eo pipefail`, and no step pipes a command
+# that matters into tee. A failing deploy ends the run red, skips every later step, and puts the real error line in the summary.
 on:
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -22,11 +27,22 @@ jobs:
         run: |
           miss=""
           for n in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID APP_PASSPHRASE; do [ -n "${!n}" ] || miss="$miss $n"; done
-          if [ -n "$miss" ]; then echo "::error::Missing repository secret(s):$miss. Add them in Settings, Secrets and variables, Actions."; exit 1; fi
-          if [ -z "$JOBS_GITHUB_TOKEN" ]; then echo "JOBS_GITHUB_TOKEN is not set yet. The Worker will deploy but answer 'not configured' until you add it and deploy again."; fi
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+          if [ -n "$miss" ]; then echo "::error::Missing repository secret(s):$miss. Add them in Settings, Secrets and variables, Actions."; echo "### Deploy failed: missing secret(s):$miss" >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
+          if [ -z "$JOBS_GITHUB_TOKEN" ]; then echo "JOBS_GITHUB_TOKEN is not set yet. The Worker will deploy but answer 'not configured' (naming the missing part) until you add it and deploy again."; fi
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
+      - name: Find the workers.dev subdomain (the address comes from Cloudflare, not from a log)
+        run: |
+          RES=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" || true)
+          SUB=$(printf %s "$RES" | jq -r '.result.subdomain // empty' 2>/dev/null || true)
+          if [ -z "$SUB" ]; then
+            MSG="Cloudflare has no workers.dev subdomain for this account yet (or the API token cannot read it). Do this once in the Cloudflare dashboard: Workers & Pages, then pick your subdomain when it asks (or Account home, Workers & Pages, Subdomain, Change). Then run deploy-worker again. Cloudflare said: $(printf %s "$RES" | jq -r '[.errors[]?.message] | join("; ")' 2>/dev/null | head -c 300)"
+            echo "::error::$MSG"; { echo "### Deploy stopped before deploying"; echo "$MSG"; } >> "$GITHUB_STEP_SUMMARY"; exit 1
+          fi
+          NAME=$(sed -n 's/^name *= *"\(.*\)"/\1/p' worker/wrangler.toml | head -n 1)
+          echo "WORKER_URL=https://$NAME.$SUB.workers.dev" >> "$GITHUB_ENV"
+          echo "Subdomain found. Expected address: https://$NAME.$SUB.workers.dev"
       - name: Find or create the lock store (a KV namespace named reelwright-lock)
         working-directory: worker
         run: |
@@ -35,23 +51,61 @@ jobs:
           if [ -z "$ID" ]; then
             ID=$(curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data '{"title":"reelwright-lock"}' "$API" | jq -r '.result.id')
           fi
-          [[ "$ID" =~ ^[0-9a-f]{32}$ ]] || { echo "::error::Could not find or create the KV namespace. Check the API token has Workers KV Storage: Edit."; exit 1; }
+          [[ "$ID" =~ ^[0-9a-f]{32}$ ]] || { echo "::error::Could not find or create the KV namespace. Check the API token has Workers KV Storage: Edit."; echo "### Deploy failed: no lock store. Check the API token has Workers KV Storage: Edit." >> "$GITHUB_STEP_SUMMARY"; exit 1; }
           sed -i "s/REPLACED_AT_DEPLOY/$ID/" wrangler.toml
           echo "Lock store ready."
       - name: Deploy the Worker
         working-directory: worker
         run: |
-          npx --yes wrangler@4 deploy 2>&1 | tee "$RUNNER_TEMP/deploy.log"
-          URL=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/deploy.log" | head -n 1)
-          echo "WORKER_URL=$URL" >> "$GITHUB_ENV"
-          echo "### Worker deployed" >> "$GITHUB_STEP_SUMMARY"; echo "Address to paste into the app: \`$URL\`" >> "$GITHUB_STEP_SUMMARY"
+          LOG="$RUNNER_TEMP/deploy.log"
+          if ! npx --yes wrangler@4 deploy >"$LOG" 2>&1; then
+            cat "$LOG"
+            LINE=$(grep -iE 'error|✘|failed|workers\.dev' "$LOG" | grep -v '^\s*$' | tail -n 1 | head -c 400)
+            [ -n "$LINE" ] || LINE=$(tail -n 1 "$LOG" | head -c 400)
+            HINT=""
+            if grep -qiE 'workers\.dev subdomain|register a workers' "$LOG"; then HINT=" In the Cloudflare dashboard open Workers & Pages and register your workers.dev subdomain once, then run deploy-worker again."; fi
+            echo "::error::wrangler deploy failed: $LINE$HINT"
+            { echo "### Deploy FAILED"; echo; echo "The real error line from wrangler: \`$LINE\`$HINT"; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          cat "$LOG"
+          LOGURL=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' "$LOG" | head -n 1 || true)
+          if [ -n "$LOGURL" ] && [ "$LOGURL" != "$WORKER_URL" ]; then echo "::warning::wrangler printed $LOGURL but the account subdomain says $WORKER_URL. Using the account subdomain."; fi
       - name: Set the Worker's secrets
         working-directory: worker
         run: |
           printf %s "$APP_PASSPHRASE" | npx --yes wrangler@4 secret put APP_PASSPHRASE
           if [ -n "$JOBS_GITHUB_TOKEN" ]; then printf %s "$JOBS_GITHUB_TOKEN" | npx --yes wrangler@4 secret put GITHUB_TOKEN; fi
+      - name: Prove the Worker answers (must be JSON from the Worker, not a Cloudflare error page)
+        run: |
+          OK=""
+          for i in 1 2 3 4 5 6 7 8; do
+            CODE=$(curl -sS -o "$RUNNER_TEMP/health.json" -w '%{http_code}' "$WORKER_URL/health" || echo 000)
+            if [ "$CODE" = 200 ] && jq -e '.ok == true' "$RUNNER_TEMP/health.json" >/dev/null 2>&1; then OK=1; break; fi
+            echo "Try $i: HTTP $CODE, waiting for the new version to be reachable"; sleep 6
+          done
+          if [ -z "$OK" ]; then
+            MSG="The Worker at $WORKER_URL did not answer /health with the expected JSON (last HTTP $CODE). The deploy may be fine but the address is wrong or not live yet."
+            echo "::error::$MSG"; { echo "### Deploy FAILED the address check"; echo "$MSG"; } >> "$GITHUB_STEP_SUMMARY"; exit 1
+          fi
+          # While the Worker is not fully configured a gated route must still answer with the Worker's own JSON error (503 not_configured, nothing is written).
+          # Once configured, /health above already proved it, and probing without a passphrase would only count as a wrong attempt.
+          MISSING=$(jq -r '.missing | join(", ")' "$RUNNER_TEMP/health.json")
+          GCODE=0; echo '{}' > "$RUNNER_TEMP/gate.json"
+          if [ -n "$MISSING" ]; then
+            GCODE=$(curl -sS -o "$RUNNER_TEMP/gate.json" -w '%{http_code}' "$WORKER_URL/selftest" || echo 000)
+            if [ "$GCODE" != 503 ] || ! jq -e '.error == "not_configured"' "$RUNNER_TEMP/gate.json" >/dev/null 2>&1; then
+              MSG="A gated route did not answer with the Worker's not_configured JSON (HTTP $GCODE)."; echo "::error::$MSG"; echo "### Deploy FAILED: $MSG" >> "$GITHUB_STEP_SUMMARY"; exit 1
+            fi
+          fi
+          {
+            echo "### Worker deployed and answering"
+            echo "Address to paste into the app: \`$WORKER_URL\`"
+            if [ -n "$MISSING" ]; then echo; echo "Not ready yet, missing: **$MISSING**. $(jq -r '.message // empty' "$RUNNER_TEMP/gate.json")"; else echo; echo "All three parts are set (passphrase, GitHub token, lock store)."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Self-test (only when the GitHub token is set)
         if: env.JOBS_GITHUB_TOKEN != ''
         run: |
-          sleep 5
-          curl -sS -H "X-Passphrase: $APP_PASSPHRASE" "$WORKER_URL/selftest" | jq -r '"Self-test: " + (if .ok then "ALL PASS" else "SOMETHING FAILED" end), (.checks[] | "- " + (if .ok == true then "pass" elif .ok == "skipped" then "skipped" else "FAIL" end) + ": " + .name + " (" + .note + ")" + (if .needs then " needs: " + .needs else "" end))' | tee -a "$GITHUB_STEP_SUMMARY"
+          curl -fsS -H "X-Passphrase: $APP_PASSPHRASE" "$WORKER_URL/selftest" > "$RUNNER_TEMP/self.json" || { echo "::error::The self-test call itself failed (wrong passphrase, locked, or the Worker is down)."; echo "### Self-test could not run" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+          jq -r '"Self-test: " + (if .ok then "ALL PASS" else "SOMETHING FAILED" end), (.checks[] | "- " + (if .ok == true then "pass" elif .ok == "skipped" then "skipped" else "FAIL" end) + ": " + .name + " (" + .note + ")" + (if .needs then " needs: " + .needs else "" end))' "$RUNNER_TEMP/self.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.ok == true' "$RUNNER_TEMP/self.json" >/dev/null || { echo "::error::Self-test has failing checks. The list above says which permission each one needs."; exit 1; }

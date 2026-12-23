@@ -44,16 +44,27 @@ async function recordFailure(kv: KV, ip: string, now: number): Promise<void> {
   await bump(`fail:ip:${ip}`, POLICY.limit, POLICY.window, POLICY.lock); await bump('fail:all', POLICY.allLimit, POLICY.allWindow, POLICY.allLock)
 }
 
+/** Which of the three things the Worker needs are absent. Names only; never a value. */
+export const PARTS = [
+  { key: 'passphrase', test: (e: Env) => !!e.APP_PASSPHRASE, fix: 'the app passphrase is not set: add the repository secret APP_PASSPHRASE in the public repo and run deploy-worker again' },
+  { key: 'github_token', test: (e: Env) => !!e.GITHUB_TOKEN, fix: 'the GitHub token is not set: create the scoped token, add it as the repository secret JOBS_GITHUB_TOKEN in the public repo and run deploy-worker again' },
+  { key: 'lock_store', test: (e: Env) => !!e.LOCK, fix: 'the lock store (KV) is not attached: run deploy-worker again, which finds or creates the namespace reelwright-lock' },
+] as const
+export function missingParts(env: Env) { return PARTS.filter(p => !p.test(env)) }
+export function configMessage(gone: readonly { key: string; fix: string }[]) { return `The Worker is not ready. Missing: ${gone.map(m => m.key).join(', ')}. ${gone.map(m => m.fix.charAt(0).toUpperCase() + m.fix.slice(1)).join('. ')}.` }
+
 export type Gate = { ok: true } | { ok: false; res: Response }
 async function gate(req: Request, env: Env, ctx: Ctx): Promise<Gate> {
   const h = cors(env)
-  if (!env.APP_PASSPHRASE || !env.GITHUB_TOKEN || !env.LOCK) return { ok: false, res: json({ error: 'not_configured', message: 'The Worker is missing its passphrase, GitHub token or lock store. Deploy it again.' }, 503, h) }
+  const gone = missingParts(env)
+  if (gone.length) return { ok: false, res: json({ error: 'not_configured', missing: gone.map(m => m.key), message: configMessage(gone) }, 503, h) }
+  const LOCK = env.LOCK as KV, PASS = env.APP_PASSPHRASE as string // both proven present by missingParts above
   const ip = req.headers.get('cf-connecting-ip') ?? 'unknown'; const now = ctx.now()
-  const left = await lockedFor(env.LOCK, ip, now)
+  const left = await lockedFor(LOCK, ip, now)
   if (left > 0) return { ok: false, res: json({ error: 'locked', message: `Too many wrong passphrases. Try again in ${Math.ceil(left / 60)} minute(s).`, retryAfterSeconds: left }, 429, { ...h, 'retry-after': String(left) }) }
   const given = req.headers.get('x-passphrase') ?? ''
-  if (given && await passphraseMatches(given, env.APP_PASSPHRASE)) return { ok: true }
-  try { await recordFailure(env.LOCK, ip, now) } catch { /* the store refused (daily write limit): fail closed below */ return { ok: false, res: json({ error: 'locked', message: 'The attempt counter is unavailable, so access is closed for now. Try again later.' }, 429, { ...h, 'retry-after': '3600' }) } }
+  if (given && await passphraseMatches(given, PASS)) return { ok: true }
+  try { await recordFailure(LOCK, ip, now) } catch { /* the store refused (daily write limit): fail closed below */ return { ok: false, res: json({ error: 'locked', message: 'The attempt counter is unavailable, so access is closed for now. Try again later.' }, 429, { ...h, 'retry-after': '3600' }) } }
   return { ok: false, res: json({ error: 'bad_passphrase', message: 'Wrong passphrase.' }, 401, h) }
 }
 
@@ -133,7 +144,7 @@ export default {
     const ctx: Ctx = deps ?? { fetch: (...a) => fetch(...a), now: () => Date.now() }
     const h = cors(env); const url = new URL(req.url); const path = url.pathname.replace(/\/+$/, '') || '/'
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h })
-    if (path === '/health') return json({ ok: true, configured: !!(env.APP_PASSPHRASE && env.GITHUB_TOKEN && env.LOCK) }, 200, h)
+    if (path === '/health') { const gone = missingParts(env); return json({ ok: true, configured: gone.length === 0, missing: gone.map(m => m.key) }, 200, h) }
     const g = await gate(req, env, ctx); if (!g.ok) return g.res
     const out = (b: unknown, s = 200) => json(b, s, h)
     try {
