@@ -85,7 +85,7 @@ jobs:
         if: always()
         run: |
           git config user.name "reelwright-bot"; git config user.email "reelwright-bot@users.noreply.github.com"
-          git add "jobs/$JOB_ID/job.json" "jobs/$JOB_ID/status.json" "jobs/$JOB_ID/packaging.json" "jobs/$JOB_ID/package.json" "jobs/$JOB_ID/thumbnail.jpg" "jobs/$JOB_ID/manifest.json" 2>/dev/null || git add "jobs/$JOB_ID/job.json" "jobs/$JOB_ID/status.json"
+          for f in job.json status.json packaging.json package.json thumbnail.jpg manifest.json; do [ -f "jobs/$JOB_ID/$f" ] && git add "jobs/$JOB_ID/$f"; done; true
           git diff --cached --quiet && exit 0
           git commit -qm "job $JOB_ID: render"
           for i in 1 2 3 4 5; do if git pull -q --rebase && git push -q; then exit 0; fi; sleep $((RANDOM % 5 + 2)); done
