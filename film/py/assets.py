@@ -66,6 +66,7 @@ S=J['scenes']; LN=json.load(open(P+'/lines.json')) if os.path.exists(P+'/lines.j
 def need(i):
     if not LN: return 5
     L=LN['lines']; k=[q for q in range(len(S)) if S[q]['line']==S[i]['line']]; l=L[S[i]['line']]; return max(2.5,(l['end']-l['start'])/len(k)+1.6) if k else 4
+GLAM=re.compile(r'\b(sexy|model|beauty|beautiful|fashion|glamour|lingerie|bikini|makeup|earring|attractive|erotic|nude)\b',re.I); PEOPLE=re.compile(r'\b(man|woman|men|women|people|person|girl|boy|crowd|worker|executive|boss|doctor|soldier|portrait|hands?|scientist|engineer|family|couple)s?\b',re.I)
 def choose(jobs):
     """One question to the free AI for a dozen scenes at a time: which of these fits the line? Falls back to word matching."""
     G=os.environ.get('GEMINI_API_KEY'); out={}
@@ -75,8 +76,8 @@ def choose(jobs):
         q='You choose stock pictures for a narrated video. For each scene pick the candidate a viewer would accept as showing what the line says. Reject pictures of the wrong thing, wrong mood, wrong century, jokes, drawings and logos. If none fits, answer -1. Reply with JSON only: {"picks":[{"scene":0,"pick":2}]}\nVIDEO: '+str(J.get('title') or '')+'\n\n'+'\n\n'.join(f'SCENE {i}\nLINE: {t}\nWANTED: {S[i]["image"]["search"]}\n'+'\n'.join(f'{k}. ({c["kind"]}) {c["text"][:110]}' for k,c in enumerate(C[:9])) for i,t,C in part)
         for m in('gemini-3.5-flash-lite','gemini-3.1-flash-lite'):
             try:
-                r=urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent',data=json.dumps({'contents':[{'role':'user','parts':[{'text':q}]}],'generationConfig':{'responseMimeType':'application/json','maxOutputTokens':2000}}).encode(),headers={'content-type':'application/json','x-goog-api-key':G})
-                d=json.loads(urllib.request.urlopen(r,timeout=60).read()); v=json.loads(''.join(p.get('text','') for p in d['candidates'][0]['content']['parts'])); out.update({int(p['scene']):int(p['pick']) for p in v['picks']}); break
+                r=urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent',data=json.dumps({'contents':[{'role':'user','parts':[{'text':q}]}],'generationConfig':{'responseMimeType':'application/json','maxOutputTokens':6000}}).encode(),headers={'content-type':'application/json','x-goog-api-key':G})
+                d=json.loads(urllib.request.urlopen(r,timeout=60).read()); t=''.join(p.get('text','') for p in d['candidates'][0]['content']['parts']); f=re.findall(r'"scene"\s*:\s*(\d+)\s*,\s*"pick"\s*:\s*(-?\d+)',t); assert f,'no picks'; out.update({int(a):int(b) for a,b in f}); break
             except Exception as x: print('picture choice:',type(x).__name__,getattr(x,'code',''))
     return out
 TX=[l['text'] for l in json.load(open(P+'/script.json'))['lines']] if os.path.exists(P+'/script.json') else []; JOBS=[]
@@ -86,8 +87,8 @@ for i,s in enumerate(S):
     C=[]; seen=set()
     for k,q in enumerate([im['search'],*(im.get('alt') or [])][:3]):
         for c in (pixabay(q,'clip') if im.get('kind')=='clip' else [])+pixabay(q,'photo')+commons(q):
-            if c['url'] in seen or NOTPHOTO.search(c['text']): continue
-            seen.add(c['url']); c['s']-=k*.15; c['s']+=.2 if c['kind']==im.get('kind') else 0; C.append(c)
+            if c['page'] in seen or NOTPHOTO.search(c['text']): continue
+            seen.add(c['page']); c['s']-=k*.15+(.6 if GLAM.search(c['text']) and not PEOPLE.search(q) else .25 if PEOPLE.search(c['text']) and not PEOPLE.search(q) else 0); c['s']+=.2 if c['kind']==im.get('kind') else 0; C.append(c)
         if k and sum(c['s']>.6 for c in C)>=6: break
     JOBS.append((i,TX[s['line']] if s['line']<len(TX) else '',sorted(C,key=lambda c:-c['s'])))
 PICK=choose(JOBS)
@@ -99,9 +100,9 @@ for (i,_,C),s in zip(JOBS,S):
     os.makedirs(f'{P}/a/{i}',exist_ok=True); out=None; k=PICK.get(i,0)
     if 0<=k<len(C): C=[C[k]]+C[:k]+C[k+1:]
     elif k<0: C=[c for c in C if c['s']>.75]                      # the AI said none fits: only a strong word match may still be used
-    C=[c for c in C if c['url'] not in used]; C=C[im.get('pick',0)%max(1,len(C)):] if C else C
+    C=[c for c in C if c['page'] not in used]; C=C[im.get('pick',0)%max(1,len(C)):] if C else C
     for c in C[:4]:
-        try: out=clip(i,c,need(i)) if c['kind']=='clip' else photo(i,get(c['url']),im.get('effect')); used.add(c['url']); CR.append(f"Scene {i+1}: {c['credit']} - {c['page']}"); print(i+1,im['search'],'->',out['type'],c['text'][:70]); break
+        try: out=clip(i,c,need(i)) if c['kind']=='clip' else photo(i,get(c['url']),im.get('effect')); used.add(c['page']); CR.append(f"Scene {i+1}: {c['credit']} - {c['page']}"); print(i+1,im['search'],'->',out['type'],c['text'][:70]); break
         except Exception as x: print('skip',i+1,type(x).__name__,str(x)[:80])
     if not out: print(i+1,im['search'],'-> nothing fits')
     A.append(out)
