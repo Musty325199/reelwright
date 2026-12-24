@@ -42,9 +42,14 @@ def mask(rgb):
     import onnxruntime as ort
     if 'm' not in SES: SES['m']=ort.InferenceSession(MD+'/isnet-general-use.onnx',providers=['CPUExecutionProvider'])
     s=SES['m']; n=1024; x=cv2.resize(rgb,(n,n),interpolation=cv2.INTER_AREA).astype(np.float32)/255-.5; o=s.run(None,{s.get_inputs()[0].name:x.transpose(2,0,1)[None]})[0][0,0]; o=(o-o.min())/(o.max()-o.min()+1e-6); return cv2.resize(o,(rgb.shape[1],rgb.shape[0]),interpolation=cv2.INTER_CUBIC).clip(0,1)
-def photo(i,data,want):
+FACE=None
+def has_face(a):
+    # Wikimedia photos often show a named real person; a story must never use one as its character
+    global FACE; FACE=FACE or cv2.CascadeClassifier(cv2.data.haarcascades+'haarcascade_frontalface_default.xml'); s=640/max(a.shape[:2]); g=cv2.cvtColor(cv2.resize(a,None,fx=s,fy=s),cv2.COLOR_BGR2GRAY); return len(FACE.detectMultiScale(g,1.12,6,minSize=(34,34)))>0
+def photo(i,data,want,commons_=False):
     a=cv2.imdecode(np.frombuffer(data,np.uint8),cv2.IMREAD_COLOR)
     if a is None: raise ValueError('not a picture')
+    if commons_ and has_face(a): raise ValueError('shows a real person')
     h,w=a.shape[:2]; T=1500 if WIDE else 2100; k=T/h if not WIDE else 2100/w; k=min(k,2.4)
     if abs(k-1)>.05: a=cv2.resize(a,None,fx=k,fy=k,interpolation=cv2.INTER_AREA if k<1 else cv2.INTER_CUBIC)
     a=cv2.addWeighted(a,1.35,cv2.GaussianBlur(a,(0,0),1.4),-.35,0); h,w=a.shape[:2]; d=f'{P}/a/{i}'; O=dict(type='photo',file=f'a/{i}/p.jpg',cx=.5,cy=.5); cv2.imwrite(d+'/p.jpg',a,[1,90])
@@ -56,7 +61,8 @@ def photo(i,data,want):
     if area>.62: return O
     cv2.imwrite(d+'/fg.webp',np.dstack([a,m8]),[cv2.IMWRITE_WEBP_QUALITY,88]); O['fg']=f'a/{i}/fg.webp'
     edge=(m8[:,:4].mean()+m8[:,-4:].mean()+m8[:4].mean())/3
-    if want=='cutout' and edge<12: O.update(type='cutout',box=[int(x0),int(y0),int(x1-x0),int(y1-y0)]); del O['file']; return O
+    n,lab,st,_=cv2.connectedComponentsWithStats((m8>128).astype(np.uint8)); solid=n>1 and st[1:,4].max()/max(1,(m8>128).sum())>.82 and area>.07
+    if want=='cutout' and edge<12 and solid: O.update(type='cutout',box=[int(x0),int(y0),int(x1-x0),int(y1-y0)]); del O['file']; return O
     s=480/max(h,w); sm=cv2.resize(a,None,fx=s,fy=s,interpolation=cv2.INTER_AREA); mm=cv2.dilate((cv2.resize(m8,(sm.shape[1],sm.shape[0]))>20).astype(np.uint8)*255,np.ones((9,9))); f=cv2.GaussianBlur(cv2.inpaint(sm,mm,7,cv2.INPAINT_TELEA),(0,0),2.5); f=cv2.resize(f,(w,h),interpolation=cv2.INTER_CUBIC); q=max(3,w//600); M=cv2.GaussianBlur(cv2.dilate(m8,np.ones((q*5,q*5))),(0,0),q*2); M3=cv2.merge([M]*3); bg=cv2.add(cv2.multiply(a,255-M3,scale=1/255.),cv2.multiply(f,M3,scale=1/255.)); cv2.imwrite(d+'/bg.jpg',bg,[1,88]); O['bg']=f'a/{i}/bg.jpg'; return O
 def clip(i,c,need):
     d=f'{P}/a/{i}'; open(d+'/src.mp4','wb').write(get(c['url'])); need=min(need+.3,c['dur']); st=max(0,min((c['dur']-need)/2,3)); vf='fps=30,scale=-2:1080' if WIDE else 'fps=30,crop=min(iw\\,ih*0.72):ih,scale=-2:1920'
@@ -66,7 +72,7 @@ S=J['scenes']; LN=json.load(open(P+'/lines.json')) if os.path.exists(P+'/lines.j
 def need(i):
     if not LN: return 5
     L=LN['lines']; k=[q for q in range(len(S)) if S[q]['line']==S[i]['line']]; l=L[S[i]['line']]; return max(2.5,(l['end']-l['start'])/len(k)+1.6) if k else 4
-GLAM=re.compile(r'\b(sexy|model|beauty|beautiful|fashion|glamour|lingerie|bikini|makeup|earring|attractive|erotic|nude)\b',re.I); PEOPLE=re.compile(r'\b(man|woman|men|women|people|person|girl|boy|crowd|worker|executive|boss|doctor|soldier|portrait|hands?|scientist|engineer|family|couple)s?\b',re.I)
+GLAM=re.compile(r'\b(sexy|model|beauty|beautiful|fashion|glamour|lingerie|bikini|makeup|earring|attractive|erotic|nude)\b',re.I); WOMAN=re.compile(r'\b(woman|women|girl|girls|lady)\b',re.I); PEOPLE=re.compile(r'\b(man|woman|men|women|people|person|girl|boy|crowd|worker|executive|boss|doctor|soldier|portrait|hands?|scientist|engineer|family|couple)s?\b',re.I)
 def choose(jobs):
     """One question to the free AI for a dozen scenes at a time: which of these fits the line? Falls back to word matching."""
     G=os.environ.get('GEMINI_API_KEY'); out={}
@@ -86,9 +92,9 @@ for i,s in enumerate(S):
     if (OLD and i<len(OLD) and i not in ONLY) or s.get('card') or not im.get('search'): JOBS.append((i,'',[])); continue
     C=[]; seen=set()
     for k,q in enumerate([im['search'],*(im.get('alt') or [])][:3]):
-        for c in (pixabay(q,'clip') if im.get('kind')=='clip' else [])+pixabay(q,'photo')+commons(q):
+        for c in (pixabay(q,'clip') if im.get('kind')=='clip' else [])+pixabay(q,'photo')+([] if PEOPLE.search(q) else commons(q)):
             if c['page'] in seen or NOTPHOTO.search(c['text']): continue
-            seen.add(c['page']); c['s']-=k*.15+(.6 if GLAM.search(c['text']) and not PEOPLE.search(q) else .25 if PEOPLE.search(c['text']) and not PEOPLE.search(q) else 0); c['s']+=.2 if c['kind']==im.get('kind') else 0; C.append(c)
+            seen.add(c['page']); c['s']-=k*.15+(.6 if (GLAM.search(c['text']) or WOMAN.search(c['text'])) and not PEOPLE.search(q) else .25 if PEOPLE.search(c['text']) and not PEOPLE.search(q) else 0); c['s']+=.2 if c['kind']==im.get('kind') else 0; C.append(c)
         if k and sum(c['s']>.6 for c in C)>=6: break
     JOBS.append((i,TX[s['line']] if s['line']<len(TX) else '',sorted(C,key=lambda c:-c['s'])))
 PICK=choose(JOBS)
@@ -102,7 +108,7 @@ for (i,_,C),s in zip(JOBS,S):
     elif k<0: C=[c for c in C if c['s']>.75]                      # the AI said none fits: only a strong word match may still be used
     C=[c for c in C if c['page'] not in used]; C=C[im.get('pick',0)%max(1,len(C)):] if C else C
     for c in C[:4]:
-        try: out=clip(i,c,need(i)) if c['kind']=='clip' else photo(i,get(c['url']),im.get('effect')); used.add(c['page']); CR.append(f"Scene {i+1}: {c['credit']} - {c['page']}"); print(i+1,im['search'],'->',out['type'],c['text'][:70]); break
+        try: out=clip(i,c,need(i)) if c['kind']=='clip' else photo(i,get(c['url']),im.get('effect'),'Commons' in c['credit']); used.add(c['page']); CR.append(f"Scene {i+1}: {c['credit']} - {c['page']}"); print(i+1,im['search'],'->',out['type'],c['text'][:70]); break
         except Exception as x: print('skip',i+1,type(x).__name__,str(x)[:80])
     if not out: print(i+1,im['search'],'-> nothing fits')
     A.append(out)
