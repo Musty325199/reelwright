@@ -1,0 +1,1894 @@
+{
+"title": "The Man Who Ignored the End of the World",
+"style": "blocky-3d-2",
+"scenes": [
+{
+"at": [
+0,
+null
+],
+"set": "control",
+"opt": {
+"mode": "map",
+"desk": 1
+},
+"cam": [
+[
+-1,
+11.2,
+38.4
+],
+[
+-1.5,
+10.2,
+32.2
+]
+],
+"look": [
+[
+0,
+7.6,
+-2
+],
+[
+-0.8,
+6.8,
+-1
+]
+],
+"actors": [
+{
+"who": "officer",
+"x": -1.6,
+"z": 1.5,
+"yaw": 0.35,
+"hold": "mug",
+"keys": [
+[
+0,
+"mug",
+"calm"
+],
+[
+0.85,
+"sip",
+"calm"
+],
+[
+1.7,
+"mug",
+"tired"
+]
+]
+},
+{
+"who": "tech1",
+"x": -5.9,
+"z": -5.8,
+"yaw": 0.2,
+"seed": 2,
+"keys": [
+[
+0,
+"stand",
+"calm"
+]
+]
+},
+{
+"who": "tech2",
+"x": 5.9,
+"z": -5.8,
+"yaw": -0.2,
+"seed": 5,
+"keys": [
+[
+0,
+"stand",
+"tired"
+]
+]
+}
+],
+"fx": [
+{
+"type": "title",
+"a": "HE IGNORED THE",
+"b": "END OF THE WORLD",
+"out": [
+"a",
+0,
+-0.05
+]
+}
+],
+"sfx": [
+[
+0.02,
+"boom",
+0.7
+],
+[
+0,
+"hum",
+0.5,
+2.2
+]
+]
+},
+{
+"at": [
+0,
+"siren"
+],
+"lead": 0.1,
+"set": "control",
+"opt": {
+"mode": "track",
+"alarm": 1,
+"desk": 1
+},
+"cam": [
+[
+-1.6,
+8.2,
+25
+],
+[
+-0.5,
+11.2,
+37.2
+]
+],
+"look": [
+[
+-1.4,
+7,
+0
+],
+[
+0,
+8,
+-2
+]
+],
+"ease": "out",
+"trans": "flash",
+"flash": "red",
+"hit": 0,
+"drop": [
+-0.2,
+6,
+3
+],
+"actors": [
+{
+"who": "officer",
+"x": -1.6,
+"z": 1.5,
+"yaw": 0.2,
+"look": [
+0.2,
+-0.7
+],
+"keys": [
+[
+0,
+"mug",
+"shock"
+],
+[
+0.03,
+"jump",
+"shock",
+0.26
+],
+[
+0.45,
+"recoil",
+"scared"
+]
+]
+},
+{
+"who": "tech1",
+"x": -5.9,
+"z": -5.8,
+"yaw": 0.2,
+"keys": [
+[
+0,
+"stand",
+"shock"
+],
+[
+0.1,
+"recoil",
+"shock"
+]
+]
+},
+{
+"who": "tech2",
+"x": 5.9,
+"z": -5.8,
+"yaw": -0.2,
+"keys": [
+[
+0,
+"stand",
+"shock"
+],
+[
+0.16,
+"jump",
+"shock"
+],
+[
+0.6,
+"recoil",
+"scared"
+]
+]
+}
+],
+"sfx": [
+[
+0,
+"siren",
+1,
+1.5
+],
+[
+0.35,
+"clatter",
+0.8
+]
+]
+},
+{
+"at": [
+0,
+"the"
+],
+"lead": 0.1,
+"set": "space",
+"opt": {
+"boomAt": [
+"about",
+0
+],
+"rot": -1.2
+},
+"cam": [
+[
+0,
+2,
+38
+],
+[
+0,
+1,
+60
+]
+],
+"look": [
+[
+0,
+0,
+0
+],
+[
+0,
+-1,
+0
+]
+],
+"ease": "out",
+"trans": "zoom",
+"shake": 0.05,
+"sfx": [
+[
+[
+"about",
+0
+],
+"boom",
+0.8
+],
+[
+[
+"to",
+0
+],
+"boom",
+0.7
+],
+[
+[
+"end",
+0
+],
+"boom",
+1
+]
+]
+},
+{
+"at": [
+1,
+null
+],
+"lead": 0.06,
+"set": "control",
+"opt": {
+"mode": "launch",
+"alarm": 1
+},
+"cam": [
+[
+0,
+8.5,
+33
+],
+[
+0,
+9.5,
+29
+]
+],
+"look": [
+[
+0,
+11,
+-8
+],
+[
+0,
+11.6,
+-8
+]
+],
+"fov": 48,
+"trans": "flash",
+"flash": "red",
+"punch": [
+[
+"Launch",
+1
+],
+0.93
+],
+"actors": [
+{
+"who": "officer",
+"x": 0,
+"z": 2.5,
+"yaw": 3.14,
+"keys": [
+[
+0,
+"lookup",
+"scared"
+]
+]
+},
+{
+"who": "tech1",
+"x": -4.6,
+"z": 1,
+"yaw": 2.7,
+"keys": [
+[
+0,
+"recoil",
+"shock"
+]
+]
+},
+{
+"who": "tech3",
+"x": 4.6,
+"z": 1,
+"yaw": -2.7,
+"keys": [
+[
+0,
+"lookup",
+"scared"
+],
+[
+0.9,
+"recoil",
+"shock"
+]
+]
+}
+],
+"sfx": [
+[
+0,
+"buzz",
+0.4,
+0.5
+],
+[
+0.9,
+"buzz",
+0.4,
+0.5
+]
+]
+},
+{
+"at": [
+2,
+null
+],
+"lead": 0.06,
+"set": "control",
+"opt": {
+"mode": "launch",
+"alarm": 1
+},
+"cam": [
+[
+-1.5,
+7.8,
+22.4
+],
+[
+-1.2,
+7.8,
+20.4
+]
+],
+"look": [
+[
+0,
+6.2,
+0
+],
+[
+0,
+6.2,
+0
+]
+],
+"actors": [
+{
+"who": "officer",
+"x": 0,
+"z": 1,
+"yaw": -0.1,
+"look": [
+0.2,
+-0.2
+],
+"tremble": 1,
+"keys": [
+[
+0,
+"stare",
+"worried"
+],
+[
+0.25,
+"stare",
+"scared"
+]
+]
+}
+],
+"sfx": [
+[
+0,
+"heartbeat",
+1
+],
+[
+0.55,
+"heartbeat",
+0.9
+]
+]
+},
+{
+"at": [
+2,
+"America"
+],
+"lead": 0.1,
+"set": "field",
+"opt": {
+"go": 0.2
+},
+"cam": [
+[
+9,
+3.5,
+26
+],
+[
+4,
+5,
+40
+]
+],
+"look": [
+[
+0,
+5,
+0
+],
+[
+0,
+14,
+0
+]
+],
+"fov": 46,
+"trans": "whip",
+"shake": 0.08,
+"fx": [
+{
+"type": "chip",
+"text": "MONTANA, USA",
+"at": 0.12
+}
+],
+"sfx": [
+[
+0.2,
+"rocket",
+1,
+2.0
+]
+]
+},
+{
+"at": [
+2,
+"Then"
+],
+"lead": 0.08,
+"set": "control",
+"opt": {
+"mode": "track",
+"alarm": 1,
+"zoom": 1.3,
+"n": 5,
+"pins": 1,
+"t0": [
+-2,
+[
+"four",
+2,
+0
+],
+[
+"four",
+2,
+0.16
+],
+[
+"more",
+2,
+0
+],
+[
+"more",
+2,
+0.18
+]
+]
+},
+"cam": [
+[
+0,
+11,
+20
+],
+[
+0,
+11.5,
+16.5
+]
+],
+"look": [
+[
+0,
+12.6,
+-9
+],
+[
+0,
+13,
+-9
+]
+],
+"fov": 54,
+"trans": "flash",
+"flash": "red",
+"actors": [
+{
+"who": "tech1",
+"x": -3.6,
+"z": -3.2,
+"yaw": 2.9,
+"keys": [
+[
+0,
+"lookup",
+"shock"
+]
+]
+},
+{
+"who": "tech2",
+"x": 3.6,
+"z": -3.2,
+"yaw": -2.9,
+"keys": [
+[
+0,
+"recoil",
+"shock"
+]
+]
+}
+],
+"fx": [
+{
+"type": "count",
+"times": [
+-2,
+[
+"four",
+2,
+0
+],
+[
+"four",
+2,
+0.16
+],
+[
+"more",
+2,
+0
+],
+[
+"more",
+2,
+0.18
+]
+]
+}
+],
+"sfx": [
+[
+[
+"four",
+2,
+0
+],
+"ping",
+1
+],
+[
+[
+"four",
+2,
+0.16
+],
+"ping",
+1
+],
+[
+[
+"more",
+2,
+0
+],
+"ping",
+1
+],
+[
+[
+"more",
+2,
+0.18
+],
+"ping",
+1
+]
+]
+},
+{
+"at": [
+3,
+null
+],
+"set": "control",
+"opt": {
+"mode": "track",
+"alarm": 1,
+"desk": 1,
+"n": 5,
+"t0": [
+-3,
+-3,
+-3,
+-3,
+-3
+]
+},
+"cam": [
+[
+4,
+11.2,
+32.2
+],
+[
+3.4,
+9.8,
+23.6
+]
+],
+"look": [
+[
+1,
+6,
+0
+],
+[
+1,
+5.4,
+1
+]
+],
+"trans": "whip",
+"actors": [
+{
+"who": "officer",
+"x": -1.7,
+"z": 2.2,
+"yaw": 1.0,
+"look": [
+0.5,
+0.7
+],
+"tremble": [
+"it",
+3
+],
+"keys": [
+[
+0,
+"stare",
+"worried"
+],
+[
+[
+"to",
+3,
+0
+],
+"reach",
+"worried",
+0.5
+],
+[
+[
+"it",
+3,
+0.05
+],
+"pullback",
+"scared"
+]
+]
+}
+],
+"sfx": [
+[
+[
+"it",
+3
+],
+"heartbeat",
+1
+]
+]
+},
+{
+"at": [
+3,
+"And"
+],
+"lead": 0.08,
+"set": "moscow",
+"opt": {
+"go": [
+"And",
+3,
+0.05
+]
+},
+"cam": [
+[
+-7,
+4,
+40
+],
+[
+5,
+7,
+48
+]
+],
+"look": [
+[
+0,
+9,
+-6
+],
+[
+0,
+13,
+-8
+]
+],
+"fov": 46,
+"trans": "whip",
+"shake": 0.06,
+"fx": [
+{
+"type": "chip",
+"text": "MOSCOW",
+"at": 0.1
+}
+],
+"sfx": [
+[
+[
+"could",
+3
+],
+"rocket",
+0.9,
+1.5
+],
+[
+[
+"back",
+3
+],
+"boom",
+0.8
+]
+]
+},
+{
+"at": [
+4,
+null
+],
+"lead": 0.14,
+"set": "control",
+"opt": {
+"mode": "track",
+"alarm": 1,
+"n": 5,
+"t0": [
+-3,
+-3,
+-3,
+-3,
+-3
+]
+},
+"cam": [
+[
+-1.5,
+8.6,
+24.8
+],
+[
+-0.5,
+8.4,
+21.6
+]
+],
+"look": [
+[
+0,
+6,
+0
+],
+[
+0,
+5.8,
+0
+]
+],
+"trans": "whip",
+"actors": [
+{
+"who": "officer",
+"x": 0,
+"z": 1,
+"yaw": 0.12,
+"talk": "O",
+"look": [
+0.3,
+-0.3
+],
+"keys": [
+[
+0,
+"hips",
+"skeptic"
+],
+[
+[
+"five",
+4,
+-0.1
+],
+"count5",
+"skeptic"
+]
+]
+}
+],
+"sfx": [
+[
+[
+"five",
+4
+],
+"pop",
+1
+]
+]
+},
+{
+"at": [
+4,
+"Nobody"
+],
+"lead": 0.08,
+"set": "versus",
+"opt": {
+"second": [
+"starts",
+4,
+0
+]
+},
+"cam": [
+[
+0,
+8,
+31
+],
+[
+0,
+9.5,
+36
+]
+],
+"look": [
+[
+0,
+8,
+-4
+],
+[
+0,
+9,
+-4
+]
+],
+"fov": 46,
+"ease": "out",
+"trans": "zoom",
+"actors": [
+{
+"who": "officer",
+"x": -3.6,
+"z": 5,
+"yaw": 0.25,
+"talk": "O",
+"look": [
+0.5,
+-0.5
+],
+"keys": [
+[
+0,
+"stand",
+"determined"
+],
+[
+[
+"starts",
+4,
+0
+],
+"point",
+"determined"
+]
+]
+}
+],
+"fx": [
+{
+"type": "chip",
+"text": "5 vs 1,000+",
+"at": [
+"starts",
+4,
+0
+],
+"y": 230,
+"size": 150,
+"c": "#FFD93B",
+"d": "#D9811C"
+}
+],
+"sfx": [
+[
+[
+"starts",
+4
+],
+"whoosh",
+1
+],
+[
+[
+"starts",
+4,
+0.1
+],
+"pop",
+0.8
+]
+]
+},
+{
+"at": [
+5,
+null
+],
+"lead": 0.1,
+"set": "control",
+"opt": {
+"mode": "track",
+"alarm": 1,
+"desk": 1,
+"phoneUp": 1,
+"n": 5,
+"t0": [
+-3,
+-3,
+-3,
+-3,
+-3
+]
+},
+"cam": [
+[
+3,
+11.2,
+33.5
+],
+[
+1,
+9.2,
+24.8
+]
+],
+"look": [
+[
+0.8,
+6.8,
+0
+],
+[
+0,
+6.6,
+0
+]
+],
+"trans": "whip",
+"hit": [
+"false",
+5
+],
+"actors": [
+{
+"who": "officer",
+"x": -1.6,
+"z": 2,
+"yaw": 0.25,
+"hold": "phone",
+"mumble": 1,
+"look": [
+0.1,
+0
+],
+"keys": [
+[
+0,
+"phone",
+"determined"
+]
+]
+}
+],
+"fx": [
+{
+"type": "stamp",
+"text": "FALSE ALARM",
+"at": [
+"false",
+5
+]
+}
+],
+"sfx": [
+[
+0.02,
+"click",
+1
+],
+[
+[
+"false",
+5
+],
+"slam",
+1
+]
+]
+},
+{
+"at": [
+5,
+"Then"
+],
+"lead": 0.08,
+"set": "control",
+"opt": {
+"mode": "track",
+"alarm": 1,
+"chair": [
+0,
+0.4
+],
+"n": 5,
+"t0": [
+-3,
+-3,
+-3,
+-3,
+-3
+],
+"chairYaw": 0.75
+},
+"cam": [
+[
+-6,
+13.2,
+37.2
+],
+[
+2.5,
+8.8,
+24.8
+]
+],
+"look": [
+[
+0,
+6.8,
+-2
+],
+[
+0,
+5,
+0
+]
+],
+"ease": "line",
+"trans": "zoom",
+"actors": [
+{
+"who": "officer",
+"x": 0,
+"z": 0.5,
+"yaw": 0.75,
+"breath": 6,
+"jitter": 1,
+"look": [
+0.1,
+-0.5
+],
+"tremble": [
+"knowing",
+5
+],
+"keys": [
+[
+0,
+"sit",
+"worried"
+],
+[
+0.5,
+"sittense",
+"worried"
+],
+[
+[
+"knowing",
+5
+],
+"sittense",
+"scared"
+]
+],
+"hy": -0.45
+},
+{
+"who": "tech1",
+"x": -5.9,
+"z": -5.8,
+"yaw": 0.7,
+"keys": [
+[
+0,
+"stare",
+"worried"
+]
+]
+},
+{
+"who": "tech2",
+"x": 5.9,
+"z": -5.8,
+"yaw": -0.7,
+"keys": [
+[
+0,
+"stare",
+"worried"
+]
+]
+}
+],
+"sfx": [
+[
+0.4,
+"tick",
+1
+],
+[
+0.9,
+"tock",
+1
+],
+[
+1.4,
+"tick",
+1
+],
+[
+1.9,
+"tock",
+1
+],
+[
+2.35,
+"heartbeat",
+1
+]
+]
+},
+{
+"at": [
+6,
+null
+],
+"lead": 0.1,
+"set": "clock",
+"cam": [
+[
+-5,
+9,
+32
+],
+[
+3,
+9.5,
+27
+]
+],
+"look": [
+[
+0,
+8,
+0
+],
+[
+0,
+8.2,
+0
+]
+],
+"trans": "whip",
+"fx": [
+{
+"type": "clockt"
+}
+],
+"sfx": [
+[
+0.0,
+"ticks",
+1,
+1.7
+],
+[
+1.2,
+"heartbeat",
+1
+],
+[
+1.78,
+"heartbeat",
+1
+]
+]
+},
+{
+"at": [
+7,
+null
+],
+"lead": 0.12,
+"set": "control",
+"opt": {
+"modeAt": [
+"track",
+0.06,
+"clear"
+],
+"alarm": [
+1,
+0.06,
+0
+],
+"chair": [
+0,
+0.4
+],
+"n": 0,
+"chairYaw": 0.75
+},
+"cam": [
+[
+1,
+9.2,
+28.5
+],
+[
+-0.6,
+11.6,
+37.2
+]
+],
+"look": [
+[
+0,
+6.8,
+0
+],
+[
+0,
+7.8,
+-2
+]
+],
+"nopunch": 1,
+"actors": [
+{
+"who": "officer",
+"x": 0,
+"z": 0.5,
+"yaw": 0.75,
+"breath": 3,
+"look": [
+0.1,
+-0.3
+],
+"keys": [
+[
+0,
+"sittense",
+"scared"
+],
+[
+0.5,
+"slump",
+"relief",
+0.6
+]
+],
+"hy": -0.45
+},
+{
+"who": "tech1",
+"x": -5.9,
+"z": -5.8,
+"yaw": 0.4,
+"keys": [
+[
+0,
+"stare",
+"worried"
+],
+[
+0.75,
+"cheer",
+"happy"
+]
+]
+},
+{
+"who": "tech2",
+"x": 5.9,
+"z": -5.8,
+"yaw": -0.4,
+"keys": [
+[
+0,
+"stare",
+"worried"
+],
+[
+0.85,
+"cheer",
+"happy"
+]
+]
+}
+],
+"sfx": [
+[
+0.06,
+"powerdown",
+1
+],
+[
+0.55,
+"sigh",
+1
+]
+]
+},
+{
+"at": [
+8,
+null
+],
+"lead": 0.1,
+"set": "space",
+"opt": {
+"sat": 1,
+"rot": 0.6,
+"ray": [
+"just",
+8,
+0
+],
+"hot": [
+"sunlight",
+8,
+0.35
+]
+},
+"cam": [
+[
+-1,
+14,
+34
+],
+[
+1,
+14.5,
+31
+]
+],
+"look": [
+[
+-0.5,
+12.2,
+0
+],
+[
+-0.3,
+12.6,
+0
+]
+],
+"trans": "whip",
+"fx": [
+{
+"type": "bubble",
+"text": "MISSILE!",
+"at": [
+"sunlight",
+8,
+0.4
+],
+"p": [
+3.4,
+18,
+6
+]
+}
+],
+"sfx": [
+[
+[
+"just",
+8
+],
+"shine",
+1
+],
+[
+[
+"sunlight",
+8,
+0.4
+],
+"ping",
+1
+]
+]
+},
+{
+"at": [
+8,
+"bouncing"
+],
+"lead": 0.06,
+"photo": {
+"img": "glint.jpg",
+"label": "REAL PHOTO FROM SPACE",
+"fy": 0.46
+},
+"trans": "flash",
+"sfx": [
+[
+0,
+"shutter",
+1
+]
+]
+},
+{
+"at": [
+9,
+null
+],
+"lead": 0.1,
+"set": "control",
+"opt": {
+"mode": "map"
+},
+"cam": [
+[
+-1.5,
+9.7,
+29.8
+],
+[
+-1,
+9.4,
+26.0
+]
+],
+"look": [
+[
+0,
+7,
+0
+],
+[
+0,
+6.8,
+0
+]
+],
+"trans": "zoom",
+"actors": [
+{
+"who": "officer",
+"x": -0.6,
+"z": 1.5,
+"yaw": 0.2,
+"look": [
+0.4,
+-0.6
+],
+"keys": [
+[
+0,
+"stand",
+"calm"
+],
+[
+0.1,
+"hope",
+"hopeful"
+]
+]
+}
+],
+"fx": [
+{
+"type": "bubble",
+"icon": "medal",
+"at": 0.18,
+"p": [
+1.6,
+11.4,
+1.5
+]
+}
+],
+"sfx": [
+[
+0.18,
+"sparkle",
+1
+]
+]
+},
+{
+"at": [
+9,
+"He"
+],
+"lead": 0.1,
+"set": "control",
+"opt": {
+"mode": "map"
+},
+"cam": [
+[
+0,
+10.6,
+34.7
+],
+[
+0.2,
+9.6,
+27.3
+]
+],
+"look": [
+[
+0,
+6.6,
+0
+],
+[
+0,
+6.2,
+0
+]
+],
+"trans": "flash",
+"hit": 0,
+"actors": [
+{
+"who": "officer",
+"x": -2.9,
+"z": 1.5,
+"yaw": 0.55,
+"look": [
+0.6,
+-0.1
+],
+"keys": [
+[
+0,
+"recoil",
+"shock"
+],
+[
+[
+"trouble",
+9
+],
+"shrug",
+"awkward"
+]
+]
+},
+{
+"who": "boss",
+"x": 2.7,
+"z": 1.2,
+"yaw": -0.75,
+"hold": "book",
+"holdFrom": [
+"over",
+9,
+-0.1
+],
+"mumble": 1,
+"keys": [
+[
+0,
+"yell",
+"angry"
+],
+[
+[
+"over",
+9,
+-0.1
+],
+"showbook",
+"angry"
+]
+]
+}
+],
+"fx": [
+{
+"type": "chip",
+"text": "BLANK!",
+"at": [
+"logbook",
+9,
+0.05
+],
+"y": 330,
+"size": 170,
+"c": "#fff",
+"d": "#C4201B"
+}
+],
+"sfx": [
+[
+0,
+"slam",
+0.8
+],
+[
+[
+"logbook",
+9
+],
+"pop",
+1
+]
+]
+},
+{
+"at": [
+10,
+null
+],
+"lead": 0.08,
+"set": "control",
+"opt": {
+"mode": "map",
+"desk": 1
+},
+"cam": [
+[
+-1.5,
+9.8,
+31.0
+],
+[
+-1,
+11.2,
+38.4
+]
+],
+"look": [
+[
+-0.8,
+6.8,
+-1
+],
+[
+0,
+7.6,
+-2
+]
+],
+"trans": "whip",
+"actors": [
+{
+"who": "officer",
+"x": -1.6,
+"z": 1.5,
+"yaw": 0.35,
+"hold": "mug",
+"keys": [
+[
+0,
+"mug",
+"calm"
+]
+]
+},
+{
+"who": "tech1",
+"x": -5.9,
+"z": -5.8,
+"yaw": 0.2,
+"seed": 2,
+"keys": [
+[
+0,
+"stand",
+"calm"
+]
+]
+},
+{
+"who": "tech2",
+"x": 5.9,
+"z": -5.8,
+"yaw": -0.2,
+"seed": 5,
+"keys": [
+[
+0,
+"stand",
+"tired"
+]
+]
+}
+],
+"fx": [
+{
+"type": "title",
+"a": "HE IGNORED THE",
+"b": "END OF THE WORLD",
+"in": [
+"happened",
+10,
+0.12
+]
+}
+],
+"sfx": [
+[
+[
+"happened",
+10,
+0.0
+],
+"riser",
+0.7,
+0.42
+]
+]
+}
+]
+}

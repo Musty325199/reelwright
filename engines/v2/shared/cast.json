@@ -1,0 +1,14 @@
+{"voices":{"N":{"voice":"am_michael","speed":1.06},"C":{"voice":"af_kore","speed":0.92,"fx":"computer"},"O":{"voice":"bm_george","speed":1.0,"fx":"room"}},
+"lines":[
+{"who":"N","text":"One night in 1983, a siren told this man the world was about to end.","say":"One night in nineteen eighty-three, a siren told this man the world was about to end.","gap":0.12},
+{"who":"C","text":"Launch. Launch.","split":["Launch.","Launch."],"splitgap":0.28,"gap":0.22},
+{"who":"N","text":"His screen said America had fired a nuclear missile. Then four more.","gap":0.24},
+{"who":"N","text":"His job was to report it. And Moscow could fire back.","gap":0.45},
+{"who":"O","text":"Only five? Nobody starts a war with five.","gap":0.35},
+{"who":"N","text":"So he called it a false alarm. Then he waited, not knowing if he was right.","gap":0.4},
+{"who":"N","text":"Twenty-three minutes later...","speed":0.98,"gap":0.95},
+{"who":"N","text":"Nothing.","speed":0.92,"gap":0.75},
+{"who":"N","text":"The missiles were just sunlight, bouncing off clouds.","gap":0.35},
+{"who":"N","text":"His reward? He got in trouble over the logbook.","gap":0.22},
+{"who":"N","text":"And it all happened...","say":"And it all happened one night in nineteen eighty-three.","cut":"one","gap":0.0}
+]}

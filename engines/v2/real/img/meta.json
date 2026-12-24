@@ -1,0 +1,163 @@
+{
+ "warn1": {
+  "file": "img/warn1.jpg",
+  "v": 2,
+  "name": "MissileWarningAgency1.jpg",
+  "lic": "Public domain",
+  "art": "Bob Simons, U.S. Air Force"
+ },
+ "warn2": {
+  "file": "img/warn2.jpg",
+  "v": 2,
+  "name": "MissileWarningAgency2.jpg",
+  "lic": "Public domain",
+  "art": "Bob Simons, U.S. Air Force"
+ },
+ "warn3": {
+  "file": "img/warn3.jpg",
+  "v": 2,
+  "name": "MissileWarningAgency3.jpg",
+  "lic": "Public domain",
+  "art": "Bob Simons, U.S. Air Force"
+ },
+ "cmd2": {
+  "file": "img/cmd2.jpg",
+  "v": 2,
+  "name": "CommandPost2.jpg",
+  "lic": "Public domain",
+  "art": "U.S. Air Force"
+ },
+ "nco68": {
+  "file": "img/nco68.jpg",
+  "v": 2,
+  "name": "1968_NCO_Computer_Operator.jpg",
+  "lic": "Public domain",
+  "art": ""
+ },
+ "glint": {
+  "file": "img/glint.jpg",
+  "v": 2,
+  "name": "ISS-55_Cuba,_Caribbean_Sea.jpg",
+  "lic": "Public domain",
+  "art": "NASA"
+ },
+ "siren1": {
+  "file": "img/siren1.jpg",
+  "v": 2,
+  "name": "Addonix-Single-Mount-Siren-1.jpg",
+  "lic": "CC0",
+  "art": "Srikantasarangi"
+ },
+ "siren2": {
+  "file": "img/siren2.jpg",
+  "v": 2,
+  "name": "Alarmsirene,_Szent_Istv\u00e1n_Stra\u00dfe,_2023_M\u00f6zs.jpg",
+  "lic": "CC BY-SA 4.0 ",
+  "art": "Globetrotter19"
+ },
+ "blanklog": {
+  "file": "img/blanklog.jpg",
+  "v": 2,
+  "name": "Truck_driver_log_book_(blank).JPG",
+  "lic": "Public domain",
+  "art": "ErgoSum88"
+ },
+ "offlog": {
+  "file": "img/offlog.jpg",
+  "v": 2,
+  "name": "OfficialLogbook.jpg",
+  "lic": "CC BY-SA 3.0 ",
+  "art": "\u05d9\u05d2\u05d0\u05dc \u05de\u05d0\u05d5\u05e8"
+ },
+ "reactor": {
+  "file": "img/reactor.jpeg",
+  "v": 2,
+  "name": "B_reactor_control_room_2018.jpeg",
+  "lic": "CC BY-SA 4.0 ",
+  "art": "XXBuilderXx"
+ },
+ "iss": {
+  "file": "img/iss.webm",
+  "v": 2,
+  "name": "Middle_East_to_the_South_Pacific_Ocean.ogv",
+  "lic": "Public domain",
+  "art": "ISS Expedition 29 crew"
+ },
+ "orbit": {
+  "file": "img/orbit.webm",
+  "v": 2,
+  "name": "NASA_Earth_from_Orbit_2012.webm",
+  "lic": "Public domain",
+  "art": "NASA's Goddard Space Flight Center"
+ },
+ "marble": {
+  "file": "img/marble.webm",
+  "v": 2,
+  "name": "Blue_Marble_rotating_1024x1024.ogv",
+  "lic": "Public domain",
+  "art": "Dave Pape"
+ },
+ "cmd1": {
+  "file": "img/cmd1.jpg",
+  "v": 2,
+  "name": "CommandPost1.jpg",
+  "lic": "Public domain",
+  "art": "U.S. Air Force"
+ },
+ "norad67": {
+  "file": "img/norad67.jpg",
+  "v": 2,
+  "name": "1967_NORAD_CMAFS.jpg",
+  "lic": "Public domain",
+  "art": ""
+ },
+ "mm": {
+  "file": "img/mm.webm",
+  "v": 2,
+  "name": "Minuteman_GT_245_Operational_Test_Launch_-_LF-10_Vandenberg_Space_Force_Base_CA_-_9_Feb_2023.webm",
+  "lic": "Public domain",
+  "art": "SSGT Draeke Layman, Space Launch Delta 30 Public Affairs"
+ },
+ "yars": {
+  "file": "img/yars.webm",
+  "v": 2,
+  "name": "RS-24_Yars.webm",
+  "lic": "CC BY 4.0 ",
+  "art": "Ministry of Defence of the Russian Federation"
+ },
+ "phone": {
+  "file": "img/phone.jpg",
+  "v": 2,
+  "name": "20151219_154025_19th_of_December_2015_Constantine_Palace_\u0412\u0435\u0440\u0442\u0443\u0448\u043a\u0430.jpg",
+  "lic": "CC0",
+  "art": "Rakoon"
+ },
+ "redsq": {
+  "file": "img/redsq.webm",
+  "v": 2,
+  "name": "A_view_of_Red_Square_at_night_MVI_6852.ogv",
+  "lic": "Attribution",
+  "art": "deror_avi"
+ },
+ "basil": {
+  "file": "img/basil.jpg",
+  "v": 2,
+  "name": "2019-07-25-3042-Moscow-Saint-Basil's-Cathedral.jpg",
+  "lic": "CC BY-SA 4.0 ",
+  "art": "Don-vip"
+ },
+ "mos71": {
+  "file": "img/mos71.jpg",
+  "v": 2,
+  "name": "71-2649_Moscow_1971_(51461819121).jpg",
+  "lic": "CC BY 2.0 ",
+  "art": "wilford peloquin"
+ },
+ "star": {
+  "file": "img/star.jpg",
+  "v": 2,
+  "name": "Order_of_the_Red_Star.jpg",
+  "lic": "Public domain",
+  "art": "Original uploader was Prilutsky at ru.wikipedia"
+ }
+}

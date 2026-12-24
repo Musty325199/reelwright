@@ -1,0 +1,3 @@
+earthmap|Land_ocean_ice_2048.jpg
+star|Order_of_the_Red_Star.jpg
+star2|36_ord.JPG

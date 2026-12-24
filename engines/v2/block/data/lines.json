@@ -1,0 +1,82 @@
+{
+ "duration": 34.63333333333333,
+ "lines": [
+  {
+   "i": 0,
+   "who": "N",
+   "text": "One night in 1983, a siren told this man the world was about to end.",
+   "start": 0.1,
+   "end": 5.304
+  },
+  {
+   "i": 1,
+   "who": "C",
+   "text": "Launch. Launch.",
+   "start": 5.424,
+   "end": 6.904
+  },
+  {
+   "i": 2,
+   "who": "N",
+   "text": "His screen said America had fired a nuclear missile. Then four more.",
+   "start": 7.124,
+   "end": 11.315
+  },
+  {
+   "i": 3,
+   "who": "N",
+   "text": "His job was to report it. And Moscow could fire back.",
+   "start": 11.555,
+   "end": 15.027
+  },
+  {
+   "i": 4,
+   "who": "O",
+   "text": "Only five? Nobody starts a war with five.",
+   "start": 15.477,
+   "end": 18.497
+  },
+  {
+   "i": 5,
+   "who": "N",
+   "text": "So he called it a false alarm. Then he waited, not knowing if he was right.",
+   "start": 18.847,
+   "end": 23.207
+  },
+  {
+   "i": 6,
+   "who": "N",
+   "text": "Twenty-three minutes later...",
+   "start": 23.607,
+   "end": 25.075
+  },
+  {
+   "i": 7,
+   "who": "N",
+   "text": "Nothing.",
+   "start": 26.025,
+   "end": 26.729
+  },
+  {
+   "i": 8,
+   "who": "N",
+   "text": "The missiles were just sunlight, bouncing off clouds.",
+   "start": 27.479,
+   "end": 30.347
+  },
+  {
+   "i": 9,
+   "who": "N",
+   "text": "His reward? He got in trouble over the logbook.",
+   "start": 30.697,
+   "end": 33.543
+  },
+  {
+   "i": 10,
+   "who": "N",
+   "text": "And it all happened...",
+   "start": 33.763,
+   "end": 34.648
+  }
+ ]
+}
