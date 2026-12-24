@@ -2,7 +2,7 @@
 // Pictures come from project/assets.json, made by py/assets.py: one entry per scene, or null (then a designed background is used).
 import { ctx, W, H, WIDE, clamp, lerp, eo, eob, rnd } from './lib.js'; import { T } from './timing.js'; import { compile, chunks } from './compile.js'; import { CARD, rays, shows, titleCard, captions } from './cards.js'; import { post } from './stick.js';
 const cvs = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-const LOOK = { film: 'contrast(1.12) saturate(1.08) brightness(.97)', cold: 'contrast(1.12) saturate(.8) hue-rotate(8deg) brightness(.93)', warm: 'contrast(1.08) saturate(1.12) sepia(.22)', mono: 'grayscale(1) contrast(1.2) brightness(.95)', red: 'grayscale(1) contrast(1.25) brightness(.9)', dark: 'contrast(1.15) saturate(.85) brightness(.62)' };
+const LOOK = { film: 'contrast(1.12) saturate(1.08) brightness(.97)', cold: 'contrast(1.12) saturate(.8) hue-rotate(8deg) brightness(.93)', warm: 'contrast(1.08) saturate(1.12) sepia(.22)', mono: 'grayscale(1) contrast(1.2) brightness(.95)', red: 'grayscale(1) contrast(1.25) brightness(.9)', dark: 'contrast(1.15) saturate(.85) brightness(.8)' };
 export async function start(J, MOUTH, IMG) {
   const A = await (await fetch('project/assets.json', { cache: 'no-store' })).json(), SH = compile(J), CH = chunks(), voiceOf = (l) => { const i = J.cast.findIndex((c) => c.id === T.lines[l].who); return i < 0 ? null : i; };
   const img = {}, load = async (f) => { if (img[f]) return img[f]; const r = await fetch('project/' + f); if (!r.ok) return null; return (img[f] = await createImageBitmap(await r.blob())); };
@@ -14,7 +14,7 @@ export async function start(J, MOUTH, IMG) {
   function shot(s, t) {
     const lt = t - s.st, u = clamp(lt / s.d), e = u * u * (3 - 2 * u), a = A[s.i];
     if (s.card) { ctx.save(); (CARD[s.card.type] || CARD.number)({ ...s.card, i: s.i }, lt, s.d, t, IMG[s.card.file]); ctx.restore(); return; }
-    const im = a && (a.type === 'clip' ? img[`a/${s.i}/${clipFrame(a, lt)}.jpg`] : img[a.bg || a.file]); if (!im) { rays(t, s.i); return; }
+    const im = a && (a.type === 'cutout' ? img[a.fg] : a.type === 'clip' ? img[`a/${s.i}/${clipFrame(a, lt)}.jpg`] : img[a.bg || a.file]); if (!im) { rays(t, s.i); return; }
     const base = { wide: 1.0, medium: 1.12, close: 1.32 }[s.camera] || 1.04, z = base * (s.move === 'pull_out' ? lerp(1.18, 1.02, e) : s.move === 'still' ? lerp(1.02, 1.06, e) : lerp(1.02, 1.18, e)), px = { pan_left: lerp(90, -90, e), pan_right: lerp(-90, 90, e) }[s.move] || Math.sin(s.i * 2.1) * lerp(-26, 26, e), py = s.move === 'rise' ? lerp(80, -80, e) : 0, sk = s.shake ? 7 : 0, look = s.red ? 'red' : s.light === 'dark' ? 'dark' : LOOK[s.image?.look] ? s.image.look : s.time === 'night' ? 'cold' : 'film';
     ctx.save(); ctx.filter = LOOK[look];
     if (a.type === 'cutout') { ctx.filter = 'none'; rays(t, s.i); const o = img[a.fg]; if (o) { const m = Math.min(W * 0.86 / a.box[2], H * 0.5 / a.box[3]) * (0.8 + 0.2 * eob(clamp(lt / 0.3))) * (1 + 0.06 * u); ctx.translate(W / 2 + sk * Math.sin(t * 60), H * 0.45); ctx.rotate(Math.sin(t * 2) * 0.02); ctx.scale(m, m); ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 50; ctx.shadowOffsetY = 34; ctx.drawImage(o, -(a.box[0] + a.box[2] / 2), -(a.box[1] + a.box[3] / 2)); } }

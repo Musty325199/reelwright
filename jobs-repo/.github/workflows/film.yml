@@ -71,6 +71,7 @@ jobs:
         if: steps.run.outputs.ok == 'true' && (env.STAGE == 'board' || env.STAGE == 'fix')
         env:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           CHANGED: ${{ steps.run.outputs.scenes }}
         run: |
           set -o pipefail

@@ -20,6 +20,10 @@ export const PLACES = {
   desert: { out: 1, sky: ['#F2A65A', '#FFE7B8'], floor: ['#E8B96A', '#D39D4B'], items: [['dune', 250], ['dune', 850], ['cactus', 890], ['cactus', 120, { s: 0.75 }], ['rock', 640], ['pyramid', 520], ['cactus', 1270]] },
   ancient_town: { out: 1, sky: ['#7DB4E8', '#FFE6C0'], floor: ['#CDB48C', '#B5996D'], items: [['castle', 560], ['hut', 90], ['hut', 990], ['stall', 780], ['tree', -190], ['hut', 1290], ['cloud', 250]] },
   war_camp: { out: 1, sky: ['#8A9BB0', '#E6D3B8'], floor: ['#8E8660', '#77704E'], items: [['tent', 150], ['tent', 900], ['campfire', 560], ['flag', 390], ['crate', 720], ['tent', -260], ['tent', 1310]] },
+  museum: { wall: ['#7A3340', '#642834'], floor: ['#C9A27A', '#AC865F'], items: [['picture', 180, { c: '#E2654E', s: 1.5 }], ['picture', 540, { c: '#3E8AD8', s: 1.9 }], ['picture', 900, { c: '#57B36A', s: 1.5 }], ['column', -40], ['column', 1120], ['bench', 640], ['plant', 60], ['picture', -300, { c: '#F4B23C', s: 1.4 }], ['picture', 1380, { c: '#A78BD0', s: 1.4 }]] },
+  restaurant: { wall: ['#F6C9A0', '#E8AE7C'], floor: ['#9C6B48', '#815536'], items: [['window', 210], ['shelf_wall', 880], ['counter', 800], ['school_desk', 200], ['lamp', 470], ['picture', 540, { c: '#E2654E', s: 0.8 }], ['plant', -120], ['door', 1300]] },
+  temple: { wall: ['#E9D5A8', '#D2B97F'], floor: ['#B7A184', '#9C876B'], tile: 1, items: [['column', 90], ['column', 380], ['column', 700], ['column', 990], ['flag', 540, { c: '#8E2B3C' }], ['plant', 230], ['column', -210], ['column', 1290]] },
+  dungeon: { wall: ['#5A5F73', '#474C5F'], floor: ['#5B5F6E', '#474B59'], tile: 1, items: [['bars', 120], ['window_bars', 560], ['crate', 880], ['flag', 760, { c: '#8E2B3C' }], ['shelf', 1040], ['crate', -150], ['door', 1300]] },
   space: { special: 'space' }, stage: { special: 'stage' },
 };
 export const PLACE_IDS = Object.keys(PLACES);
