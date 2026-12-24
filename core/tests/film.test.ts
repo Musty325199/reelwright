@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { FILM_PLACES, FILM_POSES, FILM_ROLES, checkFilmInput, fallbackScenes, filmApproveScript, filmBoardReady, filmFix, filmRender, filmStory, finishScenes, loadFilm, normaliseScene, normaliseCast, objectFor, parseEdited, planBoard, speakable, storyProblems, unsourced, type Ask, type FilmInput } from '../src'
+import { FILM_PLACES, FILM_POSES, FILM_ROLES, checkFilmInput, fallbackScenes, filmApproveScript, filmBoardReady, filmFix, filmRender, filmStory, finishScenes, loadFilm, normaliseScene, normaliseCast, objectFor, parseEdited, planBoard, speakable, storyProblems, unsourced, writeStory, type Ask, type FilmInput } from '../src'
 const web = (f: string) => readFileSync(new URL(`../../film/web/src/${f}`, import.meta.url), 'utf8')
 const input: FilmInput = { idea: 'A shop owner finds a map', format: 'short', style: 'stick', truth: 'story' }
 const LINES = Array.from({ length: 12 }, (_, i) => ({ who: i % 4 === 1 ? 'ADA' : 'N', text: ['Ada found a dead man in her own shop.', 'He knew my name!', 'In his hand was a map worth $4,500 to anyone who could read it.', 'But the map showed her own bedroom, and someone had already been there.'][i % 4] }))
@@ -30,5 +30,6 @@ describe('film studio', () => {
     const x = await filmFix(d, 'jtest001', [{ scene: 1, note: 'in the shop' }]); expect(x.changed).toEqual([1]); await filmBoardReady(fs, now, 'jtest001', { seconds: 41 }); expect((await filmRender(fs, now, 'jtest001', { boardRev: 1 })).ok).toBe(false)
     expect(await filmRender(fs, now, 'jtest001', { boardRev: 2 })).toMatchObject({ ok: true, parts: 1 }); expect((await loadFilm(fs, 'jtest001'))!.state).toBe('running')
   })
+  it('a real person never gets invented words', async () => { const ask = (async (k: string, sc: string) => { if (sc !== 'filmStory') throw new Error('x'); return { cast: [{ id: 'ISMAY', role: 'boss' }, { id: 'SAILOR', role: 'worker' }], lines: [...Array(7)].map((_, i) => ({ who: i === 2 ? 'ISMAY' : i === 4 ? 'SAILOR' : 'N', text: `Line number ${['a', 'b', 'c', 'd', 'e', 'f', 'g'][i]} about the boats.` })) } }) as never; const r = await writeStory(ask, { ...input, truth: 'true' }, { facts: ['The plans were not approved by J. Bruce Ismay, chairman.', 'A sailor saw it.'] }); expect(new Set(r.story.lines.map((l) => l.who))).toEqual(new Set(['N', 'SAILOR'])) })
   it('a true story without research is refused, not invented', async () => { const f = await filmStory({ fs: mem(), now, ask: good }, 'jtest002', { ...input, truth: 'true' }); expect(f.state).toBe('failed') })
 })
