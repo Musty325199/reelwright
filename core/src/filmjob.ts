@@ -86,12 +86,12 @@ export async function filmFix(d: FilmDeps, id: string, fixes: { scene: number; n
   return { changed: x.changed, film: await saveFilm(d.fs, d.now, r, { step: 'Drawing the new scenes', scenes: describe(x.board, r.story!), boardRev: (r.boardRev ?? 1) + 1 }) }
 }
 /** The render gate, and how many machines share the work. Factors are minutes of work per minute of video on one GitHub machine. */
-export const RENDER_FACTOR: Record<FilmInput['style'], number> = { stick: 4, blocky: 16, real: 5 }
+export const RENDER_FACTOR: Record<FilmInput['style'], { short: number; long: number }> = { stick: { short: 4, long: 4 }, blocky: { short: 24, long: 14 }, real: { short: 9, long: 9 } }
 export async function filmRender(fs: JobFs, now: () => string, id: string, a: { boardRev?: number; title?: string }): Promise<{ ok: boolean; parts: number; seconds: number; message?: string }> {
   const r = await loadFilm(fs, id); const no = (message: string) => ({ ok: false, parts: 0, seconds: 0, message }); if (!r?.story || !r.seconds) return no('The scenes are not ready.')
   if (r.approved?.script !== r.story.hash) return no('The script on file is not the one that was approved.'); if (!(r.state === 'waiting' || r.state === 'failed') || !r.boardRev) return no('This film is not waiting for a render.')
   if (a.boardRev !== r.boardRev) { await saveFilm(fs, now, r, { message: 'The scenes changed since you opened them. Look again, then approve.' }); return no('The scenes changed.') }
-  const parts = Math.min(10, Math.max(1, Math.ceil((r.seconds / 60) * RENDER_FACTOR[r.input.style] / 5))); await saveFilm(fs, now, r, { state: 'running', stage: 'render', waitingFor: undefined, message: undefined, step: `Making the video on ${parts} machine${parts > 1 ? 's' : ''}`, approved: { ...r.approved, scenes: r.boardRev }, ...(a.title ? { title: a.title.slice(0, 100) } : {}) }); return { ok: true, parts, seconds: r.seconds }
+  const parts = Math.min(16, Math.max(1, Math.ceil((r.seconds / 60) * RENDER_FACTOR[r.input.style][r.input.format] / 5))); await saveFilm(fs, now, r, { state: 'running', stage: 'render', waitingFor: undefined, message: undefined, step: `Making the video on ${parts} machine${parts > 1 ? 's' : ''}`, approved: { ...r.approved, scenes: r.boardRev }, ...(a.title ? { title: a.title.slice(0, 100) } : {}) }); return { ok: true, parts, seconds: r.seconds }
 }
 export async function filmDone(fs: JobFs, now: () => string, id: string, x: { files: Record<string, FilmFile>; credits?: string; tookMinutes?: number; problem?: string }): Promise<FilmRecord> {
   const r = await loadFilm(fs, id); if (!r) throw new Error('No such film.'); const pack = r.pack && x.credits ? { ...r.pack, description: r.pack.description.includes('Pictures:') ? r.pack.description : `${r.pack.description}\n\nPictures:\n${x.credits}`.slice(0, 4800) } : r.pack
