@@ -98,7 +98,7 @@ describe('Worker: download hands the phone GitHub\'s own short-lived link', () =
 describe('Worker: self-test', () => {
   const good = (o: Record<string, (c: Call) => Response> = {}) => ({
     'GET ': () => ok({ private: true }, 200, { 'github-authentication-token-expiration': '2027-03-01 00:00:00 UTC' }), 'GET /contents/': () => ok([]),
-    'GET /actions/workflows': () => ok({ workflows: ['job', 'approve', 'plan', 'shots', 'render', 'ping'].map((n) => ({ path: `.github/workflows/${n}.yml` })) }), 'GET /actions/runs': () => ok({ workflow_runs: [] }),
+    'GET /actions/workflows': () => ok({ workflows: ['job', 'approve', 'plan', 'shots', 'render', 'film', 'ping'].map((n) => ({ path: `.github/workflows/${n}.yml` })) }), 'GET /actions/runs': () => ok({ workflow_runs: [] }),
     'POST /actions/workflows/ping.yml/dispatches': () => ok(null, 204), 'GET /releases': () => ok([{ assets: [{ id: 5 }] }]),
     'GET /releases/assets/5': () => new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/a?se=2027' } }), ...o })
   it('S1 every call passes: one line per call, ok overall, and the token is nowhere in the answer', async () => {
@@ -167,4 +167,13 @@ describe('Worker: publish package routes', () => {
     expect(await readBody(await call('/jobs/jrender0001/package'))).toEqual({ titles: [{ text: 'T' }] }); const t = await call('/jobs/jrender0001/thumbnail'); expect(t.headers.get('content-type')).toBe('image/jpeg'); expect((await t.arrayBuffer()).byteLength).toBe(4)
     expect((await call('/jobs/jrender0002/package')).status).toBe(404); expect((await call('/jobs/jrender0002/thumbnail')).status).toBe(404)
   })
+})
+
+describe('Worker: film studio', () => {
+  const D = 'POST /actions/workflows/film.yml/dispatches'; const post = (b: unknown) => ({ method: 'POST', body: JSON.stringify(b) })
+  it('F1 starting a film dispatches the story stage and answers with its id', async () => { const { call, gh } = mk({ [D]: () => ok({}, 204) }); const r = await call('/films', post({ idea: 'A man buys a trunk', format: 'short' })); expect(r.status).toBe(202); const b = JSON.parse(gh.calls[0].body!); expect(b.inputs.stage).toBe('story'); expect(b.inputs.job_id).toBe((await readBody(r)).id) })
+  it('F2 an empty idea starts nothing', async () => { const { call, gh } = mk(); expect((await call('/films', post({ idea: ' ' }))).status).toBe(400); expect(gh.calls).toHaveLength(0) })
+  it('F3 approving needs the script hash and the scenes version', async () => { const { call, gh } = mk({ [D]: () => ok({}, 204) }); expect((await call('/films/jabc1234/step', post({ step: 'board' }))).status).toBe(400); expect((await call('/films/jabc1234/step', post({ step: 'render' }))).status).toBe(400); expect((await call('/films/jabc1234/step', post({ step: 'render', boardRev: 2 }))).status).toBe(202); expect(gh.calls).toHaveLength(1) })
+  it('F4 the list is empty before the first film; pictures have fixed names; the work folder is never linked', async () => { const { call } = mk({ 'GET /contents/films/jabc1234/film.json': () => ok({ id: 'jabc1234', files: { project: { assetId: 5, name: 'p' }, video: { assetId: 6, name: 'video.mp4' } } }), 'GET /releases/assets/6': () => new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/x?se=1' } }) }); expect(await readBody(await call('/films'))).toEqual({ films: [] }); expect((await call('/films/jabc1234/img/x.png')).status).toBe(400); expect((await call('/films/jabc1234/link/project')).status).toBe(409); expect((await call('/films/jabc1234/link/video')).status).toBe(200) })
+  it('F5 every film route needs the passphrase', async () => { const { call } = mk(); for (const p of ['/films', '/films/jabc1234', '/films/jabc1234/link/video']) expect((await call(p, { pass: 'no', ip: p })).status).toBe(401) })
 })

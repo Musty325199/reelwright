@@ -56,6 +56,12 @@ export const SCHEMAS = {
         beat: { type: 'string' }, intent: { enum: ['reveal_number', 'timeline', 'map', 'document', 'quote', 'comparison', 'list', 'location', 'stock_mood', 'text_only'] },
       } } } },
   },
+  /** Film studio (src/film.ts). Loose on purpose: normaliseStory / normaliseScenes check every value and repair what a free model gets wrong. */
+  filmStory: { type: 'object', required: ['cast', 'lines'], properties: { titles: { type: 'array', items: { type: 'string' } }, hooks: { type: 'array', items: { type: 'string' } }, cast: { type: 'array', items: { type: 'object', required: ['id', 'role'], properties: { id: { type: 'string' }, role: { type: 'string' }, skin: { type: 'string' }, hair: { type: 'string' } } } }, lines: { type: 'array', minItems: 3, items: { type: 'object', required: ['who', 'text'], properties: { who: { type: 'string' }, text: { type: 'string' } } } } } },
+  filmOutline: { type: 'object', required: ['cast', 'parts'], properties: { titles: { type: 'array', items: { type: 'string' } }, hooks: { type: 'array', items: { type: 'string' } }, cast: { type: 'array', items: { type: 'object', required: ['id', 'role'], properties: { id: { type: 'string' }, role: { type: 'string' }, skin: { type: 'string' }, hair: { type: 'string' } } } }, parts: { type: 'array', minItems: 2, items: { type: 'object', required: ['title', 'covers'], properties: { title: { type: 'string' }, covers: { type: 'string' }, ends_on: { type: 'string' } } } } } },
+  filmLines: { type: 'object', required: ['lines'], properties: { lines: { type: 'array', minItems: 1, items: { type: 'object', required: ['who', 'text'], properties: { who: { type: 'string' }, text: { type: 'string' } } } } } },
+  filmScenes: { type: 'object', required: ['scenes'], properties: { scenes: { type: 'array', minItems: 1, items: { type: 'object', required: ['line'], properties: { line: { type: 'integer' } } } } } },
+  filmPack: { type: 'object', required: ['titles', 'description'], properties: { titles: { type: 'array', minItems: 1, items: { type: 'string' } }, description: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, hashtags: { type: 'array', items: { type: 'string' } }, pinned: { type: 'string' }, thumbs: { type: 'array', items: { type: 'object', required: ['text'], properties: { text: { type: 'string' }, scene: { type: 'integer' } } } }, title_card: { type: 'object', properties: { top: { type: 'string' }, main: { type: 'string' } } } } },
 } as const
 export type SchemaName = keyof typeof SCHEMAS
 

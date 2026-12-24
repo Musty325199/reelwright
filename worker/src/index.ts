@@ -13,7 +13,7 @@ export type Ctx = { fetch: typeof fetch; now: () => number }
 export const KINDS = ['topics', 'research', 'script', 'plan', 'render'] as const
 export type Kind = (typeof KINDS)[number]
 /** The workflow files the Worker dispatches, in the private repo. */
-export const WORKFLOWS = { job: 'job.yml', approve: 'approve.yml', plan: 'plan.yml', shots: 'shots.yml', render: 'render.yml', ping: 'ping.yml' } as const
+export const WORKFLOWS = { job: 'job.yml', approve: 'approve.yml', plan: 'plan.yml', shots: 'shots.yml', render: 'render.yml', film: 'film.yml', ping: 'ping.yml' } as const
 export const ID_RE = /^[a-z0-9][a-z0-9-]{5,39}$/
 const MAX_PAYLOAD = 20_000
 /** wrong-attempt policy: LIMIT wrong tries per WINDOW seconds from one address lock that address for LOCK seconds; ALL_LIMIT wrong tries from anywhere in ALL_WINDOW lock everyone for ALL_LOCK */
@@ -117,6 +117,17 @@ export function validateRequest(b: unknown): { ok: true; req: JobRequest } | { o
   return { ok: true, req: { kind: kind as Kind, input: inp } }
 }
 
+/** The film studio: one id from idea to finished video. Each step is a workflow stage; the workflow checks every gate again. */
+export const FILM_STEPS = ['rewrite', 'board', 'fix', 'render'] as const
+export function validateFilmStep(b: unknown): { ok: true; step: (typeof FILM_STEPS)[number]; payload: Record<string, unknown> } | { ok: false; error: string } {
+  const o = (b ?? {}) as Record<string, unknown>; const step = o.step as (typeof FILM_STEPS)[number]; if (!FILM_STEPS.includes(step)) return { ok: false, error: `step must be one of: ${FILM_STEPS.join(', ')}.` }
+  if (step === 'rewrite') { const n = typeof o.note === 'string' ? o.note.trim().slice(0, 500) : ''; return n ? { ok: true, step, payload: { note: n } } : { ok: false, error: 'Say what to change.' } }
+  if (step === 'board') { if (typeof o.hash !== 'string' || !/^[0-9a-f]{64}$/.test(o.hash)) return { ok: false, error: 'Approving a script needs its hash, so you approve exactly the script you saw.' }; const t = typeof o.text === 'string' ? o.text : undefined; return t && t.length > 24_000 ? { ok: false, error: 'The script is too long.' } : { ok: true, step, payload: { hash: o.hash, ...(t ? { text: t } : {}) } } }
+  if (step === 'fix') { const f = (Array.isArray(o.fixes) ? o.fixes : []).filter((x): x is { scene: number; note?: unknown } => Number.isInteger(x?.scene) && x.scene >= 0 && x.scene < 1000).slice(0, 12).map((x) => ({ scene: x.scene, note: typeof x.note === 'string' ? x.note.slice(0, 300) : '' })); return f.length ? { ok: true, step, payload: { fixes: f } } : { ok: false, error: 'Choose at least one scene to change.' } }
+  return Number.isInteger(o.boardRev) ? { ok: true, step, payload: { boardRev: o.boardRev, ...(typeof o.title === 'string' ? { title: o.title.slice(0, 100) } : {}) } } : { ok: false, error: 'Approving the scenes needs their version number.' }
+}
+const FILM_IMG = /^(s\d{1,3}|thumb[1-3])\.jpg$/
+
 async function readJson(res: Response) { try { return await res.json() as Record<string, unknown> } catch { return {} } }
 const ghError = async (res: Response) => { const j = await readJson(res); return typeof j.message === 'string' ? j.message.slice(0, 160) : `HTTP ${res.status}` }
 
@@ -137,7 +148,7 @@ export async function selfTest(env: Env, ctx: Ctx): Promise<{ ok: boolean; check
     const r = await gh(env, ctx, '/actions/workflows'); if (!r.ok) return { ok: false, status: r.status, note: await ghError(r) }
     const j = await readJson(r); have = ((j.workflows as { path: string }[] | undefined) ?? []).map((w) => w.path.split('/').pop() ?? ''); return { ok: true, status: r.status, note: `${have.length} workflow(s) found` }
   })
-  await run('Workflow files present', 'the workflow files must be pushed to the jobs repo (see SETUP.md)', async () => { const miss = Object.values(WORKFLOWS).filter((w) => !have.includes(w)); return miss.length ? { ok: false, note: `missing: ${miss.join(', ')}` } : { ok: true, note: 'job, approve, plan, shots, render and ping are all there' } })
+  await run('Workflow files present', 'the workflow files must be pushed to the jobs repo (see SETUP.md)', async () => { const miss = Object.values(WORKFLOWS).filter((w) => !have.includes(w)); return miss.length ? { ok: false, note: `missing: ${miss.join(', ')}` } : { ok: true, note: 'job, approve, plan, shots, render, film and ping are all there' } })
   await run('List runs (GET actions/runs)', 'Actions: Read and write', async () => { const r = await gh(env, ctx, '/actions/runs?per_page=1'); return r.ok ? { ok: true, status: r.status, note: 'can read run status' } : { ok: false, status: r.status, note: await ghError(r) } })
   await run('Start a workflow (POST dispatch ping.yml)', 'Actions: Read and write', async () => { const r = await dispatch(env, ctx, WORKFLOWS.ping, { job_id: 'selftest' }); return r.status === 204 ? { ok: true, status: 204, note: 'dispatch accepted (a harmless ping run starts)' } : { ok: false, status: r.status, note: await ghError(r) } })
   let assetId: number | null = null
@@ -182,6 +193,30 @@ export default {
         const id = v.req.kind === 'render' && typeof v.req.input.job === 'string' ? v.req.input.job : newJobId(ctx.now()); const wf = v.req.kind === 'render' ? WORKFLOWS.render : v.req.kind === 'plan' ? WORKFLOWS.plan : WORKFLOWS.job
         const r = await dispatch(env, ctx, wf, { job_id: id, kind: v.req.kind, payload: JSON.stringify(v.req.input) })
         return r.status === 204 ? out({ id, kind: v.req.kind }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
+      }
+      if (path === '/films' && req.method === 'GET') { const r = await gh(env, ctx, '/contents/films/index.json', { raw: true }); if (r.status === 404) return out({ films: [] }); if (!r.ok) return out({ error: 'github', message: await ghError(r) }, 502); return out(JSON.parse(await r.text())) }
+      if (path === '/films' && req.method === 'POST') {
+        let body: unknown; try { body = await req.json() } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) }
+        if (!body || typeof body !== 'object' || typeof (body as { idea?: unknown }).idea !== 'string' || (body as { idea: string }).idea.trim().length < 4) return out({ error: 'bad_request', message: 'Say what the video is about.' }, 400)
+        const p = JSON.stringify(body); if (p.length > 24_000) return out({ error: 'bad_request', message: 'That is too long.' }, 400)
+        const id = newJobId(ctx.now()); const r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: 'story', payload: p }); return r.status === 204 ? out({ id }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
+      }
+      const fm = /^\/films\/([^/]+)(?:\/(step|img|link)(?:\/([A-Za-z0-9.]{1,20}))?)?$/.exec(path)
+      if (fm) {
+        const [, id, what, name] = fm; if (!ID_RE.test(id)) return out({ error: 'bad_request', message: 'Bad film id.' }, 400)
+        if (what === 'step' && req.method === 'POST') {
+          let body: unknown; try { body = await req.json() } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) }
+          const v = validateFilmStep(body); if (!v.ok) return out({ error: 'bad_request', message: v.error }, 400)
+          const r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: v.step, payload: JSON.stringify(v.payload) }); return r.status === 204 ? out({ id, started: v.step }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
+        }
+        if (req.method !== 'GET') return out({ error: 'method', message: 'Use GET.' }, 405)
+        if (what === 'img') { if (!name || !FILM_IMG.test(name)) return out({ error: 'bad_request', message: 'Bad picture name.' }, 400); const r = await gh(env, ctx, `/contents/films/${id}/prev/${name}`, { raw: true }); if (!r.ok) return out({ error: 'not_found', message: 'No picture.' }, 404); return new Response(r.body, { status: 200, headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=600', ...h } }) }
+        const fr = await gh(env, ctx, `/contents/films/${id}/film.json`, { raw: true }); if (fr.status === 404) return out(what ? { error: 'not_found', message: 'No such film yet.' } : { id, state: 'queued', message: 'Waiting for GitHub to start. This can take a minute.' }, what ? 404 : 200); if (!fr.ok) return out({ error: 'github', message: await ghError(fr) }, 502)
+        const film = JSON.parse(await fr.text()) as { files?: Record<string, { assetId: number; name: string }> }; if (!what) return out(film)
+        const f = what === 'link' && name ? film.files?.[name] : undefined; if (!f?.assetId || name === 'project') return out({ error: 'not_ready', message: 'That file is not ready.' }, 409)
+        const r = await gh(env, ctx, `/releases/assets/${f.assetId}`, { headers: { accept: 'application/octet-stream' }, manual: true }); let u: URL | null = null; try { u = new URL(r.headers.get('location') ?? '') } catch { /* none */ }
+        if (r.status !== 302 || !u || !/\.githubusercontent\.com$/.test(u.host)) return out({ error: 'github', message: `GitHub did not give a download link (HTTP ${r.status}).` }, 502)
+        return out({ url: u.href, name: f.name })
       }
       const th = /^\/jobs\/([^/]+)\/thumb\/([A-Za-z0-9_-]{1,100}\.jpg)$/.exec(path)
       if (th && req.method === 'GET') {

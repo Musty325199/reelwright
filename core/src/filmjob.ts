@@ -1,0 +1,103 @@
+/**
+ * The record of one film: films/<id>/film.json in the private jobs repo. One id from idea to finished video.
+ *   story (write) -> waiting: script -> board (scenes, voice, previews) -> waiting: scenes -> render -> done
+ * Pure logic with injected files and model, so it is tested without a network. Every gate is checked here again: no scenes without an approved script, no render without approved scenes.
+ */
+import type { Ask, Fact, FactsTable } from './research'
+import type { JobFs } from './jobs'
+import { ID_RE } from './jobs'
+import { changeScenes, linesText, parseEdited, planBoard, storyHash, storyProblems, storySeconds, unsourced, writePack, writeStory, FILM_ROLES, NARRATORS, type CastMember, type FilmInput, type FilmPack, type FilmStory, type Storyboard } from './film'
+
+export type FilmState = 'running' | 'waiting' | 'done' | 'failed'
+export type FilmStage = 'story' | 'board' | 'render'
+export interface FilmFile { assetId: number; name: string; bytes?: number }
+export interface FilmRecord {
+  id: string; rev: number; state: FilmState; stage: FilmStage; waitingFor?: 'script' | 'scenes'; step?: string; message?: string; createdAt: string; updatedAt: string; title: string; input: FilmInput
+  story?: FilmStory & { text: string; seconds: number; hash: string; problems: string[]; unsourced: { line: number; number: string }[] }
+  facts?: { claim: string; url?: string; status: string }[]
+  approved?: { script?: string; scenes?: number }
+  scenes?: { line: number; text: string; what: string }[]; boardRev?: number; boardNote?: string; seconds?: number
+  pack?: FilmPack; files?: Record<string, FilmFile>; credits?: string; tookMinutes?: number
+}
+export const F = { dir: (id: string) => `films/${id}`, film: (id: string) => `films/${id}/film.json`, board: (id: string) => `films/${id}/storyboard.json`, voice: (id: string) => `films/${id}/script.json` }
+const rd = async <T>(fs: JobFs, p: string): Promise<T | null> => { const t = await fs.read(p); if (t == null) return null; try { return JSON.parse(t) as T } catch { return null } }
+export const loadFilm = (fs: JobFs, id: string) => rd<FilmRecord>(fs, F.film(id))
+export async function saveFilm(fs: JobFs, now: () => string, r: FilmRecord, patch: Partial<FilmRecord> = {}): Promise<FilmRecord> { const n = { ...r, ...patch, rev: r.rev + 1, updatedAt: now() }; await fs.write(F.film(n.id), JSON.stringify(n, null, 1) + '\n'); return n }
+
+/** Turns whatever the phone sent into a safe request, or says what is wrong. */
+export function checkFilmInput(raw: unknown): { ok: true; input: FilmInput } | { ok: false; message: string } {
+  if (!raw || typeof raw !== 'object') return { ok: false, message: 'Say what the video is about.' }; const o = raw as Record<string, any>; const s = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
+  const idea = s(o.idea, 600); if (idea.length < 4) return { ok: false, message: 'Say what the video is about.' }
+  if (!['short', 'long'].includes(o.format) || !['stick', 'blocky', 'real'].includes(o.style) || !['true', 'story', 'advice'].includes(o.truth)) return { ok: false, message: 'Choose the length, the look and the kind of video.' }
+  const input: FilmInput = { idea, format: o.format, style: o.style, truth: o.truth, minutes: o.format === 'long' ? Math.min(12, Math.max(3, Math.round(Number(o.minutes) || 6))) : undefined, channel: s(o.channel, 60) || undefined, tone: s(o.tone, 120) || undefined, voice: (NARRATORS as readonly string[]).includes(o.voice) ? o.voice : 'am_michael', lines: s(o.lines, 16_000) || undefined }
+  const h = o.hero ?? {}; const role = (FILM_ROLES as readonly string[]).includes(h.role) ? h.role : undefined; if (role) input.hero = { role, skin: ['light', 'tan', 'brown', 'dark'].includes(h.skin) ? h.skin : undefined, hair: ['black', 'brown', 'blonde', 'red', 'grey', 'white'].includes(h.hair) ? h.hair : undefined }
+  return { ok: true, input }
+}
+export interface FilmDeps { fs: JobFs; now: () => string; ask: Ask; research?: (topic: string) => Promise<FactsTable>; mask?: (s: string) => string; log?: (s: string) => void }
+const usable = (f: Fact) => !f.metadata && ['confirmed', 'primary_document', 'single_source'].includes(f.status)
+const storyOf = async (story: FilmStory, input: FilmInput, facts: string[], problems = storyProblems(story.lines, input)) => ({ ...story, text: linesText(story.lines), seconds: storySeconds(story.lines), hash: await storyHash(story), problems, unsourced: input.truth === 'true' ? unsourced(story.lines, facts) : [] })
+const fail = (d: FilmDeps, r: FilmRecord, e: unknown) => saveFilm(d.fs, d.now, r, { state: 'failed', step: undefined, waitingFor: undefined, message: (d.mask ?? String)(e instanceof Error ? e.message : String(e)).slice(0, 300) })
+
+export async function filmStory(d: FilmDeps, id: string, rawInput: unknown): Promise<FilmRecord> {
+  if (!ID_RE.test(id)) throw new Error('Bad film id.'); const c = checkFilmInput(rawInput); const t = d.now(); const old = await loadFilm(d.fs, id); if (old && old.state !== 'failed') throw new Error('That film already exists.')
+  let r: FilmRecord = { id, rev: 0, state: 'running', stage: 'story', step: 'Writing the script', createdAt: t, updatedAt: t, title: c.ok ? c.input.idea.slice(0, 80) : 'Video', input: c.ok ? c.input : ({} as FilmInput) }
+  if (!c.ok) return fail(d, r, c.message); r = await saveFilm(d.fs, d.now, r)
+  try {
+    let facts: FilmRecord['facts']
+    if (c.input.truth === 'true' && !c.input.lines) { if (!d.research) throw new Error('Research is not available, so a true story cannot be checked.'); r = await saveFilm(d.fs, d.now, r, { step: 'Finding and checking facts' }); const table = await d.research(c.input.idea); facts = table.facts.filter(usable).slice(0, 40).map((f) => ({ claim: f.claim, url: f.url, status: f.status })); if (facts.length < 4) return fail(d, r, `Only ${facts.length} usable facts were found for this, which is not enough for a true video. Try a more specific idea (names, a year, a place), or choose "Made-up story".`) }
+    const w = await writeStory(d.ask, c.input, { facts: facts?.map((f) => f.claim) }); const story = await storyOf(w.story, c.input, facts?.map((f) => f.claim) ?? [], w.problems)
+    return saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, facts, story, title: story.titles[0] ?? r.title, message: 'Read the script. Change any line you like, then approve it.' })
+  } catch (e) { return fail(d, r, e) }
+}
+export async function filmRewrite(d: FilmDeps, id: string, note: string): Promise<FilmRecord> {
+  let r = await loadFilm(d.fs, id); if (!r?.story) throw new Error('No script to change.'); if (r.state === 'running') throw new Error('It is still working.')
+  r = await saveFilm(d.fs, d.now, r, { state: 'running', stage: 'story', waitingFor: undefined, step: 'Rewriting the script', approved: undefined })
+  try { const facts = r.facts?.map((f) => f.claim) ?? []; const w = await writeStory(d.ask, r.input, { facts, note, previous: r.story!.lines, key: `rewrite${r.rev}` }); const story = await storyOf(w.story, r.input, facts, w.problems); return saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, story, title: story.titles[0] ?? r.title, message: 'Here is the new version.' }) }
+  catch (e) { return saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, message: `It could not be rewritten (${(d.mask ?? String)((e as Error).message).slice(0, 160)}). The last version is still here.` }) }
+}
+/** Script approval. The hash proves the owner saw this version; `text` is the version with their own edits, and that is what gets made. */
+export async function filmApproveScript(d: FilmDeps, id: string, a: { hash?: string; text?: string }): Promise<{ ok: boolean; film: FilmRecord | null; message?: string }> {
+  let r = await loadFilm(d.fs, id); if (!r?.story) return { ok: false, film: null, message: 'No such script.' }; if (r.state !== 'waiting' && r.state !== 'failed') return { ok: false, film: r, message: 'This script is not waiting for approval.' }
+  if (a.hash !== r.story.hash) return { ok: false, film: await saveFilm(d.fs, d.now, r, { message: 'The script changed since you opened it. Read it again, then approve.' }), message: 'hash' }
+  let story = r.story; if (a.text && a.text.trim() !== story.text) { const lines = parseEdited(a.text, story.cast); if (lines.length < 2) return { ok: false, film: await saveFilm(d.fs, d.now, r, { message: 'The edited script is empty, so nothing was approved.' }), message: 'empty' }; story = await storyOf({ ...story, lines }, r.input, r.facts?.map((f) => f.claim) ?? []) }
+  r = await saveFilm(d.fs, d.now, r, { state: 'running', stage: 'board', waitingFor: undefined, step: 'Planning the scenes', message: undefined, story, approved: { script: story.hash } })
+  try {
+    const { board, report } = await planBoard(d.ask, story, r.input, { log: d.log }); const pack = await writePack(d.ask, story, r.input, board.scenes, r.facts); if (pack.title_card) board.title_card = pack.title_card
+    await writeBoard(d.fs, id, board, story, r.input); return { ok: true, film: await saveFilm(d.fs, d.now, r, { step: 'Recording the voices', scenes: describe(board, story), boardRev: 1, pack, title: pack.titles[0] ?? r.title, boardNote: report.failedBatches ? `The free AI was busy for ${report.failedBatches} of ${report.batches} parts, so simple scenes were used there. Check them.` : undefined }) }
+  } catch (e) { return { ok: false, film: await fail(d, r, e), message: 'failed' } }
+}
+const describe = (b: Storyboard, s: FilmStory) => b.scenes.map((x) => ({ line: x.line, text: s.lines[x.line].text, what: x.card ? `${x.card.type} card` : x.image ? `picture: ${x.image.search}` : `${x.people.map((p) => p.who.toLowerCase()).join(' and ') || 'empty'} in ${x.place.replace(/_/g, ' ')}` }))
+async function writeBoard(fs: JobFs, id: string, board: Storyboard, story: FilmStory, input: FilmInput) {
+  const voices: Record<string, { voice: string; speed: number }> = { N: { voice: input.voice ?? 'am_michael', speed: input.format === 'short' ? 1.08 : 1.03 } }; for (const c of story.cast as CastMember[]) voices[c.id] = { voice: c.voice, speed: c.speed ?? 1.03 }
+  await fs.write(F.board(id), JSON.stringify(board) + '\n'); await fs.write(F.voice(id), JSON.stringify({ voices, lines: story.lines.map((l, i) => ({ who: l.who, text: l.text, say: speakable(l.text), gap: i < story.lines.length - 1 && story.lines[i + 1].who !== l.who ? 0.2 : 0.12 })) }) + '\n')
+}
+/** Text for the voice: years and money said the way people say them. The captions keep the written form. */
+export function speakable(t: string): string {
+  const T = ['', 'ten', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'], O = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'], two = (n: number) => (n < 20 ? O[n] : `${T[Math.floor(n / 10)]}${n % 10 ? '-' + O[n % 10] : ''}`)
+  return t.replace(/\b(1[1-9]|20)(\d\d)\b(?![,.]\d|%)/g, (m, a, b) => (a === '20' && +b < 10 ? (+b ? `two thousand ${O[+b]}` : 'two thousand') : `${two(+a)} ${+b === 0 ? 'hundred' : +b < 10 ? 'oh ' + O[+b] : two(+b)}`)).replace(/\$(\d[\d,.]*\d|\d)\s*(thousand|million|billion|trillion)/gi, '$1 $2 dollars').replace(/\$(\d[\d,]*)(?!\.?\d)/g, '$1 dollars').replace(/%/g, ' percent').replace(/&/g, ' and ')
+}
+export async function filmBoardReady(fs: JobFs, now: () => string, id: string, x: { seconds: number; files?: Record<string, FilmFile>; problem?: string }): Promise<FilmRecord> {
+  const r = await loadFilm(fs, id); if (!r) throw new Error('No such film.'); return saveFilm(fs, now, r, { state: 'waiting', stage: 'board', waitingFor: 'scenes', step: undefined, seconds: Math.round(x.seconds), files: { ...r.files, ...x.files }, message: x.problem ?? 'Check the scenes. Ask for a change on any of them, or approve to make the video.' })
+}
+export async function filmFix(d: FilmDeps, id: string, fixes: { scene: number; note: string }[]): Promise<{ film: FilmRecord; changed: number[] }> {
+  let r = await loadFilm(d.fs, id); const b = await rd<Storyboard>(d.fs, F.board(id)); if (!r?.story || !b) throw new Error('No scenes to change.'); if (r.state === 'running') throw new Error('It is still working.')
+  r = await saveFilm(d.fs, d.now, r, { state: 'running', stage: 'board', waitingFor: undefined, step: 'Changing scenes', approved: { script: r.approved?.script } })
+  const x = await changeScenes(d.ask, b, r.story!, fixes, `fix${r.rev}`); await d.fs.write(F.board(id), JSON.stringify(x.board) + '\n')
+  return { changed: x.changed, film: await saveFilm(d.fs, d.now, r, { step: 'Drawing the new scenes', scenes: describe(x.board, r.story!), boardRev: (r.boardRev ?? 1) + 1 }) }
+}
+/** The render gate, and how many machines share the work. Factors are minutes of work per minute of video on one GitHub machine. */
+export const RENDER_FACTOR: Record<FilmInput['style'], number> = { stick: 4, blocky: 16, real: 5 }
+export async function filmRender(fs: JobFs, now: () => string, id: string, a: { boardRev?: number; title?: string }): Promise<{ ok: boolean; parts: number; seconds: number; message?: string }> {
+  const r = await loadFilm(fs, id); const no = (message: string) => ({ ok: false, parts: 0, seconds: 0, message }); if (!r?.story || !r.seconds) return no('The scenes are not ready.')
+  if (r.approved?.script !== r.story.hash) return no('The script on file is not the one that was approved.'); if (!(r.state === 'waiting' || r.state === 'failed') || !r.boardRev) return no('This film is not waiting for a render.')
+  if (a.boardRev !== r.boardRev) { await saveFilm(fs, now, r, { message: 'The scenes changed since you opened them. Look again, then approve.' }); return no('The scenes changed.') }
+  const parts = Math.min(10, Math.max(1, Math.ceil((r.seconds / 60) * RENDER_FACTOR[r.input.style] / 5))); await saveFilm(fs, now, r, { state: 'running', stage: 'render', waitingFor: undefined, message: undefined, step: `Making the video on ${parts} machine${parts > 1 ? 's' : ''}`, approved: { ...r.approved, scenes: r.boardRev }, ...(a.title ? { title: a.title.slice(0, 100) } : {}) }); return { ok: true, parts, seconds: r.seconds }
+}
+export async function filmDone(fs: JobFs, now: () => string, id: string, x: { files: Record<string, FilmFile>; credits?: string; tookMinutes?: number; problem?: string }): Promise<FilmRecord> {
+  const r = await loadFilm(fs, id); if (!r) throw new Error('No such film.'); const pack = r.pack && x.credits ? { ...r.pack, description: r.pack.description.includes('Pictures:') ? r.pack.description : `${r.pack.description}\n\nPictures:\n${x.credits}`.slice(0, 4800) } : r.pack
+  return saveFilm(fs, now, r, { state: 'done', stage: 'render', waitingFor: undefined, step: undefined, message: x.problem ?? 'Your video is ready.', files: { ...r.files, ...x.files }, credits: x.credits, pack, tookMinutes: x.tookMinutes })
+}
+export async function filmFail(fs: JobFs, now: () => string, id: string, message: string): Promise<void> { const r = await loadFilm(fs, id); if (!r || r.state !== 'running') return; const back = r.stage === 'render' || (r.stage === 'board' && r.seconds) ? 'scenes' : r.stage === 'board' ? 'script' : undefined; await saveFilm(fs, now, r, { state: 'failed', step: undefined, waitingFor: back, message: message.slice(0, 300) }) }
+/** The list on the Projects screen, newest first. */
+export const filmIndex = (all: FilmRecord[]) => all.map((r) => ({ id: r.id, title: r.title, state: r.state, stage: r.stage, waitingFor: r.waitingFor, step: r.step, message: r.message, style: r.input.style, format: r.input.format, seconds: r.seconds ?? r.story?.seconds, channel: r.input.channel, updatedAt: r.updatedAt, thumb: !!r.files?.thumb1 })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 100)
+

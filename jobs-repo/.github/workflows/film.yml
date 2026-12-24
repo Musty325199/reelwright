@@ -1,0 +1,141 @@
+name: film
+# One film from idea to finished video. Started by the Worker. Stages:
+#   story | rewrite          write the script (then it waits for the owner)
+#   board | fix              needs the approved script: plan the scenes, record the voices, make the sound, draw one preview per scene (then it waits)
+#   render                   needs the approved scenes: several machines each make a part, then the parts are joined
+# The film's record is films/<id>/film.json. Voice, pictures, video and thumbnails are files on the private release film-<id>.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id: { description: 'Film id', required: true }
+      stage: { description: 'story, rewrite, board, fix or render', required: true }
+      payload: { description: 'The request as JSON', required: true, default: '{}' }
+permissions:
+  contents: write
+concurrency:
+  group: film-${{ inputs.job_id }}
+  cancel-in-progress: false
+env:
+  JOB_ID: ${{ inputs.job_id }}
+  STAGE: ${{ inputs.stage }}
+  PAYLOAD: ${{ inputs.payload }}
+  JOBS_ROOT: ${{ github.workspace }}
+  GH_TOKEN: ${{ github.token }}
+  FILM_MODELS: /home/runner/film-models
+  ENGINE_REF: main
+jobs:
+  think:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      ok: ${{ steps.run.outputs.ok }}
+      list: ${{ steps.run.outputs.list }}
+      parts: ${{ steps.run.outputs.parts }}
+      seconds: ${{ steps.run.outputs.seconds }}
+    steps:
+      - name: Check the inputs
+        run: |
+          [[ "$JOB_ID" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad id"; exit 2; }
+          case "$STAGE" in story|rewrite|board|fix|render) ;; *) echo "Bad stage"; exit 2;; esac
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: Musty325199/reelwright, ref: '${{ env.ENGINE_REF }}', path: engine }
+      - run: cp engine/film/ci/save.sh /tmp/save.sh && chmod +x /tmp/save.sh
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: engine/core/package-lock.json }
+      - run: cd engine/core && npm ci --no-audit --no-fund
+      - name: Think
+        id: run
+        env:
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          ( while sleep 20; do /tmp/save.sh "$JOB_ID" progress >/dev/null 2>&1 || true; done ) & echo $! > /tmp/saver
+          cd engine/core && npx tsx scripts/film-runner.ts "$STAGE" "$JOB_ID" "$PAYLOAD"; R=$?
+          kill "$(cat /tmp/saver)" 2>/dev/null || true; exit $R
+      - run: /tmp/save.sh "$JOB_ID" "$STAGE"
+      - name: Voice, pictures and sound tools
+        if: steps.run.outputs.ok == 'true' && (env.STAGE == 'board' || env.STAGE == 'fix')
+        uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Cache the voice and cut-out models
+        if: steps.run.outputs.ok == 'true' && (env.STAGE == 'board' || env.STAGE == 'fix')
+        uses: actions/cache@v4
+        with: { path: /home/runner/film-models, key: film-models-1 }
+      - name: Install
+        if: steps.run.outputs.ok == 'true' && (env.STAGE == 'board' || env.STAGE == 'fix')
+        run: bash engine/film/ci/setup.sh
+      - name: Record the voices and draw the scenes
+        id: prep
+        if: steps.run.outputs.ok == 'true' && (env.STAGE == 'board' || env.STAGE == 'fix')
+        env:
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          CHANGED: ${{ steps.run.outputs.scenes }}
+        run: |
+          set -o pipefail
+          [ "$STAGE" = fix ] && bash engine/film/ci/fetch.sh "$JOB_ID" || CHANGED=""
+          bash engine/film/prepare.sh "films/$JOB_ID" $CHANGED 2>&1 | tee "$RUNNER_TEMP/film.log"
+          mkdir -p "films/$JOB_ID/prev" && cp engine/film/web/project/prev/*.jpg "films/$JOB_ID/prev/"
+          FILES=$(bash engine/film/ci/store.sh "$JOB_ID" project voice)
+          cd engine/core && npx tsx scripts/film-runner.ts board-ready "$JOB_ID" ../film/web/project "$FILES"
+      - name: Say what went wrong
+        if: failure() || cancelled()
+        run: |
+          MSG=$(grep -aE "Error|error" "$RUNNER_TEMP/film.log" 2>/dev/null | tail -n 1 | cut -c1-200 || true)
+          cd engine/core && npx tsx scripts/film-runner.ts fail "$JOB_ID" "It stopped before the scenes were ready. ${MSG:-Try again in a few minutes.}"
+      - if: always()
+        run: /tmp/save.sh "$JOB_ID" "$STAGE"
+  part:
+    needs: think
+    if: inputs.stage == 'render' && needs.think.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      max-parallel: 10
+      matrix:
+        n: ${{ fromJSON(needs.think.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { repository: Musty325199/reelwright, ref: '${{ env.ENGINE_REF }}', path: engine }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+      - run: bash engine/film/ci/fetch.sh "$JOB_ID"
+      - run: bash engine/film/ci/part.sh "${{ matrix.n }}" "${{ needs.think.outputs.parts }}" part.mp4
+      - uses: actions/upload-artifact@v4
+        with: { name: 'part-${{ matrix.n }}', path: part.mp4, retention-days: 1, compression-level: 0 }
+  join:
+    needs: [think, part]
+    if: always() && inputs.stage == 'render' && needs.think.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: Musty325199/reelwright, ref: '${{ env.ENGINE_REF }}', path: engine }
+      - run: cp engine/film/ci/save.sh /tmp/save.sh && chmod +x /tmp/save.sh
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: engine/core/package-lock.json }
+      - run: cd engine/core && npm ci --no-audit --no-fund
+      - run: which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+      - uses: actions/download-artifact@v4
+        if: needs.part.result == 'success'
+        with: { path: parts, pattern: 'part-*' }
+      - name: Join the parts, check the video, make the thumbnails
+        if: needs.part.result == 'success'
+        run: |
+          set -o pipefail
+          bash engine/film/ci/fetch.sh "$JOB_ID"
+          bash engine/film/ci/join.sh "$JOB_ID" "${{ needs.think.outputs.parts }}" 2>&1 | tee "$RUNNER_TEMP/film.log"
+          FILES=$(bash engine/film/ci/store.sh "$JOB_ID" video thumb1 thumb2 thumb3)
+          START=$(date -d "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)" +%s); MIN=$(( ( $(date +%s) - START + 30 ) / 60 ))
+          cd engine/core && npx tsx scripts/film-runner.ts done "$JOB_ID" "$FILES" ../film/web/project/credits.txt "$MIN"
+      - name: Say what went wrong
+        if: failure() || needs.part.result != 'success'
+        run: |
+          MSG=$(grep -aE "Error|error|short" "$RUNNER_TEMP/film.log" 2>/dev/null | tail -n 1 | cut -c1-200 || true)
+          cd engine/core && npx tsx scripts/film-runner.ts fail "$JOB_ID" "The video did not finish. ${MSG:-One of the machines stopped. Press Make the video to try again; your script and scenes are safe.}"
+      - if: always()
+        run: /tmp/save.sh "$JOB_ID" render

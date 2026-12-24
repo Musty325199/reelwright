@@ -1,0 +1,84 @@
+# python assets.py <project>   finds, downloads and prepares one real picture or clip per scene of a storyboard whose style is "real".
+# Sources: Pixabay (key in PIXABAY_API_KEY, photos + clips) and Wikimedia Commons (public domain / CC only). Writes a/<scene>/…, assets.json, credits.txt
+import sys,json,os,re,time,subprocess,io,html,urllib.request,urllib.parse,numpy as np,cv2
+P=sys.argv[1]; J=json.load(open(P+'/storyboard.json')); MD=os.environ.get('FILM_MODELS',os.path.expanduser('~/film-models')); KEY=os.environ.get('PIXABAY_API_KEY') or os.environ.get('PIXABAY_KEY'); UA={'User-Agent':'Reelwright/1.0 (https://github.com/Musty325199/reelwright)'}
+WIDE=J.get('format')=='16:9'; FPS=30; STOP=set('a an the of in on at and or to with for from old real photo picture image'.split())
+def get(u,big=False):
+    for k in range(4):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=60) as r: return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code in(429,503) and k<3: time.sleep(4*(k+1)); continue
+            raise
+toks=lambda s:{w.rstrip('s') for w in re.findall(r'[a-z0-9]{3,}',s.lower()) if w not in STOP}
+def score(q,text): a,b=toks(q),toks(text); return len(a&b)/max(1,len(a))
+def pixabay(q,kind):
+    if not KEY: return []
+    e='videos/' if kind=='clip' else ''; o='' if kind=='clip' else f"&image_type=photo&orientation={'horizontal' if WIDE else 'all'}&min_height=900"
+    try: d=json.loads(get(f"https://pixabay.com/api/{e}?key={KEY}&q={urllib.parse.quote(q[:100])}&per_page=12&safesearch=true{o}"))
+    except Exception as x: print('pixabay',type(x).__name__,getattr(x,'code','')); return []
+    R=[]
+    for i,h in enumerate(d.get('hits',[])):
+        if kind=='clip':
+            v=h['videos']; f=next((v[k] for k in('medium','small','large') if v.get(k,{}).get('url')),None)
+            if f and h.get('duration',0)>=2: R.append(dict(kind='clip',url=f['url'],text=h['tags'],dur=h['duration'],credit=f"Pixabay / {h['user']}",page=h['pageURL'],s=score(q,h['tags'])+.25-i*.02))
+        else: R.append(dict(kind='photo',url=h['largeImageURL'],text=h['tags'],credit=f"Pixabay / {h['user']}",page=h['pageURL'],s=score(q,h['tags'])+.2-i*.02))
+    return R
+def commons(q):
+    u='https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=12&gsrsearch='+urllib.parse.quote(q+' filetype:bitmap')+'&prop=imageinfo&iiprop=url|size|extmetadata|mime&iiurlwidth=1600'
+    try: d=json.loads(get(u)).get('query',{}).get('pages',{})
+    except Exception as x: print('commons',type(x).__name__,getattr(x,'code','')); return []
+    R=[]
+    for h in sorted(d.values(),key=lambda h:h.get('index',99)):
+        i=h['imageinfo'][0]; m=i.get('extmetadata',{}); g=lambda k:html.unescape(re.sub(r'<[^>]+>','',str(m.get(k,{}).get('value','')))).strip(); lic=g('LicenseShortName')
+        if not re.match(r'(public domain|pd|cc0|cc by( |-sa)|cc-by)',lic.lower()) or 'nc' in lic.lower().split('-') or min(i['width'],i['height'])<700 or i['mime'] not in('image/jpeg','image/png') or i['width']/i['height']>2.6: continue
+        t=h['title'][5:]; 
+        if re.search(r'\b(map|diagram|logo|chart|flag|coat of arms|signature|page|scan|book|pdf|portrait|newspaper|poster)\b',t.lower()): continue
+        R.append(dict(kind='photo',url=i.get('thumburl') or i['url'],text=t+' '+g('ImageDescription')[:200],credit=f"{g('Artist')[:60] or 'Unknown'}, {lic}, Wikimedia Commons",page=i['descriptionurl'],s=score(q,t+' '+g('ImageDescription')[:200])-h.get('index',9)*.02))
+    return R
+SES={}
+def mask(rgb):
+    import onnxruntime as ort
+    if 'm' not in SES: SES['m']=ort.InferenceSession(MD+'/isnet-general-use.onnx',providers=['CPUExecutionProvider'])
+    s=SES['m']; n=1024; x=cv2.resize(rgb,(n,n),interpolation=cv2.INTER_AREA).astype(np.float32)/255-.5; o=s.run(None,{s.get_inputs()[0].name:x.transpose(2,0,1)[None]})[0][0,0]; o=(o-o.min())/(o.max()-o.min()+1e-6); return cv2.resize(o,(rgb.shape[1],rgb.shape[0]),interpolation=cv2.INTER_CUBIC).clip(0,1)
+def photo(i,data,want):
+    a=cv2.imdecode(np.frombuffer(data,np.uint8),cv2.IMREAD_COLOR)
+    if a is None: raise ValueError('not a picture')
+    h,w=a.shape[:2]; T=1500 if WIDE else 2100; k=T/h if not WIDE else 2100/w; k=min(k,2.4)
+    if abs(k-1)>.05: a=cv2.resize(a,None,fx=k,fy=k,interpolation=cv2.INTER_AREA if k<1 else cv2.INTER_CUBIC)
+    a=cv2.addWeighted(a,1.35,cv2.GaussianBlur(a,(0,0),1.4),-.35,0); h,w=a.shape[:2]; d=f'{P}/a/{i}'; O=dict(type='photo',file=f'a/{i}/p.jpg',cx=.5,cy=.5); cv2.imwrite(d+'/p.jpg',a,[1,90])
+    try: m=mask(a[...,::-1].copy())
+    except Exception as x: print('no cut-out:',type(x).__name__); return O
+    m=np.clip((m-.35)/.4,0,1); area=float(m.mean()); m8=cv2.GaussianBlur(cv2.erode((m*255).astype(np.uint8),np.ones((3,3))),(0,0),1.2); ys,xs=np.where(m8>128)
+    if area<.03 or not len(xs): return O
+    x0,x1,y0,y1=xs.min(),xs.max(),ys.min(),ys.max(); O['cx']=round(float(np.clip((x0+x1)/2/w,.2,.8)),3); O['cy']=round(float(np.clip((y0+y1)/2/h,.35,.65)),3)
+    if area>.62: return O
+    cv2.imwrite(d+'/fg.webp',np.dstack([a,m8]),[cv2.IMWRITE_WEBP_QUALITY,88]); O['fg']=f'a/{i}/fg.webp'
+    edge=(m8[:,:4].mean()+m8[:,-4:].mean()+m8[:4].mean())/3
+    if want=='cutout' and edge<12: O.update(type='cutout',box=[int(x0),int(y0),int(x1-x0),int(y1-y0)]); del O['file']; return O
+    s=480/max(h,w); sm=cv2.resize(a,None,fx=s,fy=s,interpolation=cv2.INTER_AREA); mm=cv2.dilate((cv2.resize(m8,(sm.shape[1],sm.shape[0]))>20).astype(np.uint8)*255,np.ones((9,9))); f=cv2.GaussianBlur(cv2.inpaint(sm,mm,7,cv2.INPAINT_TELEA),(0,0),2.5); f=cv2.resize(f,(w,h),interpolation=cv2.INTER_CUBIC); q=max(3,w//600); M=cv2.GaussianBlur(cv2.dilate(m8,np.ones((q*5,q*5))),(0,0),q*2); M3=cv2.merge([M]*3); bg=cv2.add(cv2.multiply(a,255-M3,scale=1/255.),cv2.multiply(f,M3,scale=1/255.)); cv2.imwrite(d+'/bg.jpg',bg,[1,88]); O['bg']=f'a/{i}/bg.jpg'; return O
+def clip(i,c,need):
+    d=f'{P}/a/{i}'; open(d+'/src.mp4','wb').write(get(c['url'])); need=min(need+.3,c['dur']); st=max(0,min((c['dur']-need)/2,3)); vf='fps=30,scale=-2:1080' if WIDE else 'fps=30,crop=min(iw\\,ih*0.72):ih,scale=-2:1920'
+    subprocess.run(['ffmpeg','-v','error','-y','-ss',str(st),'-t',str(need),'-i',d+'/src.mp4','-vf',vf,'-q:v','4',d+'/%d.jpg'],check=True); os.remove(d+'/src.mp4'); n=len([f for f in os.listdir(d) if re.match(r'\d+\.jpg',f)]); assert n>5; return dict(type='clip',n=n,fps=30)
+ONLY=set(int(x) for x in sys.argv[sys.argv.index('--only')+1].split(',') if x.isdigit()) if '--only' in sys.argv else None; OLD=json.load(open(P+'/assets.json')) if ONLY is not None and os.path.exists(P+'/assets.json') else None; OC=open(P+'/credits.txt').read().split('\n') if OLD else []
+S=J['scenes']; LN=json.load(open(P+'/lines.json')) if os.path.exists(P+'/lines.json') else None; A=[]; CR=[]; used=set()
+def need(i):
+    if not LN: return 5
+    L=LN['lines']; k=[q for q in range(len(S)) if S[q]['line']==S[i]['line']]; l=L[S[i]['line']]; return max(2.5,(l['end']-l['start'])/len(k)+1.6) if k else 4
+for i,s in enumerate(S):
+    im=s.get('image') or {}
+    if OLD and i<len(OLD) and i not in ONLY: A.append(OLD[i]); CR+=[c for c in OC if c.startswith(f'Scene {i+1}:')]; continue
+    subprocess.run(['rm','-rf',f'{P}/a/{i}'])
+    if s.get('card') or not im.get('search'): A.append(None); continue
+    os.makedirs(f'{P}/a/{i}',exist_ok=True); out=None; Q=[im['search'],*(im.get('alt') or [])][:3]; C=[]
+    for k,q in enumerate(Q):
+        r=(pixabay(q,'clip') if im.get('kind')=='clip' else [])+pixabay(q,'photo')+commons(q)
+        for c in r: c['s']-=k*.15; c['s']+=.3 if c['kind']==im.get('kind') else 0
+        C+=r
+        if sum(c['s']>.6 for c in r)>=3: break
+    C=sorted((c for c in C if c['url'] not in used),key=lambda c:-c['s']); C=C[im.get('pick',0)%max(1,len(C)):] if C else C
+    for c in C[:5]:
+        try: out=clip(i,c,need(i)) if c['kind']=='clip' else photo(i,get(c['url']),im.get('effect')); used.add(c['url']); CR.append(f"Scene {i+1}: {c['credit']} - {c['page']}"); break
+        except Exception as x: print('skip',i,type(x).__name__,str(x)[:80])
+    print(i+1,im['search'],'->',out and out['type'],C and C[0]['text'][:60]); A.append(out)
+json.dump(A,open(P+'/assets.json','w')); open(P+'/credits.txt','w').write('\n'.join(CR)); print(sum(a is not None for a in A),'of',sum(1 for s in S if not s.get('card')),'scenes have a real picture')

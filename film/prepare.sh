@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# prepare.sh <film dir> [scene list]   film dir holds storyboard.json + script.json. Makes the voice, pictures, sound mix and one preview per scene.
+# With a scene list ("3,7" or "none") the voice is reused and only those scenes are drawn again. The work folder is film/web/project.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; SRC="$(cd "$1" && pwd)"; ONLY="${2:-}"; W="$HERE/web/project"; PY="${PYTHON:-python3}"
+mkdir -p "$W"; cp "$SRC/storyboard.json" "$SRC/script.json" "$W/"
+STYLE=$(node -p "JSON.parse(require('fs').readFileSync('$W/storyboard.json')).style"); FMT=$(node -p "JSON.parse(require('fs').readFileSync('$W/storyboard.json')).format")
+if [ "$FMT" = "16:9" ]; then export VW=1920 VH=1080; else export VW=1080 VH=1920; fi
+[ "$STYLE" = blocky ] && export SOFTWARE_GL=1 || true
+if [ ! -f "$W/lines.json" ] || [ -z "$ONLY" ]; then $PY "$HERE/py/voice.py" "$W" ${VOICE_MODE:-all}; fi
+if [ "$STYLE" = real ]; then $PY "$HERE/py/assets.py" "$W" ${ONLY:+--only "$ONLY"}; fi
+cd "$HERE/web"; node tools/capture.mjs cues; $PY "$HERE/py/mix.py" "$W"
+if [ -n "$ONLY" ]; then [ "$ONLY" = none ] || node tools/capture.mjs scenes project/prev "$ONLY"; else rm -rf project/prev; node tools/capture.mjs scenes project/prev; fi
+ffmpeg -v error -y -i project/mix.wav -c:a aac -b:a 96k project/sound.m4a
