@@ -1,0 +1,14 @@
+{"title":"Why You Forget Things in Doorways","style":"real-images","scenes":[
+ {"at":[0,null],"img":"kbrier","from":[0.5,0.55,1.0],"to":[0.52,0.6,1.35],"fx":[{"type":"title","text":"WHY DID I|COME IN HERE?"},{"type":"blank","word":["blank",0]}]},
+ {"at":[1,null],"img":"kcup","from":[0.46,0.5,1.0],"to":[0.46,0.42,1.18],"fx":[{"type":"big","text":"?","word":["Why",1],"size":760,"y":760,"color":"yellow"}]},
+ {"at":[2,null],"img":"kwell","from":[0.35,0.5,1.0],"to":[0.6,0.5,1.0],"fx":[{"type":"strike","text":"LOSING IT","word":["losing",2]}]},
+ {"at":[2,"door"],"lead":0.35,"img":"elms","from":[0.72,0.5,1.0],"to":[0.86,0.5,1.45],"fx":[{"type":"box","rect":[0.80,0.155,0.945,0.93],"word":["door",2]}],"hit":true},
+ {"at":[3,null],"img":"quad","from":[0.42,0.5,1.0],"to":[0.56,0.45,1.15],"fx":[{"type":"chip","text":"UNIVERSITY OF NOTRE DAME, 2011","word":["Notre",3]}]},
+ {"at":[3,"forgot"],"lead":0.1,"img":"van","from":[0.5,0.5,1.0],"to":[0.5,0.44,2.1],"fx":[{"type":"big","text":"FORGOT MORE","word":["forgot",3],"size":180,"y":520,"color":"red","until":["walking",3]}]},
+ {"at":[3,"doorway"],"lead":0.15,"img":"past","from":[0.5,0.5,1.0],"to":[0.5,0.5,1.25]},
+ {"at":[4,null],"img":"files3","from":[0.5,0.45,1.0],"to":[0.42,0.62,1.4],"fx":[{"type":"stamp","text":"CLOSED","word":["closes",4]}]},
+ {"at":[4,"file"],"lead":0.25,"img":"fold","from":[0.3,0.5,1.0],"to":[0.7,0.5,1.05]},
+ {"at":[4,"opens"],"lead":0.1,"img":"elms","from":[0.25,0.5,1.0],"to":[0.42,0.5,1.12],"fx":[{"type":"big","text":"NEW ROOM","word":["new",4],"size":230,"y":520,"color":"white"}]},
+ {"at":[5,null],"img":"elms","from":[0.86,0.5,1.25],"to":[0.86,0.5,1.5],"fx":[{"type":"box","rect":[0.80,0.155,0.945,0.93],"word":["cross",5]}]},
+ {"at":[5,"say"],"lead":0.1,"img":"kcup","from":[0.46,0.42,1.25],"to":[0.46,0.5,1.0],"fx":[{"type":"big","text":"\"KEYS!\"","word":["say",5],"size":330,"y":560,"color":"yellow"}]}
+]}
