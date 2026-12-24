@@ -1,0 +1,12 @@
+{"title":"Why You Forget Things in Doorways","style":"stickman","music":"bed",
+"scenes":[
+ {"at":[0,null],"set":"kitchen","camera":"wide","actors":[{"from":-80,"to":520,"until":1.5,"mood":"happy"},{"after":["mind",0],"mood":"worried","pose":"headscratch","look":[0,-1]}],"fx":[{"type":"title","text":"WHY DID I COME IN HERE?","t":0},{"type":"thought","icon":"blank","word":["blank",0]}],"sfx":[["blank",0,"boing"]]},
+ {"at":[1,null],"set":"kitchen","camera":"face","actors":[{"x":540,"mood":"scared"}],"fx":[{"type":"question","word":["here",1]}],"sfx":[["Why",1,"whoosh"],["here",1,"pop"]]},
+ {"at":[2,null],"set":"kitchen","camera":"wide","actors":[{"x":420,"mood":"calm","pose":"shrug"}],"fx":[{"type":"brain","ok":true,"word":["losing",2]}],"sfx":[["losing",2,"sparkle"]]},
+ {"at":[2,"door"],"lead":0.35,"set":"doorway","camera":"door","actors":[{"x":300,"mood":"determined","pose":"point"}],"fx":[{"type":"glowdoor"},{"type":"label","text":"IT'S THE DOOR","word":["door",2]}],"sfx":[["door",2,"slam"]]},
+ {"at":[3,null],"set":"doorway","camera":"wide","actors":[{"from":-120,"to":1250,"mood":"calm","loop":3}],"extras":["scientist"],"fx":[{"type":"label","text":"NOTRE DAME, 2011","word":["Notre",3],"y":330}],"sfx":[["Researchers",3,"whoosh"],["Notre",3,"pop"]]},
+ {"at":[3,"forgot"],"lead":0.1,"set":"plain","camera":"wide","fx":[{"type":"bars","a":"SAME ROOM","b":"THROUGH A DOOR","word":["forgot",3]}],"sfx":[["forgot",3,"pop"],["walking",3,"boing"]]},
+ {"at":[4,null],"set":"doorway","camera":"wide","dim":"left","actors":[{"from":250,"to":830,"mood":"calm"}],"fx":[{"type":"folder","side":"left","label":"OLD ROOM","word":["closes",4]},{"type":"folder","side":"right","label":"NEW ROOM","word":["opens",4]}],"sfx":[["closes",4,"slam"],["opens",4,"sparkle"]]},
+ {"at":[5,null],"set":"doorway","camera":"door","actors":[{"x":310,"mood":"determined"}],"fx":[{"type":"speech","text":"GET THE KEYS!","word":["say",5]}],"sfx":[["say",5,"pop"]]},
+ {"at":[5,"loud"],"lead":0.0,"set":"kitchen","camera":"wide","actors":[{"x":520,"mood":"happy","pose":"cheer","hold":"keys"}],"fx":[{"type":"check"}],"sfx":[["loud",5,"sparkle"]]}
+]}

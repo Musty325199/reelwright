@@ -1,0 +1,20 @@
+{
+  "title": "Borrowed Time",
+  "voice": "bm_fable", "speed": 0.97, "lead": 0.25, "outro": 1.6, "gap": 0.28, "music": "emotional",
+  "accent": "#FFD400", "hot": "#FF3B3B",
+  "lines": [
+    { "text": "In this town, you can borrow time from anyone.", "emph": ["borrow", "time"] },
+    { "text": "One minute. One hour. One year." },
+    { "text": "But you always pay it back double.", "emph": ["double"] },
+    { "text": "Leo's mom had one night left.", "emph": ["night"] },
+    { "text": "So he knocked on every door on his street." },
+    { "text": "Twelve neighbors. Twelve years of his life. Gone.", "emph": ["gone"] },
+    { "text": "He never even asked what it would cost him." },
+    { "text": "He sat by her bed, until sunrise." },
+    { "text": "She opened her eyes, and didn't recognize him.", "emph": ["recognize"] },
+    { "text": "His hair had turned white. He had aged thirty years in one night.", "emph": ["white", "thirty"] },
+    { "text": "But she smiled, and whispered, you have my son's eyes.", "emph": ["smiled"] },
+    { "text": "Leo never regretted a single minute." },
+    { "text": "Because in this town, you can borrow time from anyone.", "emph": ["anyone"], "gap": 0.3 }
+  ]
+}
