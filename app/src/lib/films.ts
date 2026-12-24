@@ -1,0 +1,28 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { FilmInput, FilmPack, FilmRecord } from '@core'
+import { api, isConfigured, useConfig } from './phone'
+export type Film = Omit<Partial<FilmRecord>, 'state'> & { id: string; state: FilmRecord['state'] | 'queued'; pack?: FilmPack }
+export interface FilmRow { id: string; title: string; state: FilmRecord['state']; stage: FilmRecord['stage']; waitingFor?: 'script' | 'scenes'; step?: string; message?: string; style: FilmInput['style']; format: FilmInput['format']; seconds?: number; channel?: string; updatedAt: string; thumb?: boolean }
+export const STYLE_NAME: Record<FilmInput['style'], string> = { stick: 'Stickman', blocky: 'Blocky 3D', real: 'Real images' }
+/** Films started on this phone that GitHub has not written to the list yet. */
+const KEY = 'rw.films.new'; type Fresh = { id: string; title: string; at: number }
+export const fresh = (): Fresh[] => { try { return (JSON.parse(localStorage.getItem(KEY) ?? '[]') as Fresh[]).filter((f) => Date.now() - f.at < 30 * 60_000) } catch { return [] } }
+export const addFresh = (f: Fresh) => { try { localStorage.setItem(KEY, JSON.stringify([f, ...fresh()].slice(0, 10))) } catch { /* private mode */ } }
+/** Asks again every few seconds while something is happening, and stops when the screen is hidden or everything is waiting for the owner. */
+function usePoll(run: () => Promise<boolean>, deps: unknown[]) {
+  const cb = useRef(run); cb.current = run
+  useEffect(() => { let t = 0, off = false; const go = async () => { if (off) return; const busy = document.hidden ? true : await cb.current(); if (!off) t = window.setTimeout(go, busy ? 7000 : 45_000) }; void go(); const v = () => { if (!document.hidden) { clearTimeout(t); void go() } }; document.addEventListener('visibilitychange', v); return () => { off = true; clearTimeout(t); document.removeEventListener('visibilitychange', v) } }, deps) // eslint-disable-line react-hooks/exhaustive-deps
+}
+export function useFilms() {
+  const cfg = useConfig(); const [films, setFilms] = useState<FilmRow[] | null>(null); const [error, setError] = useState('')
+  const load = useCallback(async () => { if (!isConfigured(cfg)) return false; const r = await api<{ films: FilmRow[] }>('/films'); if (!r.ok) { setError(r.message ?? 'Could not load.'); return false } setError(''); const known = new Set(r.body.films.map((f) => f.id)); const f = fresh().filter((x) => !known.has(x.id)); setFilms([...f.map((x) => ({ id: x.id, title: x.title, state: 'running' as const, stage: 'story' as const, step: 'Starting', style: 'stick' as const, format: 'short' as const, updatedAt: new Date(x.at).toISOString() })), ...r.body.films]); return f.length > 0 || r.body.films.some((x) => x.state === 'running') }, [cfg])
+  usePoll(load, [cfg.url, cfg.passphrase]); return { films, error, reload: load, connected: isConfigured(cfg) }
+}
+export function useFilm(id: string) {
+  const cfg = useConfig(); const [film, setFilm] = useState<Film | null>(null); const [error, setError] = useState(''); const [expect, setExpect] = useState(0)
+  const load = useCallback(async () => { if (!isConfigured(cfg) || !id) return false; const r = await api<Film>(`/films/${id}`); if (!r.ok) { setError(r.message ?? 'Could not load.'); return true } setError(''); setFilm((p) => (p && (p.rev ?? 0) > (r.body.rev ?? 0) ? p : r.body)); if (expect && (r.body.rev ?? 0) > expect) setExpect(0); return r.body.state === 'running' || r.body.state === 'queued' || !!expect }, [cfg, id, expect])
+  usePoll(load, [cfg.url, cfg.passphrase, id, expect])
+  /** sends one step; `busy` stays on until GitHub has picked it up */
+  const step = async (body: Record<string, unknown>) => { const r = await api(`/films/${id}/step`, { method: 'POST', body }); if (!r.ok) { setError(r.message ?? 'Could not start.'); return false } setExpect(film?.rev ?? 1); return true }
+  return { film, error, step, busy: !!expect || film?.state === 'running' || film?.state === 'queued', starting: !!expect }
+}

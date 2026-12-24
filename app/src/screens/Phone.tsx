@@ -11,7 +11,7 @@ interface SelfTest { ok: boolean; checks: { name: string; ok: boolean | 'skipped
 const tone = (s: Status['state']) => (s === 'done' ? 'ok' : s === 'failed' ? 'bad' : s === 'waiting' ? 'warn' : 'plain') as 'ok' | 'bad' | 'warn' | 'plain'
 export const StateChip = ({ s }: { s: Status['state'] }) => <Chip tone={tone(s)} icon={s === 'running' || s === 'queued' ? <Loader2 size={14} className="animate-spin" aria-hidden /> : undefined}>{STATE_LABEL[s]}</Chip>
 
-function Connect() {
+export function Connect() {
   const cfg = useConfig(); const [busy, setBusy] = useState<'' | 'auth' | 'test'>(''); const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null); const [test, setTest] = useState<SelfTest | null>(null)
   const run = async (what: 'auth' | 'test') => {
     setBusy(what); setNote(null); setTest(null)
@@ -21,7 +21,7 @@ function Connect() {
   }
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-3" aria-label="Connect">
-      <h2 className="text-xl m-0">1. Connect</h2>
+      <h2 className="text-xl m-0">Connect</h2>
       <p className="m-0 text-muted">The address and passphrase stay on this phone. The passphrase is sent only in a request header, never in a link.</p>
       <TextField label="Worker address" value={cfg.url} onChange={(v) => setConfig({ url: v })} inputMode="url" placeholder="https://reelwright.your-name.workers.dev" hint="Starts with https://. The deploy run prints it." />
       <TextField label="Passphrase" secret value={cfg.passphrase} onChange={(v) => setConfig({ passphrase: v })} hint="The one you set as APP_PASSPHRASE." />

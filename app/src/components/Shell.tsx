@@ -33,7 +33,7 @@ export function Header({ title, kicker, back }: { title: string; kicker?: string
             <Dialog.Title className="text-xl mb-1">More</Dialog.Title>
             <Dialog.Description className="text-muted mb-3">Tools you check now and then.</Dialog.Description>
             <ul className="m-0 p-0 list-none grid">
-              {([['/providers', Gauge, 'Providers', 'Quota and status'], ['/settings', Settings, 'Settings', 'Theme, motion, fonts'], ['/offline', WifiOff, 'Offline and storage', 'What is kept on this device'], ['/about', Info, 'About and licences', 'Credits for fonts and media']] as [string, typeof Gauge, string, string][]).map(([to, I, t, d]) => (
+              {([['/providers', Gauge, 'Providers', 'Quota and status'], ['/phone', Radio, 'Connection and self-test', 'Studio address, passphrase, older jobs'], ['/settings', Settings, 'Settings', 'Theme, motion, fonts'], ['/offline', WifiOff, 'Offline and storage', 'What is kept on this device'], ['/about', Info, 'About and licences', 'Credits for fonts and media']] as [string, typeof Gauge, string, string][]).map(([to, I, t, d]) => (
                 <li key={to}><button onClick={() => go(to)} className="w-full min-h-14 flex items-center gap-3 py-2 text-left bg-transparent border-0 border-b border-line cursor-pointer"><I size={22} aria-hidden /><span className="flex-1"><span className="block font-semibold">{t}</span><span className="block text-sm text-muted">{d}</span></span><ChevronRight size={18} className="text-muted" aria-hidden /></button></li>
               ))}
             </ul>

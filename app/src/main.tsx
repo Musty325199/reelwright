@@ -4,6 +4,7 @@ import { HashRouter, Routes, Route } from 'react-router-dom'
 import './styles/base.css'
 import Shell from './components/Shell'
 import * as S from './screens/Screens'
+import { FilmPage, Live, NewFilm, Packages, Projects } from './screens/Films'
 import { DevChecklist } from './screens/Dev'
 import Presets from './screens/Presets'
 import { lazy, Suspense } from 'react'
@@ -22,10 +23,11 @@ createRoot(document.getElementById('root')!).render(
     <HashRouter>
       <Routes>
         <Route element={<Shell />}>
-          <Route index element={<S.Projects />} />
-          <Route path="new" element={<S.NewVideo />} />
-          <Route path="live" element={<S.Live />} />
-          <Route path="packages" element={<S.Packages />} />
+          <Route index element={<Projects />} />
+          <Route path="new" element={<NewFilm />} />
+          <Route path="live" element={<Live />} />
+          <Route path="packages" element={<Packages />} />
+          <Route path="film" element={<FilmPage />} />
           <Route path="studio" element={<Presets />} />
           <Route path="project/topics" element={<Lazy><Topics /></Lazy>} />
           <Route path="project/research" element={<Lazy><Research /></Lazy>} />
