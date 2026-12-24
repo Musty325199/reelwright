@@ -13,7 +13,7 @@ import { type Adapter, type LlmIn, type LlmOut, ProviderError } from '../types'
 const oaiBody = (model: string, i: LlmIn) => JSON.stringify({ model, max_completion_tokens: i.maxTokens ?? 2048, messages: [...(i.system ? [{ role: 'system', content: i.system }] : []), { role: 'user', content: i.prompt }] })
 /** Groq: ask for JSON the way each model supports it (measured: without this, Groq models answered in markdown). gpt-oss: JSON Schema mode + low reasoning effort (reasoning tokens count against the 8K tokens/minute); others: JSON object mode. */
 const groqBody = (model: string, i: LlmIn) => { const b = JSON.parse(oaiBody(model, i)); const oss = /gpt-oss/.test(model)
-  if (oss) b.reasoning_effort = 'low'
+  if (oss) b.reasoning_effort = i.effort ?? 'low'
   if (i.jsonSchema) b.response_format = oss ? { type: 'json_schema', json_schema: { name: 'reply', schema: relaxSchema(i.jsonSchema) } } : { type: 'json_object' }
   return JSON.stringify(b) }
 const oaiParse = (model: string) => (j: any): LlmOut => ({ text: String(j.choices?.[0]?.message?.content ?? ''), model: j.model ?? model })
@@ -62,4 +62,6 @@ export const workersAi = httpAdapter<LlmIn, LlmOut>({
   parse: (j, _i, env) => { if (j.success === false) throw new ProviderError('server', `Workers AI: ${JSON.stringify(j.errors ?? []).slice(0, 200)}`); const r = j.result ?? {}; return { text: String(r.response ?? r.choices?.[0]?.message?.content ?? ''), model: env.WORKERS_AI_MODEL ?? CF_MODEL } },
   classify: (s, b) => (s === 403 && /5035|upgrade|paid/i.test(b) ? 'unavailable' : undefined),
 })
+/** Bigger Gemini models for the film studio's writing. Often busy (503), so each is its own provider and the next one takes over. Not in the default chain. */
+export const geminiModel = (id: string, model: string): Adapter<LlmIn, LlmOut> => { const as = (env: Record<string, string | undefined>) => ({ ...env, GEMINI_MODEL: model }) as never; return { ...gemini, id, label: `Gemini ${model}`, call: (i, ctx, signal) => gemini.call(i, { ...ctx, env: as(ctx.env as never) }, signal) } }
 export const LLM_CHAIN: Adapter[] = [gemini, groq, groq120, groqQwen, openrouter, workersAi]

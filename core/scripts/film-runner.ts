@@ -8,7 +8,7 @@
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, appendFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
-import { createRouter, MemoryStore, makeAsk, newCache, runResearch, filmStory, filmRewrite, filmApproveScript, filmFix, filmRender, filmBoardReady, filmDone, filmFail, filmIndex, ID_RE } from '../src'
+import { Router, DEFAULT_CHAINS, geminiModel, MemoryStore, makeAsk, newCache, runResearch, filmStory, filmRewrite, filmApproveScript, filmFix, filmRender, filmBoardReady, filmDone, filmFail, filmIndex, ID_RE } from '../src'
 const ROOT = resolve(process.env.JOBS_ROOT ?? '.'), now = () => new Date().toISOString()
 const fs = { read: async (p) => { const f = resolve(ROOT, p); return existsSync(f) ? readFileSync(f, 'utf8') : null }, write: async (p, t) => { const f = resolve(ROOT, p); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, t) } }
 const env = {}; for (const k of ['TAVILY_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'PIXABAY_API_KEY']) if (process.env[k]) env[k] = process.env[k]
@@ -17,9 +17,9 @@ const [cmd, id, a, b, c] = process.argv.slice(2); const out = (o) => { const t =
 if (cmd === 'index') { const d = resolve(ROOT, 'films'); const L = existsSync(d) ? readdirSync(d).filter((x) => ID_RE.test(x) && existsSync(resolve(d, x, 'film.json'))).map((x) => JSON.parse(readFileSync(resolve(d, x, 'film.json'), 'utf8'))) : []; mkdirSync(d, { recursive: true }); writeFileSync(resolve(d, 'index.json'), JSON.stringify({ films: filmIndex(L) }) + '\n'); console.log(`${L.length} films`); process.exit(0) }
 if (!id || !ID_RE.test(id)) { console.error('Bad film id.'); process.exit(2) }
 const J = (s) => { try { return JSON.parse(s || '{}') } catch { console.error('Not JSON.'); process.exit(2) } }
-const router = createRouter({ store: new MemoryStore(), ctx: { fetch: (i, o) => fetch(i, o), env, now: () => Date.now() }, onEvent: (e) => console.log('  [router]', mask(JSON.stringify(e)).slice(0, 200)) }); const cache = newCache(), ask0 = makeAsk(router, cache, { jobId: id, onRaw: (r) => console.log(`  [reply] ${r.key} ${r.provider} ok=${r.ok} ${r.ok ? '' : (r.errors ?? []).join('; ').slice(0, 200)}`) })
+const router = new Router({ ...DEFAULT_CHAINS, llm: [...DEFAULT_CHAINS.llm, geminiModel('gemini_38', 'gemini-3.8-flash'), geminiModel('gemini_37', 'gemini-3.7-flash'), geminiModel('gemini_35', 'gemini-3.5-flash')] }, { store: new MemoryStore(), ctx: { fetch: (i, o) => fetch(i, o), env, now: () => Date.now() }, onEvent: (e) => console.log('  [router]', mask(JSON.stringify(e)).slice(0, 200)) }); const cache = newCache(), ask0 = makeAsk(router, cache, { jobId: id, onRaw: (r) => console.log(`  [reply] ${r.key} ${r.provider} ok=${r.ok} ${r.ok ? '' : (r.errors ?? []).join('; ').slice(0, 200)}`) })
 // Groq's free models allow 8,000 tokens a minute, so calls are spaced instead of failing over to a weaker model
-let last = 0; const ask = async (k, s, i, o) => { const n = Date.now(), gap = Number(process.env.ASK_GAP_MS ?? 9000); if (n - last < gap) await new Promise((r) => setTimeout(r, gap - (n - last))); last = Date.now(); return ask0(k, s, i, o) }
+let last = 0; const ask = async (k, s, i, o) => { const n = Date.now(), gap = Number(process.env.ASK_GAP_MS ?? 14000); if (n - last < gap) await new Promise((r) => setTimeout(r, gap - (n - last))); last = Date.now(); return ask0(k, s, i, o) }
 const research = (topic) => runResearch(router, ask0, cache, { topic, maxSources: 9, jobId: id, spread: { providers: ['gemini', 'groq', 'groq_120b', 'groq_qwen'], weights: { gemini: 3 }, workers: { gemini: 2 }, gapMs: { groq: 35_000, groq_120b: 35_000, groq_qwen: 35_000 }, charsFor: { groq: 6000, groq_120b: 6000, groq_qwen: 6000 } } })
 const deps = { fs, now, ask, research, mask, log: (s) => console.log(mask(s)) }; const say = (f) => console.log(`film ${id}: ${f?.state} ${f?.stage}${f?.message ? ' - ' + f.message : ''}`)
 if (cmd === 'story') { const f = await filmStory(deps, id, J(a)); say(f); out({ ok: f.state === 'waiting' }) }
