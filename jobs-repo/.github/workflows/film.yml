@@ -32,12 +32,16 @@ jobs:
       list: ${{ steps.run.outputs.list }}
       parts: ${{ steps.run.outputs.parts }}
       seconds: ${{ steps.run.outputs.seconds }}
+      started: ${{ steps.t0.outputs.t }}
     steps:
+      - id: t0
+        run: echo "t=$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Check the inputs
         run: |
           [[ "$JOB_ID" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad id"; exit 2; }
           case "$STAGE" in story|rewrite|board|fix|render) ;; *) echo "Bad stage"; exit 2;; esac
       - uses: actions/checkout@v7
+        with: { ref: main }   # the newest record, not the one from when the run was queued
       - uses: actions/checkout@v7
         with: { repository: Musty325199/reelwright, ref: '${{ env.ENGINE_REF }}', path: engine }
       - run: cp engine/film/ci/save.sh /tmp/save.sh && chmod +x /tmp/save.sh
@@ -114,6 +118,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with: { ref: main }   # the newest record, not the one from when the run was queued
       - uses: actions/checkout@v7
         with: { repository: Musty325199/reelwright, ref: '${{ env.ENGINE_REF }}', path: engine }
       - run: cp engine/film/ci/save.sh /tmp/save.sh && chmod +x /tmp/save.sh
@@ -131,7 +136,7 @@ jobs:
           bash engine/film/ci/fetch.sh "$JOB_ID"
           bash engine/film/ci/join.sh "$JOB_ID" "${{ needs.think.outputs.parts }}" 2>&1 | tee "$RUNNER_TEMP/film.log"
           FILES=$(bash engine/film/ci/store.sh "$JOB_ID" video thumb1 thumb2 thumb3)
-          START=$(date -d "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)" +%s); MIN=$(( ( $(date +%s) - START + 30 ) / 60 ))
+          MIN=$(( ( $(date +%s) - ${{ needs.think.outputs.started }} + 45 ) / 60 ))
           cd engine/core && npx tsx scripts/film-runner.ts done "$JOB_ID" "$FILES" ../film/web/project/credits.txt "$MIN"
       - name: Say what went wrong
         if: failure() || needs.part.result != 'success'
