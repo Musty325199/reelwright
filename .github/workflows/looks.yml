@@ -1,0 +1,15 @@
+name: Approved looks
+# The drawings the owner approved must stay exactly as they are. Red here means the studio would draw something else.
+on:
+  push: { branches: [main], paths: ['film/web/**'] }
+  workflow_dispatch:
+jobs:
+  same:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd app && npm ci --ignore-scripts
+      - run: cd film/web && CHROME="$(which google-chrome || which chromium)" node tools/approved.mjs check
+      - run: cd film/web && CHROME="$(which google-chrome || which chromium)" node tools/captions-check.mjs

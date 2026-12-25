@@ -64,6 +64,7 @@ export const I2 = {
 };
 // things people hold: (x, y) is the closed hand
 export const H2 = {
+  call: (x, y) => { ctx.save(); ctx.translate(x - 2, y - 24); ctx.rotate(0.1); box(-11, -46, 23, 92, '#23283A', 9, 5); ctx.fillStyle = '#7FD6F7'; ctx.fillRect(-10, -34, 5, 66); ctx.restore(); }, // a phone at the ear, seen from its edge
   paper: (x, y) => { ctx.save(); ctx.translate(x + 8, y - 52); ctx.rotate(0.08); box(-52, -66, 108, 134, '#FFFDF4', 5, 5); for (let k = 0; k < 6; k++) ln(-38, -44 + k * 19, 40 - (k % 3) * 14, -44 + k * 19, 4.5, '#B9C6DC'); ctx.restore(); },
   phone: (x, y) => { ctx.save(); ctx.translate(x + 6, y - 26); ctx.rotate(0.1); box(-25, -50, 52, 96, '#23283A', 11, 5); rr(-18, -41, 38, 72, 4); ctx.fillStyle = '#7FD6F7'; ctx.fill(); ctx.restore(); },
   money: (x, y) => { for (const a of [-0.35, -0.05, 0.25]) { ctx.save(); ctx.translate(x + 4, y); ctx.rotate(a); box(-26, -92, 54, 92, '#7CC58B', 5, 5); dot(1, -48, 14, '#DDF3E0', 3.5); ctx.restore(); } },

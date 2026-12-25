@@ -3,30 +3,33 @@
  * A model reads the idea and picks from the fixed lists; plain rules decide when no model answers. What was picked is kept in the record, so the app can mark it.
  */
 import type { Ask } from './research'
-import { NARRATORS, type FilmInput, type FilmStyle } from './film'
-import { CAPTION_COLORS, FILM_CAPTIONS, type Captions, type MusicPick } from './look'
+import { DRAWN, NARRATORS, type Drawn, type FilmInput, type FilmStyle } from './film'
+import { FILM_CAPTIONS, type Captions, type MusicPick } from './look'
 import { MUSIC, MUSIC_MOODS } from './music'
-export const AUTO_FIELDS = ['truth', 'style', 'voice', 'captions', 'music'] as const
+export const AUTO_FIELDS = ['truth', 'style', 'drawn', 'voice', 'captions', 'music'] as const
 export type AutoField = (typeof AUTO_FIELDS)[number]
-export interface Picks { truth: FilmInput['truth']; style: FilmStyle; voice: string; captions: Captions; music: MusicPick; why: string }
+export interface Picks { truth: FilmInput['truth']; style: FilmStyle; drawn: Drawn; voice: string; captions: Captions; music: MusicPick; why: string }
 type Mood = (typeof MUSIC_MOODS)[number]
 export const VOICE_NOTES: Record<string, string> = { am_michael: 'US man, steady storyteller', am_fenrir: 'US man, intense', am_puck: 'US man, lively and light', am_echo: 'US man, plain and calm', am_onyx: 'US man, deep and dark', bm_george: 'British man, documentary', bm_fable: 'British man, storybook', bm_lewis: 'British man, grave', af_heart: 'US woman, warm', af_bella: 'US woman, bold', af_nicole: 'US woman, soft whisper', af_sarah: 'US woman, clear explainer', af_aoede: 'US woman, bright', bf_emma: 'British woman, elegant', bf_isabella: 'British woman, serious' }
 const CAP_NOTES = 'pop = bold white with one bright word (all-round Shorts), box = bright box behind the spoken word (facts, news), clean = calm small text (serious long videos), fill = words fill with colour (songs, lists), one = one huge word at a time (very fast hooks), comic = funny, type = typewriter paper (crime files, letters), glow = neon (night, tech, horror), marker = marker stroke (tips, school), plate = dark plate (busy photos)'
 const cut = (n: number, k: string) => { let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % n }
 /** Same mood, different video, different track: the idea itself decides which one, so a channel does not repeat one song. */
 export const trackFor = (mood: Mood, seed: string): string => { const L = MUSIC.filter((m) => m.mood === mood); return L[cut(L.length, seed)]?.id ?? 'auto' }
+/** Captions carry several colours by default. Only the neon design keeps one, and it follows the mood, so videos never all come out in the same colour. */
+export const hueFor = (style: Captions['style'], mood: Mood): Captions['color'] => (style !== 'glow' ? 'mix' : ({ dark: 'red', mystery: 'orange', tense: 'yellow', sad: 'pink', epic: 'orange', funny: 'yellow', upbeat: 'green' } as Partial<Record<Mood, Captions['color']>>)[mood] ?? 'yellow')
 /** The rules. First match wins. */
 export function rulePicks(idea: string, tone = ''): Picks {
   const t = `${idea} ${tone}`.toLowerCase(), h = (re: RegExp) => re.test(t), cap = (style: Captions['style'], color: Captions['color']): Captions => ({ style, color, place: 'low', size: 'normal' })
   const truth: FilmInput['truth'] = h(/\b(true story|real story|in (1[0-9]|20)\d\d|history of|who (was|were|invented)|disappearance of|case of|the fall of|collapse of|bankrupt|empire|world war|founder|unsolved|facts?)\b/) ? 'true' : h(/\b(why (you|people|we)|how to|signs|habits?|psychology|tips|ways to|stop doing|save money|explained|works?)\b/) ? 'advice' : 'story'
-  const P = (style: FilmStyle, voice: string, captions: Captions, mood: Mood): Picks => ({ truth, style, voice, captions, music: { track: trackFor(mood, idea), level: 'normal' }, why: '' })
-  if (h(/\b(funny|comedy|prank|silly|joke|awkward)\b/)) return P('stick', 'am_puck', cap('comic', 'yellow'), 'funny')
+  const drawn: Drawn = h(/\b(funny|comedy|prank|silly|joke|awkward|random facts?|did you know)\b/) ? 'doodle' : h(/\b(horror|scary|ghost|haunt\w*|creepy|murder|crime|killer|drama|betray\w*|cheat\w*|revenge|school|family|love|dating|relationship|heartbreak|marriage)\b/) ? 'cartoon' : truth === 'advice' ? 'modern' : 'classic'
+  const P = (style: FilmStyle, voice: string, captions: Captions, mood: Mood): Picks => ({ truth, style, drawn, voice, captions, music: { track: trackFor(mood, idea), level: 'normal' }, why: '' })
+  if (h(/\b(funny|comedy|prank|silly|joke|awkward)\b/)) return P('stick', 'am_puck', cap('comic', 'mix'), 'funny')
   if (h(/\b(horror|scary|ghost|haunt|creepy|demon|nightmare|monster)/)) return P('blocky', 'am_onyx', cap('glow', 'red'), 'dark')
-  if (h(/\b(murder|crime|killer|detective|missing|heist|robbery|fraud|scam|disappear)/)) return P(truth === 'true' ? 'real' : 'blocky', 'am_michael', cap(truth === 'true' ? 'box' : 'type', 'red'), 'mystery')
-  if (h(/\b(love|dating|relationship|heartbreak|marriage|ex)\b/)) return P('stick', 'af_heart', cap('pop', 'pink'), 'sad')
-  if (truth === 'true') return P('real', 'bm_george', cap('box', 'yellow'), h(/\b(war|empire|battle|king|warrior)/) ? 'epic' : 'mystery')
-  if (truth === 'advice') return P('stick', 'af_sarah', cap('pop', 'green'), 'upbeat')
-  return P('blocky', 'am_michael', cap('pop', 'yellow'), 'tense')
+  if (h(/\b(murder|crime|killer|detective|missing|heist|robbery|fraud|scam|disappear)/)) return P(truth === 'true' ? 'real' : 'blocky', 'am_michael', cap(truth === 'true' ? 'box' : 'type', 'mix'), 'mystery')
+  if (h(/\b(love|dating|relationship|heartbreak|marriage|ex)\b/)) return P('stick', 'af_heart', cap('pop', 'mix'), 'sad')
+  if (truth === 'true') return P('real', 'bm_george', cap('box', 'mix'), h(/\b(war|empire|battle|king|warrior)/) ? 'epic' : 'mystery')
+  if (truth === 'advice') return P('stick', 'af_sarah', cap('pop', 'mix'), 'upbeat')
+  return P('blocky', 'am_michael', cap('pop', 'mix'), 'tense')
 }
 /** Decides whatever is still open. `lean` is what a found topic already settled. */
 export async function pickFor(ask: Ask, input: FilmInput, key = 'pick'): Promise<{ input: FilmInput; picks: Picks }> {
@@ -36,14 +39,14 @@ export async function pickFor(ask: Ask, input: FilmInput, key = 'pick'): Promise
 Choose one value for each:
 truth: true (it says real people, places or events; every fact will be searched and checked) | story (invented) | advice (psychology, money, habits, how things work)
 style: stick (drawn stickman scenes: comedy, psychology, relationships, advice, simple stories) | blocky (blocky 3D characters and sets: drama, horror, action, invented stories with places to walk through) | real (real photos and clips: true events, history, places, companies, nature, science)
+drawn (how the stickman people look, used when style is stick): classic (dressed cartoon people with big round eyes: general stories) | modern (clean white faces, small eyes, caps, hoodies and sneakers: psychology, habits, money, self improvement) | cartoon (messy hair, strong eyebrows, open jackets, cargo trousers: drama, relationships, family, crime, emotion) | doodle (loud cartoon stickmen with big overlapping eyes, wide mouths, black arms and legs: comedy, pranks, chaos, quick facts, silly what-ifs)
 voice: ${NARRATORS.map((v) => `${v} (${VOICE_NOTES[v]})`).join(', ')}
 captions: ${CAP_NOTES}
-color: ${CAPTION_COLORS.join(', ')} (the highlight colour that fits the feeling)
 music: ${MUSIC_MOODS.join(', ')}
 why: one short plain sentence, under 20 words, saying why this look, voice and music fit this video. No code names.`, maxTokens: 400 }, { prefer: ['groq_120b', 'gemini', 'groq', 'gemini_35', 'gemini_3f'] })
     const one = <T extends string>(v: unknown, of: readonly T[], d: T): T => { const n = String(v ?? '').toLowerCase().trim(); return of.includes(n as T) ? (n as T) : d }
-    const mood = one<Mood>(r.music, MUSIC_MOODS, MUSIC.find((m) => m.id === rule.music.track)?.mood ?? 'mystery')
-    p = { truth: one(r.truth, ['true', 'story', 'advice'] as const, rule.truth), style: one<FilmStyle>(r.style, ['stick', 'blocky', 'real'], rule.style), voice: one<string>(r.voice, NARRATORS, rule.voice), captions: { ...rule.captions, style: one(r.captions, FILM_CAPTIONS.filter((c) => c !== 'none' && c !== 'auto'), rule.captions.style), color: one(r.color, CAPTION_COLORS, rule.captions.color) }, music: { track: trackFor(mood, input.idea), level: 'normal' }, why: String(r.why ?? '').replace(/[a-z]{2}_[a-z]+/g, 'this voice').replace(/\s+/g, ' ').trim().slice(0, 160) }
+    const mood = one<Mood>(r.music, MUSIC_MOODS, MUSIC.find((m) => m.id === rule.music.track)?.mood ?? 'mystery'), capStyle = one(r.captions, FILM_CAPTIONS.filter((c) => c !== 'none' && c !== 'auto'), rule.captions.style)
+    p = { truth: one(r.truth, ['true', 'story', 'advice'] as const, rule.truth), style: one<FilmStyle>(r.style, ['stick', 'blocky', 'real'], rule.style), drawn: one<Drawn>(r.drawn, DRAWN, rule.drawn), voice: one<string>(r.voice, NARRATORS, rule.voice), captions: { ...rule.captions, style: capStyle, color: hueFor(capStyle, mood) }, music: { track: trackFor(mood, input.idea), level: 'normal' }, why: String(r.why ?? '').replace(/[a-z]{2}_[a-z]+/g, 'this voice').replace(/\s+/g, ' ').trim().slice(0, 160) }
   } catch { /* the rules stand */ }
   const got = Object.fromEntries(open.map((f) => [f, p[f]])) as Partial<Pick<FilmInput, AutoField>>; const { auto: _, ...rest } = input
   return { input: { ...rest, ...got }, picks: p }

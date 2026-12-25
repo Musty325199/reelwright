@@ -57,7 +57,7 @@ export const SCHEMAS = {
       } } } },
   },
   /** Film studio (src/film.ts). Loose on purpose: normaliseStory / normaliseScenes check every value and repair what a free model gets wrong. */
-  filmPick: { type: 'object', required: ['truth', 'style', 'voice', 'captions', 'music'], properties: { truth: { type: 'string' }, style: { type: 'string' }, voice: { type: 'string' }, captions: { type: 'string' }, color: { type: 'string' }, music: { type: 'string' }, why: { type: 'string' } } },
+  filmPick: { type: 'object', required: ['truth', 'style', 'voice', 'captions', 'music'], properties: { truth: { type: 'string' }, style: { type: 'string' }, drawn: { type: 'string' }, voice: { type: 'string' }, captions: { type: 'string' }, color: { type: 'string' }, music: { type: 'string' }, why: { type: 'string' } } },
   topicQueries: { type: 'object', required: ['queries'], properties: { queries: { type: 'array', minItems: 1, items: { type: 'string' } } } },
   topicCases: { type: 'object', required: ['topics'], properties: { topics: { type: 'array', minItems: 1, items: { type: 'object', required: ['about', 'from'], properties: { about: { type: 'string' }, from: { type: 'array', items: { type: 'integer' } } } } } } },
   topicFit: { type: 'object', required: ['videos'], properties: { videos: { type: 'array', minItems: 1, items: { type: 'object', required: ['i', 'fits'], properties: { i: { type: 'integer' }, fits: { type: 'boolean' }, about: { type: 'string' } } } } } },

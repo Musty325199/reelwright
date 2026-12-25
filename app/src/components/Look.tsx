@@ -1,10 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Check, ChevronsUpDown, Mic, Pause, Play, Square, Trash2 } from 'lucide-react'
-import { CAPTION_COLORS, CAPTION_HEX, FILM_CAPTIONS, MUSIC, MUSIC_MOODS, NARRATORS, type Captions, type MusicPick, type Upload } from '@core'
+import { CAPTION_COLORS, CAPTION_HEX, FILM_CAPTIONS, MUSIC, MUSIC_MOODS, NARRATORS, type Captions, type Drawn, type MusicPick, type Upload } from '@core'
 import { FileButton, Segmented, Sheet } from './controls'
 import { api, apiFile, upload } from '../lib/phone'
 
 const G = 'grid grid-cols-[minmax(0,1fr)]', B = import.meta.env.BASE_URL
+const DRAWINGS: { value: Drawn; label: string; sub: string }[] = [{ value: 'classic', label: 'Classic', sub: 'Any story' }, { value: 'modern', label: 'Modern', sub: 'Psychology, habits, money' }, { value: 'cartoon', label: 'Detailed cartoon', sub: 'Drama, love, family, crime' }, { value: 'doodle', label: 'Doodle', sub: 'Funny videos, quick facts' }]
+/** how the 2D people are drawn; a picture of each */
+export function DrawnPicker({ auto, value, rec, onChange }: { auto?: boolean; value: Drawn | 'auto'; rec?: Drawn; onChange: (v: Drawn | 'auto') => void }) {
+  const lid = useId(); return (<div className="grid gap-2"><span className="font-semibold" id={lid}>Drawing style</span>
+    {auto && <button type="button" aria-pressed={value === 'auto'} className={`btn w-full ${value === 'auto' ? 'accent' : 'quiet'}`} onClick={() => onChange('auto')}>Recommended for this video</button>}
+    <div role="group" aria-labelledby={lid} className="grid grid-cols-2 gap-3">{DRAWINGS.map((o) => { const on = value === o.value; return (
+      <button key={o.value} type="button" aria-pressed={on} onClick={() => onChange(o.value)} className="card p-2 grid gap-1 text-left content-start text-inherit cursor-pointer" style={on ? { outline: '3px solid var(--c-accent)', outlineOffset: '-1px' } : undefined}>
+        <img src={`${B}looks/${o.value}.webp`} alt="" width={480} height={360} className="block w-full h-auto rounded-[8px]" /><span className="font-semibold break-words flex items-center gap-1">{on && <Check size={16} aria-hidden />}{o.label}</span><span className="text-sm text-muted break-words">{o.value === rec ? 'Recommended' : o.sub}</span></button>) })}</div></div>)
+}
 /* One sound at a time, app-wide. */
 let live: { a: HTMLAudioElement; off: () => void } | null = null
 const hush = () => { live?.a.pause(); live?.off(); live = null }
@@ -37,15 +46,15 @@ export function VoicePicker({ value, onChange, auto, rec }: { value: string; onC
 }
 
 const CAP: Record<Captions['style'], string> = { auto: 'Studio choice', pop: 'Pop', box: 'Box', clean: 'Clean', fill: 'Karaoke fill', one: 'One big word', comic: 'Comic', type: 'Typewriter', glow: 'Neon glow', marker: 'Marker', plate: 'Dark plate', none: 'No captions' }
-export const CAPTIONS0: Captions = { style: 'auto', color: 'yellow', place: 'low', size: 'normal' }
+export const CAPTIONS0: Captions = { style: 'auto', color: 'mix', place: 'low', size: 'normal' }
 export const MUSIC0: MusicPick = { track: 'auto', level: 'normal' }
 export function CaptionPicker({ value, onChange, auto, rec }: { value?: Captions; onChange: (v: Captions | undefined) => void; auto?: boolean; rec?: Captions }) {
   const isAuto = auto && !value, v = value ?? CAPTIONS0, tuned = v.style !== 'auto' && v.style !== 'none', hue = tuned && !['clean', 'type'].includes(v.style)
-  return (<Field label="Captions" value={isAuto ? 'Recommended' : `${CAP[v.style]}${hue ? `, ${v.color}` : ''}${rec && rec.style === v.style ? ' (recommended)' : ''}`} title="Caption style">{(close) => <div className={`${G} gap-4`}>
+  return (<Field label="Captions" value={isAuto ? 'Recommended' : `${CAP[v.style]}${hue ? `, ${v.color === 'mix' ? 'mixed colours' : v.color}` : ''}${rec && rec.style === v.style ? ' (recommended)' : ''}`} title="Caption style">{(close) => <div className={`${G} gap-4`}>
     {auto && <ul className="m-0 p-0 list-none"><Choice on={!!isAuto} title="Recommended" sub="The studio picks the design and colour that fit this video" onPick={() => { onChange(undefined); close() }} /></ul>}
     <ul className="m-0 p-0 list-none grid grid-cols-2 gap-3">{FILM_CAPTIONS.filter((s) => s !== 'auto' || (v.style === 'auto' && !isAuto)).map((s) => <li key={s}><button type="button" aria-pressed={!isAuto && s === v.style} onClick={() => onChange({ ...(rec?.style === s ? rec : v), style: s })} className={`w-full p-0 bg-transparent border-0 text-left text-inherit cursor-pointer grid gap-1 rounded-[10px] ${!isAuto && s === v.style ? 'outline outline-3 outline-offset-2 outline-[var(--c-accent)]' : ''}`}>
       {s === 'none' ? <span className="grid place-items-center w-full aspect-[432/184] rounded-[10px] bg-surface2 text-muted">Off</span> : <img src={`${B}captions/${s}.webp`} alt="" loading="lazy" className="block w-full aspect-[432/184] object-cover rounded-[10px] bg-surface2" />}<span className="text-sm font-semibold px-1 pb-1 flex flex-wrap items-center gap-1">{CAP[s]}{rec?.style === s && <Rec />}</span></button></li>)}</ul>
-    {hue && <div className="grid gap-2"><span className="font-semibold">Highlight colour</span><div className="flex flex-wrap gap-2">{CAPTION_COLORS.map((c) => <button key={c} type="button" aria-label={c} aria-pressed={c === v.color} onClick={() => onChange({ ...v, color: c })} className={`h-11 w-11 rounded-full cursor-pointer border-2 border-solid border-[var(--c-linestrong)] ${c === v.color ? 'outline outline-3 outline-offset-2 outline-[var(--c-accent)]' : ''}`} style={{ background: CAPTION_HEX[c] }} />)}</div></div>}
+    {hue && <div className="grid gap-2"><span className="font-semibold">Highlight colour</span><div className="flex flex-wrap gap-2">{CAPTION_COLORS.map((c) => <button key={c} type="button" aria-label={c === 'mix' ? 'Mixed colours' : c} aria-pressed={c === v.color} onClick={() => onChange({ ...v, color: c })} className={`h-11 w-11 rounded-full cursor-pointer border-2 border-solid border-[var(--c-linestrong)] ${c === v.color ? 'outline outline-3 outline-offset-2 outline-[var(--c-accent)]' : ''}`} style={{ background: CAPTION_HEX[c] }} />)}</div>{v.color === 'mix' && <span className="text-sm text-muted">Mixed: the colour changes as he speaks. Danger is red, money is green, love is pink.</span>}</div>}
     {tuned && <><div className="grid gap-2"><span className="font-semibold">Size</span><Segmented label="Caption size" value={v.size} onChange={(size) => onChange({ ...v, size })} options={[{ value: 'small', label: 'Small' }, { value: 'normal', label: 'Normal' }, { value: 'big', label: 'Big' }]} /></div>
       <div className="grid gap-2"><span className="font-semibold">Position</span><Segmented label="Caption position" value={v.place} onChange={(place) => onChange({ ...v, place })} options={[{ value: 'low', label: 'Low' }, { value: 'middle', label: 'Middle' }]} /></div></>}
     <button type="button" className="btn accent w-full" onClick={close}>Use this</button></div>}</Field>)

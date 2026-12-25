@@ -2,7 +2,7 @@ import { toTop } from '../lib/scroll'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, Copy, Download, Loader2, Play, Square, Trash2, Volume2 } from 'lucide-react'
-import { FILM_ROLES, checkFilmInput, type Captions, type FilmInput, type MusicPick, type TopicIdea, type Upload } from '@core'
+import { FILM_ROLES, checkFilmInput, type Captions, type Drawn, type FilmInput, type MusicPick, type TopicIdea, type Upload } from '@core'
 import { Header, Page } from '../components/Shell'
 import { EmptyState, ErrorState, SkeletonRows } from '../components/States'
 import { Chip, Disclosure } from '../components/Facts'
@@ -11,7 +11,7 @@ import { api, apiImage, isConfigured, useConfig } from '../lib/phone'
 import { addFresh, STYLE_NAME, useFilm, useFilms, type Film, type FilmRow } from '../lib/films'
 import { Connect } from './Phone'
 import { FindTopic } from './FindTopic'
-import { CAPTIONS0, CaptionPicker, MUSIC0, MusicPicker, OwnVoice, VoicePicker } from '../components/Look'
+import { CAPTIONS0, CaptionPicker, DrawnPicker, MUSIC0, MusicPicker, OwnVoice, VoicePicker } from '../components/Look'
 
 const G = 'grid grid-cols-[minmax(0,1fr)]'
 const time = (s?: number) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '')
@@ -39,11 +39,11 @@ export const Projects = () => <List kicker="Reelwright" title="Projects" pick={(
 export const Live = () => <List kicker="Happening now" title="Live" pick={(f) => f.state !== 'done'} empty={<EmptyState art="slate" title="Nothing is running" body="Videos being made, and videos waiting for you, show here." action={start} />} />
 export const Packages = () => <List kicker="Finished" title="Packages" pick={(f) => f.state === 'done'} empty={<EmptyState art="reel" title="No finished videos yet" body="Each finished video lands here with thumbnails, title, description, tags and pinned comment." action={start} />} />
 
-const DRAFT = 'rw.film.draft2'; type Draft = { from: 'find' | 'mine'; idea: string; format: 'short' | 'long'; minutes: string; style: FilmInput['style'] | 'auto'; truth: FilmInput['truth'] | 'auto'; voice: string; channel: string; tone: string; role: string; skin: string; lines: string; captions?: Captions; music?: MusicPick; recording?: Upload }
-const EMPTY: Draft = { from: 'find', idea: '', format: 'short', minutes: '6', style: 'auto', truth: 'auto', voice: 'auto', channel: '', tone: '', role: 'auto', skin: 'auto', lines: '' }
+const DRAFT = 'rw.film.draft2'; type Draft = { from: 'find' | 'mine'; idea: string; format: 'short' | 'long'; minutes: string; style: FilmInput['style'] | 'auto'; drawn: Drawn | 'auto'; truth: FilmInput['truth'] | 'auto'; voice: string; channel: string; tone: string; role: string; skin: string; lines: string; captions?: Captions; music?: MusicPick; recording?: Upload }
+const EMPTY: Draft = { from: 'find', idea: '', format: 'short', minutes: '6', style: 'auto', drawn: 'auto', truth: 'auto', voice: 'auto', channel: '', tone: '', role: 'auto', skin: 'auto', lines: '' }
 /** "Recommended" everywhere; he can still change each one */
-const FRESH: Partial<Draft> = { style: 'auto', truth: 'auto', voice: 'auto', captions: undefined, music: undefined, role: 'auto', skin: 'auto', lines: '', recording: undefined }
-const STYLES: { value: FilmInput['style']; label: string; sub: string }[] = [{ value: 'stick', label: 'Stickman', sub: 'Dressed stick characters in drawn places. Fastest.' }, { value: 'blocky', label: 'Blocky 3D', sub: '3D characters and sets. Slowest to make.' }, { value: 'real', label: 'Real images', sub: 'Free stock photos and clips with depth and film look.' }]
+const FRESH: Partial<Draft> = { style: 'auto', drawn: 'auto', truth: 'auto', voice: 'auto', captions: undefined, music: undefined, role: 'auto', skin: 'auto', lines: '', recording: undefined }
+const STYLES: { value: FilmInput['style']; label: string; sub: string }[] = [{ value: 'stick', label: 'Stickman', sub: 'Drawn 2D people in four styles. Fastest.' }, { value: 'blocky', label: 'Blocky 3D', sub: '3D characters and sets. Slowest to make.' }, { value: 'real', label: 'Real images', sub: 'Free stock photos and clips with depth and film look.' }]
 export function NewFilm() {
   const cfg = useConfig(); const nav = useNavigate(); const [params] = useSearchParams(); const [d, setD] = useState<Draft>(() => { try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(DRAFT) ?? '{}'), ...FRESH, idea: params.get('topic') ?? '', ...(params.get('topic') ? { from: 'mine' as const } : {}) } } catch { return EMPTY } })
   const set = (p: Partial<Draft>) => setD((x) => { const n = { ...x, ...p }; try { localStorage.setItem(DRAFT, JSON.stringify(n)) } catch { /* fine */ } return n }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
@@ -67,6 +67,7 @@ export function NewFilm() {
         <div className={`${G} gap-5 pt-3`}>
       <RadioCards label="What kind of video?" cols={1} value={d.truth} onChange={(truth) => set({ truth })} options={[{ value: 'auto', label: 'Recommended', sub: 'The studio decides from your idea' }, { value: 'story', label: 'Made-up story', sub: 'Drama, horror, comedy, mystery, moral stories' }, { value: 'true', label: 'True story or facts', sub: 'It searches the web first and only uses facts it finds. You see the sources.' }, { value: 'advice', label: 'Explainer or advice', sub: 'Psychology, money, habits, how things work' }]} />
       <RadioCards label="Look" cols={1} value={d.style} onChange={(style) => set({ style })} options={[{ value: 'auto', label: 'Recommended', sub: 'The studio picks what fits this video best' }, ...STYLES]} />
+      {(d.style === 'stick' || d.style === 'auto') && <DrawnPicker auto value={d.drawn} onChange={(drawn) => set({ drawn, ...(drawn !== 'auto' ? { style: 'stick' } : {}) })} />}
       {!d.recording && <VoicePicker auto value={d.voice} onChange={(voice) => set({ voice })} />}
       <CaptionPicker auto value={d.captions} onChange={(captions) => set({ captions })} />
       <MusicPicker auto value={d.music} onChange={(music) => set({ music })} />
@@ -75,7 +76,7 @@ export function NewFilm() {
           {d.style !== 'real' && <Picker label="Main character" value={d.role} onChange={(role) => set({ role })} options={[{ value: 'auto', label: 'Let it choose' }, ...FILM_ROLES.map((r) => ({ value: r as string, label: cap(r) }))]} />}
           {d.style !== 'real' && d.role !== 'auto' && <Picker label="Skin" value={d.skin} onChange={(skin) => set({ skin })} options={['auto', 'light', 'tan', 'brown', 'dark'].map((r) => ({ value: r, label: r === 'auto' ? 'Let it choose' : cap(r) }))} />}
           <OwnVoice value={d.recording} onChange={(recording) => set({ recording })} hint="Already recorded the whole video? It writes down what you said and builds the scenes around your voice." />
-          <TextArea label="I already have a script" optional value={d.lines} onChange={(lines) => set({ lines })} rows={5} placeholder={'NARRATOR: He opened the door.\nADA: Who is there?'} hint="Paste it and it is used word for word. Start a line with a name to give it a voice." />
+          <TextArea label="I already have a script" optional value={d.lines} onChange={(lines) => set({ lines })} rows={5} placeholder={'NARRATOR: He opened the door.\nADA: Who is there?'} hint="Paste it and it is used word for word. Start a line with a name to give it a voice. Unusual name? Write MAYA (woman): or SAM (man): once." />
         </div>
       </Disclosure>
       </>}
@@ -103,7 +104,7 @@ function WriterWait({ film, step, busy }: { film: Film; step: (b: Record<string,
     <div className="flex gap-2 flex-wrap"><button type="button" className="btn" disabled={busy} onClick={() => void step({ step: 'resume' })}>Try now</button><Link to={`/new?topic=${encodeURIComponent(film.input?.idea ?? '')}`} className="btn quiet no-underline">Use my own script</Link></div></section>)
 }
 function ScriptStep({ film, step, busy }: { film: Film; step: (b: Record<string, unknown>) => Promise<boolean>; busy: boolean }) {
-  const [own, setOwn] = useState<Upload | undefined>(film.input?.recording); const [style, setStyle] = useState<FilmInput['style']>(film.input?.style ?? 'stick'); const [voice, setVoice] = useState(film.input?.voice ?? 'am_michael'); const { look, fields } = useLook(film); const rec = film.picks
+  const [own, setOwn] = useState<Upload | undefined>(film.input?.recording); const [style, setStyle] = useState<FilmInput['style']>(film.input?.style ?? 'stick'); const [drawn, setDrawn] = useState<Drawn>(film.input?.drawn ?? 'classic'); const [voice, setVoice] = useState(film.input?.voice ?? 'am_michael'); const { look, fields } = useLook(film); const rec = film.picks
   const s = film.story!; const [text, setText] = useState(s.text); const [note, setNote] = useState(''); useEffect(() => setText(s.text), [s.hash]) // eslint-disable-line react-hooks/exhaustive-deps
   const lines = text.split('\n').filter((l) => l.trim()).length, words = text.replace(/^[A-Za-z0-9 ]+:/gm, '').trim().split(/\s+/).filter(Boolean).length, edited = text.trim() !== s.text
   return (<section className={`${G} gap-4`} aria-label="Script">
@@ -113,8 +114,9 @@ function ScriptStep({ film, step, busy }: { film: Film; step: (b: Record<string,
     <OwnVoice value={own} onChange={setOwn} hint="Read this script out loud. Pauses and small slips are fine: it finds every word and cuts the scenes and captions to your voice." />
     <section className={`${G} gap-4`} aria-label="Look and sound"><div><h2 className="text-xl m-0">Look and sound</h2>{rec?.why && <p className="m-0 text-muted">{rec.why}</p>}</div>
       <RadioCards label="Look" cols={1} value={style} onChange={setStyle} options={STYLES.map((o) => (o.value === rec?.style ? { ...o, label: `${o.label} (recommended)` } : o))} />
+      {style === 'stick' && <DrawnPicker value={drawn} rec={rec?.drawn} onChange={(v) => v !== 'auto' && setDrawn(v)} />}
       {!own && <VoicePicker value={voice} rec={rec?.voice} onChange={setVoice} />}{fields}</section>
-    <button type="button" className="btn accent w-full" disabled={busy} onClick={() => void step({ step: 'board', hash: s.hash, text, recording: own ?? null, style, voice, look })}>{edited ? 'Approve my version' : 'Approve the script'}</button>
+    <button type="button" className="btn accent w-full" disabled={busy} onClick={() => void step({ step: 'board', hash: s.hash, text, recording: own ?? null, style, drawn, voice, look })}>{edited ? 'Approve my version' : 'Approve the script'}</button>
     <div className={`card p-3 ${G} gap-3`}><TextField label="Or ask for a change" value={note} onChange={setNote} placeholder="Make the ending darker" /><button type="button" className="btn quiet justify-self-start" disabled={busy || !note.trim()} onClick={() => void step({ step: 'rewrite', note }).then((ok) => { if (ok) setNote('') })}>Rewrite it</button></div>
     {!!film.facts?.length && <Disclosure label="Facts it used" count={film.facts.length}><ul className="m-0 pl-5 grid gap-2 pt-2">{film.facts.map((f) => <li key={f.claim} className="text-sm break-words">{f.claim} {f.url && <a href={f.url} target="_blank" rel="noreferrer">{new URL(f.url).hostname.replace('www.', '')}</a>}{f.status === 'single_source' && <span className="text-muted"> (one source)</span>}</li>)}</ul></Disclosure>}
     {!!s.hooks.length && <Disclosure label="Other first lines" count={s.hooks.length}><ul className="m-0 pl-5 grid gap-1 pt-2">{s.hooks.map((h) => <li key={h}>{h}</li>)}</ul></Disclosure>}

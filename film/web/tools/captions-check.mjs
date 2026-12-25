@@ -1,0 +1,10 @@
+// Draws every caption design, in mixed and in one colour, on a tiny two-line film. Fails when any of them cannot be drawn. It writes to film/web/project.
+import fs from 'node:fs'; import path from 'node:path'; import { spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url'
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), P = path.join(ROOT, 'project'); fs.mkdirSync(P, { recursive: true }); const w = (f, o) => fs.writeFileSync(path.join(P, f), JSON.stringify(o))
+const say = [['He', 'lost', 'the', '$5,000.'], ['Maya', 'loved', "Tom's", 'money!']], words = say.flatMap((l, line) => l.map((x, k) => ({ w: x, line, s: line * 1.6 + k * 0.4 + 0.02, e: line * 1.6 + (k + 1) * 0.4 })))
+w('lines.json', { duration: 3.2, lines: say.map((l, i) => ({ i, who: i ? 'MAYA' : 'N', text: l.join(' '), start: i * 1.6 + 0.02, end: i * 1.6 + 1.58 })) }); w('words.json', words); w('mouth.json', {})
+const styles = ['auto', 'pop', 'box', 'clean', 'fill', 'one', 'comic', 'type', 'glow', 'marker', 'plate', 'none']; let bad = 0
+for (const style of styles) for (const color of ['mix', 'green']) { if (color === 'green' && ['auto', 'none', 'clean', 'type'].includes(style)) continue
+  w('storyboard.json', { style: 'stick', drawn: 'modern', format: '9:16', cast: [{ id: 'MAYA', role: 'woman', skin: 'dark', hair: 'black' }], scenes: [0, 1].map((line) => ({ line, place: 'kitchen', camera: 'medium', move: 'push_in', time: 'day', people: [{ who: 'MAYA', at: 'center', pose: 'explain', feel: 'happy' }], show: [] })), captions: { style, color, place: 'low', size: 'normal' } })
+  const r = spawnSync('node', [path.join(ROOT, 'tools/capture.mjs'), 'frames', process.argv[2] ? path.join(process.argv[2], `${style}-${color}`) : 'project/capcheck', '0.6,1.4,2.2,3.0'], { cwd: ROOT, encoding: 'utf8', timeout: 60000 }), ok = r.status === 0 && !/Error/.test(r.stderr); if (!ok) bad++; console.log(ok ? 'draws ' : 'BROKEN', style, color, ok ? '' : (r.stderr || r.stdout).match(/\w*Error[^\n]*/)?.[0] ?? '') }
+process.exit(bad ? 1 : 0)

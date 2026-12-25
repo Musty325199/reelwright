@@ -9,7 +9,7 @@ import { ID_RE } from './jobs'
 import { AUTO_FIELDS, pickFor, rulePicks, type AutoField, type Picks } from './pick'
 import { checkLook, checkUpload, withCredit, type Upload } from './look'
 import { WaitForBest } from './strong'
-import { polishStory, changeScenes, linesText, parseEdited, planBoard, storyHash, storyProblems, storySeconds, unsourced, writePack, writeStory, FILM_ROLES, NARRATORS, type CastMember, type FilmInput, type FilmPack, type FilmStory, type Storyboard, type StoryVerdict } from './film'
+import { isDrawn, polishStory, changeScenes, linesText, parseEdited, planBoard, storyHash, storyProblems, storySeconds, unsourced, writePack, writeStory, FILM_ROLES, NARRATORS, type CastMember, type FilmInput, type FilmPack, type FilmStory, type Storyboard, type StoryVerdict } from './film'
 
 export type FilmState = 'running' | 'waiting' | 'paused' | 'done' | 'failed'
 export type FilmStage = 'story' | 'board' | 'render'
@@ -37,7 +37,7 @@ export function checkFilmInput(raw: unknown): { ok: true; input: FilmInput } | {
   const rec = checkUpload(o.recording); const idea = s(o.idea, 600) || (rec ? `My recording: ${rec.name.replace(/\.[a-z0-9]{2,4}$/i, '')}` : ''); if (idea.length < 4) return { ok: false, message: 'Say what the video is about.' }
   const auto = AUTO_FIELDS.filter((f) => (Array.isArray(o.auto) && o.auto.includes(f)) || o[f] === 'auto'); if (auto.length) { const p = rulePicks(idea, s(o.tone, 120)); for (const f of auto as AutoField[]) o[f] = p[f] }
   if (!['short', 'long'].includes(o.format) || !['stick', 'blocky', 'real'].includes(o.style) || !['true', 'story', 'advice'].includes(o.truth)) return { ok: false, message: 'Choose the length, the look and the kind of video.' }
-  const input: FilmInput = { idea, format: o.format, style: o.style, truth: o.truth, minutes: o.format === 'long' ? Math.min(12, Math.max(3, Math.round(Number(o.minutes) || 6))) : undefined, channel: s(o.channel, 60) || undefined, tone: s(o.tone, 120) || undefined, voice: (NARRATORS as readonly string[]).includes(o.voice) ? o.voice : 'am_michael', lines: s(o.lines, 16_000) || undefined, ...checkLook(o), ...(rec ? { recording: rec } : {}), ...(auto.length ? { auto } : {}) }
+  const input: FilmInput = { idea, format: o.format, style: o.style, ...(isDrawn(o.drawn) ? { drawn: o.drawn } : {}), truth: o.truth, minutes: o.format === 'long' ? Math.min(12, Math.max(3, Math.round(Number(o.minutes) || 6))) : undefined, channel: s(o.channel, 60) || undefined, tone: s(o.tone, 120) || undefined, voice: (NARRATORS as readonly string[]).includes(o.voice) ? o.voice : 'am_michael', lines: s(o.lines, 16_000) || undefined, ...checkLook(o), ...(rec ? { recording: rec } : {}), ...(auto.length ? { auto } : {}) }
   const h = o.hero ?? {}; const role = (FILM_ROLES as readonly string[]).includes(h.role) ? h.role : undefined; if (role) input.hero = { role, skin: ['light', 'tan', 'brown', 'dark'].includes(h.skin) ? h.skin : undefined, hair: ['black', 'brown', 'blonde', 'red', 'grey', 'white'].includes(h.hair) ? h.hair : undefined }
   return { ok: true, input }
 }
@@ -92,12 +92,12 @@ async function write(d: FilmDeps, r: FilmRecord, todo: { note?: string; key: str
   }
 }
 /** Script approval. The hash proves the owner saw this version; `text` is the version with their own edits, and that is what gets made. */
-export async function filmApproveScript(d: FilmDeps, id: string, a: { hash?: string; text?: string; recording?: unknown; look?: unknown; style?: unknown; voice?: unknown }): Promise<{ ok: boolean; film: FilmRecord | null; message?: string }> {
+export async function filmApproveScript(d: FilmDeps, id: string, a: { hash?: string; text?: string; recording?: unknown; look?: unknown; style?: unknown; drawn?: unknown; voice?: unknown }): Promise<{ ok: boolean; film: FilmRecord | null; message?: string }> {
   let r = await loadFilm(d.fs, id); if (!r?.story) return { ok: false, film: null, message: 'No such script.' }; if (!['waiting', 'failed', 'paused'].includes(r.state)) return { ok: false, film: r, message: 'This script is not waiting for approval.' }
   if (a.hash !== r.story.hash) return { ok: false, film: await saveFilm(d.fs, d.now, r, { message: 'The script changed since you opened it. Read it again, then approve.' }), message: 'hash' }
   let story = r.story; if (a.text && a.text.trim() !== story.text) { const lines = parseEdited(a.text, story.cast); if (lines.length < 2) return { ok: false, film: await saveFilm(d.fs, d.now, r, { message: 'The edited script is empty, so nothing was approved.' }), message: 'empty' }; story = await storyOf({ ...story, lines }, r.input, r.facts?.map((f) => f.claim) ?? []) }
   if (a.recording === null) { const { recording: _, ...rest } = r.input; r = { ...r, input: rest } } else if (checkUpload(a.recording)) r = { ...r, input: { ...r.input, recording: checkUpload(a.recording) as Upload } }
-  r = { ...r, input: { ...r.input, ...checkLook(a.look), ...(['stick', 'blocky', 'real'].includes(a.style as string) ? { style: a.style as FilmInput['style'] } : {}), ...((NARRATORS as readonly string[]).includes(a.voice as string) ? { voice: a.voice as string } : {}) } }
+  r = { ...r, input: { ...r.input, ...checkLook(a.look), ...(['stick', 'blocky', 'real'].includes(a.style as string) ? { style: a.style as FilmInput['style'] } : {}), ...(isDrawn(a.drawn) ? { drawn: a.drawn } : {}), ...((NARRATORS as readonly string[]).includes(a.voice as string) ? { voice: a.voice as string } : {}) } }
   r = await saveFilm(d.fs, d.now, r, { state: 'running', stage: 'board', waitingFor: undefined, step: 'Planning the scenes', message: undefined, story, planned: false, fixing: undefined, approved: { script: story.hash } })
   try {
     const { board, report } = await planBoard(d.ask, story, r.input, { log: d.log }); const pack = await writePack(d.ask, story, r.input, board.scenes, r.facts); if (pack.title_card) board.title_card = pack.title_card
