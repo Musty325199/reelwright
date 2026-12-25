@@ -14,4 +14,4 @@ fi
 if [ "$STYLE" = real ]; then $PY "$HERE/py/assets.py" "$W" ${ONLY:+--only "$ONLY"}; fi
 cd "$HERE/web"; node tools/capture.mjs cues; $PY "$HERE/py/mix.py" "$W"
 if [ -n "$ONLY" ]; then [ "$ONLY" = none ] || node tools/capture.mjs scenes project/prev "$ONLY"; else rm -rf project/prev; node tools/capture.mjs scenes project/prev; fi
-ffmpeg -v error -y -i project/mix.wav -c:a aac -b:a 96k project/sound.m4a
+ffmpeg -v error -y -i project/mix.wav -c:a aac -b:a 96k -movflags +faststart project/sound.m4a

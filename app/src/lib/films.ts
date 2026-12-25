@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FilmInput, FilmPack, FilmRecord, TopicSearch } from '@core'
 import { api, isConfigured, useConfig } from './phone'
 export type Film = Omit<Partial<FilmRecord>, 'state'> & { id: string; state: FilmRecord['state'] | 'queued'; pack?: FilmPack }
-export interface FilmRow { id: string; title: string; state: FilmRecord['state']; stage: FilmRecord['stage']; waitingFor?: 'script' | 'scenes'; step?: string; message?: string; style: FilmInput['style']; format: FilmInput['format']; seconds?: number; channel?: string; updatedAt: string; thumb?: boolean }
+export interface FilmRow { id: string; title: string; state: FilmRecord['state']; stage: FilmRecord['stage']; waitingFor?: 'script' | 'scenes' | 'writer'; retryAt?: string; step?: string; message?: string; style: FilmInput['style']; format: FilmInput['format']; seconds?: number; channel?: string; updatedAt: string; thumb?: boolean }
 export const STYLE_NAME: Record<FilmInput['style'], string> = { stick: 'Stickman', blocky: 'Blocky 3D', real: 'Real images' }
 /** Films started on this phone that GitHub has not written to the list yet. */
 const KEY = 'rw.films.new'; type Fresh = { id: string; title: string; at: number }

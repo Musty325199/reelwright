@@ -124,12 +124,13 @@ export function validateRequest(b: unknown): { ok: true; req: JobRequest } | { o
 }
 
 /** The film studio: one id from idea to finished video. Each step is a workflow stage; the workflow checks every gate again. */
-export const FILM_STEPS = ['rewrite', 'board', 'fix', 'render'] as const
+export const FILM_STEPS = ['rewrite', 'resume', 'board', 'fix', 'render'] as const
 /** only the shape is checked here; the studio checks every value again */
 const upload = (v: unknown) => !!v && typeof v === 'object' && typeof (v as { url?: unknown }).url === 'string' && JSON.stringify(v).length < 400
 const look = (v: unknown) => (v && typeof v === 'object' && JSON.stringify(v).length < 1200 ? { look: v } : {})
 export function validateFilmStep(b: unknown): { ok: true; step: (typeof FILM_STEPS)[number]; payload: Record<string, unknown> } | { ok: false; error: string } {
   const o = (b ?? {}) as Record<string, unknown>; const step = o.step as (typeof FILM_STEPS)[number]; if (!FILM_STEPS.includes(step)) return { ok: false, error: `step must be one of: ${FILM_STEPS.join(', ')}.` }
+  if (step === 'resume') return { ok: true, step, payload: {} }
   if (step === 'rewrite') { const n = typeof o.note === 'string' ? o.note.trim().slice(0, 500) : ''; return n ? { ok: true, step, payload: { note: n } } : { ok: false, error: 'Say what to change.' } }
   if (step === 'board') { if (typeof o.hash !== 'string' || !/^[0-9a-f]{64}$/.test(o.hash)) return { ok: false, error: 'Approving a script needs its hash, so you approve exactly the script you saw.' }; const t = typeof o.text === 'string' ? o.text : undefined; return t && t.length > 24_000 ? { ok: false, error: 'The script is too long.' } : { ok: true, step, payload: { hash: o.hash, ...(t ? { text: t } : {}), ...(o.recording === null || upload(o.recording) ? { recording: o.recording } : {}), ...look(o.look), ...(typeof o.style === 'string' ? { style: o.style.slice(0, 10) } : {}), ...(typeof o.voice === 'string' ? { voice: o.voice.slice(0, 20) } : {}) } } }
   if (step === 'fix') { const f = (Array.isArray(o.fixes) ? o.fixes : []).filter((x): x is { scene: number; note?: unknown } => Number.isInteger(x?.scene) && x.scene >= 0 && x.scene < 1000).slice(0, 12).map((x) => ({ scene: x.scene, note: typeof x.note === 'string' ? x.note.slice(0, 300) : '' })); return f.length ? { ok: true, step, payload: { fixes: f } } : { ok: false, error: 'Choose at least one scene to change.' } }
@@ -183,13 +184,33 @@ export async function selfTest(env: Env, ctx: Ctx): Promise<{ ok: boolean; check
   return { ok: checks.every((c) => c.ok !== false), checks }
 }
 
+const PLAY: Record<string, string> = { voice: 'audio/mp4', video: 'video/mp4' }
+/** Voice and video for the player. GitHub hands files over as a download with no real type, which iPhones refuse to play, so they pass through here with the right type and with seeking. */
+async function play(req: Request, env: Env, ctx: Ctx, key: string, h: Record<string, string>): Promise<Response> {
+  const t = await (env.LOCK as KV).get(`play:${key}`); if (!t) return json({ error: 'not_found', message: 'That link has expired. Open the video again.' }, 404, h)
+  const x = JSON.parse(t) as { url: string; type: string }, range = req.headers.get('range'), r = await ctx.fetch(x.url, { headers: range ? { range } : {} })
+  if (!r.ok && r.status !== 416) return json({ error: 'github', message: `The file could not be read (HTTP ${r.status}).` }, 502, h)
+  const o: Record<string, string> = { ...h, 'content-type': x.type, 'accept-ranges': 'bytes', 'content-disposition': 'inline', 'cache-control': 'private, max-age=600' }; for (const k of ['content-length', 'content-range', 'etag']) { const v = r.headers.get(k); if (v) o[k] = v }
+  return new Response(req.method === 'HEAD' ? null : r.body, { status: r.status, headers: o })
+}
+/** Every 10 minutes: films parked until the best writers are free are started again when their time has come. */
+export async function wake(env: Env, ctx: Ctx): Promise<string[]> {
+  if (!env.GITHUB_TOKEN || !env.LOCK) return []; const r = await gh(env, ctx, '/contents/films/index.json', { raw: true }); if (!r.ok) return []
+  const L = ((JSON.parse(await r.text()) as { films?: { id: string; state: string; waitingFor?: string; retryAt?: string }[] }).films ?? []).filter((f) => ID_RE.test(f.id) && f.state === 'waiting' && f.waitingFor === 'writer' && Date.parse(f.retryAt ?? '') <= ctx.now()), done: string[] = []
+  // one at a time: two films asking together only make the writers busier
+  for (const f of L.reverse()) { const k = `wake:${f.id}:${f.retryAt}`; if (await env.LOCK.get(k)) continue; await env.LOCK.put(k, '1', { expirationTtl: 3600 }); const d = await dispatch(env, ctx, WORKFLOWS.film, { job_id: f.id, stage: 'resume', payload: '{}' }); if (d.status === 204) { done.push(f.id); break } }
+  return done
+}
+
 export default {
+  async scheduled(_event: unknown, env: Env, _exec?: unknown, deps?: Ctx): Promise<void> { await wake(env, deps ?? { fetch: (...a) => fetch(...a), now: () => Date.now() }) },
   /** `_exec` is Cloudflare's ExecutionContext (unused); `deps` lets the tests inject a fake fetch and clock. */
   async fetch(req: Request, env: Env, _exec?: unknown, deps?: Ctx): Promise<Response> {
     const ctx: Ctx = deps ?? { fetch: (...a) => fetch(...a), now: () => Date.now() }
     const h = cors(env); const url = new URL(req.url); const path = url.pathname.replace(/\/+$/, '') || '/'
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h })
     if (path === '/health') { const gone = missingParts(env); return json({ ok: true, configured: gone.length === 0, missing: gone.map(m => m.key) }, 200, h) }
+    const pk = /^\/p\/([0-9a-f]{32})$/.exec(path); if (pk && (req.method === 'GET' || req.method === 'HEAD') && env.LOCK) return play(req, env, ctx, pk[1], h)
     // the studio's machine fetches an uploaded file by its unguessable key; nothing lists the keys without the passphrase
     const fk = /^\/f\/([0-9a-f]{32})$/.exec(path); if (fk && req.method === 'GET' && env.LOCK) { const b = await env.LOCK.get(`file:${fk[1]}`, 'stream'); return b ? new Response(b, { status: 200, headers: { 'content-type': 'application/octet-stream', 'cache-control': 'private, max-age=3600', ...h } }) : json({ error: 'not_found', message: 'That file is no longer stored.' }, 404, h) }
     const g = await gate(req, env, ctx); if (!g.ok) return g.res
@@ -241,7 +262,8 @@ export default {
         const f = what === 'link' && name ? film.files?.[name] : undefined; if (!f?.assetId || name === 'project') return out({ error: 'not_ready', message: 'That file is not ready.' }, 409)
         const r = await gh(env, ctx, `/releases/assets/${f.assetId}`, { headers: { accept: 'application/octet-stream' }, manual: true }); let u: URL | null = null; try { u = new URL(r.headers.get('location') ?? '') } catch { /* none */ }
         if (r.status !== 302 || !u || !/\.githubusercontent\.com$/.test(u.host)) return out({ error: 'github', message: `GitHub did not give a download link (HTTP ${r.status}).` }, 502)
-        return out({ url: u.href, name: f.name })
+        let at: string | undefined; if (PLAY[name as string]) { const key = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join(''), se = Date.parse(u.searchParams.get('se') ?? ''), ttl = Number.isFinite(se) ? Math.floor((se - ctx.now()) / 1000) : 300; await (env.LOCK as KV).put(`play:${key}`, JSON.stringify({ url: u.href, type: PLAY[name as string] }), { expirationTtl: Math.max(60, Math.min(3600, ttl)) }); at = `${url.origin}/p/${key}` }
+        return out({ url: u.href, name: f.name, ...(at ? { play: at } : {}) })
       }
       const th = /^\/jobs\/([^/]+)\/thumb\/([A-Za-z0-9_-]{1,100}\.jpg)$/.exec(path)
       if (th && req.method === 'GET') {

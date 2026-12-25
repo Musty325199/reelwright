@@ -97,10 +97,10 @@ export class Router {
   }
   async provenance(jobId?: string) { return (await this.o.store.get<Provenance[]>(`prov:${jobId ?? '_'}`)) ?? [] }
 
-  async run<I, O>(cap: Capability, input: I, opts: { jobId?: string; /** try these provider ids first (in this order), then the rest of the chain */ prefer?: string[]; /** try these provider ids last (a repair attempt should not go back to the model that just failed) */ avoid?: string[] } = {}): Promise<RunResult<O>> {
+  async run<I, O>(cap: Capability, input: I, opts: { jobId?: string; /** try these provider ids first (in this order), then the rest of the chain */ prefer?: string[]; /** try these provider ids last (a repair attempt should not go back to the model that just failed) */ avoid?: string[]; /** use these provider ids and no others: better no answer than a weak one */ only?: string[] } = {}): Promise<RunResult<O>> {
     if (cap === 'stock_image' || cap === 'stock_video') { const q = (input as { query?: string })?.query ?? ''; const w = personWord(q); if (w) throw new PersonQueryBlocked(q, w) }
     if ((cap === 'tts' || cap === 'render') && this.o.requireApproval !== false) { if (!opts.jobId || !(await this.o.store.get(approvalKey(opts.jobId)))) throw new ApprovalRequired(cap, opts.jobId) }
-    const base = this.chains[cap] as Adapter<I, O>[]
+    const all = this.chains[cap] as Adapter<I, O>[], base = opts.only ? opts.only.map((id) => all.find((a) => a.id === id)).filter((a): a is Adapter<I, O> => !!a) : all
     const ordered = opts.prefer?.length ? [...opts.prefer.map((id) => base.find((a) => a.id === id)).filter((a): a is Adapter<I, O> => !!a), ...base.filter((a) => !opts.prefer!.includes(a.id))] : base
     const chain = opts.avoid?.length ? [...ordered.filter((a) => !opts.avoid!.includes(a.id)), ...ordered.filter((a) => opts.avoid!.includes(a.id))] : ordered
     const inputHash = await hash(JSON.stringify(input))

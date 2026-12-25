@@ -4,6 +4,10 @@ main = "src/index.ts"
 compatibility_date = "2025-01-01"
 workers_dev = true
 
+# Looks for films parked until the best writers are free again and restarts them. Free: Cloudflare counts it as an ordinary request.
+[triggers]
+crons = ["*/10 * * * *"]
+
 [vars]
 GH_REPO = "Musty325199/reelwright-jobs"
 ALLOWED_ORIGIN = "https://musty325199.github.io"

@@ -1,6 +1,6 @@
 name: film
 # One film from idea to finished video. Started by the Worker. Stages:
-#   story | rewrite          write the script (then it waits for the owner)
+#   story | rewrite | resume write the script (then it waits for the owner; resume = the best writers were busy, try again)
 #   board | fix              needs the approved script: plan the scenes, record the voices, make the sound, draw one preview per scene (then it waits)
 #   render                   needs the approved scenes: several machines each make a part, then the parts are joined
 # The film's record is films/<id>/film.json. Voice, pictures, video and thumbnails are files on the private release film-<id>.
@@ -39,7 +39,7 @@ jobs:
       - name: Check the inputs
         run: |
           [[ "$JOB_ID" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad id"; exit 2; }
-          case "$STAGE" in story|rewrite|board|fix|render) ;; *) echo "Bad stage"; exit 2;; esac
+          case "$STAGE" in story|rewrite|resume|board|fix|render) ;; *) echo "Bad stage"; exit 2;; esac
       - uses: actions/checkout@v7
         with: { ref: main }   # the newest record, not the one from when the run was queued
       - uses: actions/checkout@v7

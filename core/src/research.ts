@@ -63,13 +63,13 @@ export interface ResearchCache { hits?: SearchHit[]; pages: Record<string, Fetch
 export const BLOCKED_HOSTS = new RegExp(`^(youtube\\.com|youtu\\.be|youtube-nocookie\\.com|${SOCIAL_DOMAINS.map((d) => d.replace(/\./g, '\\.')).join('|')})$`, 'i')
 export const newCache = (): ResearchCache => ({ pages: {}, answers: {} })
 
-export type Ask = <T>(key: string, schema: SchemaName, input: LlmIn, opts?: { prefer?: string[]; tries?: number }) => Promise<T>
+export type Ask = <T>(key: string, schema: SchemaName, input: LlmIn, opts?: { prefer?: string[]; tries?: number; only?: string[] }) => Promise<T>
 /** every raw model reply, kept so a run can be replayed exactly */
 export interface RawReply { key: string; attempt: number; provider: string; text: string; ok: boolean; errors?: string[] }
 
 /** Model call with schema validation. One automatic repair attempt; then (or when every provider is exhausted, or manual mode is on) it hands over to manual mode. */
 export function makeAsk(router: Router, cache: ResearchCache, o: { manual?: boolean; jobId?: string; onRaw?: (r: RawReply) => void } = {}): Ask {
-  return async <T,>(key: string, schema: SchemaName, input: LlmIn, ao: { prefer?: string[]; tries?: number } = {}): Promise<T> => {
+  return async <T,>(key: string, schema: SchemaName, input: LlmIn, ao: { prefer?: string[]; tries?: number; only?: string[] } = {}): Promise<T> => {
     if (key in cache.answers) return cache.answers[key] as T
     const manualReq = (why: string) => new ManualInputRequired(buildManualRequest(key, input, schema, Date.now()), key, why)
     if (o.manual) throw manualReq('manual mode is on')
@@ -77,8 +77,8 @@ export function makeAsk(router: Router, cache: ResearchCache, o: { manual?: bool
     for (let attempt = 0; attempt < (ao.tries ?? 2); attempt++) {
       let text: string
       let provider = ''; const avoid = attempt > 0 ? used : undefined
-      try { const res = await router.run<LlmIn, { text: string }>('llm', { ...input, prompt }, { jobId: o.jobId, prefer: ao.prefer, avoid }); text = res.output.text; provider = res.provider; used.push(provider) }
-      catch (e) { if (e instanceof AllProvidersExhausted || e instanceof NoProviderConfigured) throw manualReq('every model provider is exhausted or has no key'); throw e }
+      try { const res = await router.run<LlmIn, { text: string }>('llm', { ...input, prompt }, { jobId: o.jobId, prefer: ao.prefer, avoid, only: ao.only }); text = res.output.text; provider = res.provider; used.push(provider) }
+      catch (e) { if (ao.only && e instanceof AllProvidersExhausted) throw e; if (e instanceof AllProvidersExhausted || e instanceof NoProviderConfigured) throw manualReq('every model provider is exhausted or has no key'); throw e }
       const r = parseModelJson<T>(text, schema)
       o.onRaw?.({ key, attempt, provider, text, ok: r.ok, errors: r.ok ? undefined : r.errors })
       if (r.ok) { cache.answers[key] = r.value; return r.value as T }

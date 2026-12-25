@@ -6,7 +6,7 @@ const input: FilmInput = { idea: 'A shop owner finds a map', format: 'short', st
 const LINES = Array.from({ length: 12 }, (_, i) => ({ who: i % 4 === 1 ? 'ADA' : 'N', text: ['Ada found a dead man in her own shop.', 'He knew my name!', 'In his hand was a map worth $4,500 to anyone who could read it.', 'But the map showed her own bedroom, and someone had already been there.'][i % 4] }))
 const story = { titles: ['The Map'], hooks: ['x'], cast: [{ id: 'ADA', role: 'woman', skin: 'dark', hair: 'black' }], lines: LINES }
 const mem = () => { const m = new Map<string, string>(); return { m, read: async (p: string) => m.get(p) ?? null, write: async (p: string, t: string) => void m.set(p, t) } }
-const good: Ask = (async (k: string, s: string) => { if (s === 'filmStory') return story; if (s === 'filmScenes') return { scenes: [{ line: Number(k.split(':')[1] ?? 0), place: 'market', people: [{ who: 'Ada', pose: 'terrified pose', feel: 'terrified' }], sound: [{ sound: 'explosion' }] }] }; throw new Error('no model') }) as never
+const good: Ask = (async (k: string, s: string) => { if (s === 'filmStory') return story; if (s === 'filmJudge') return { retell: 'x', hook: 9, clear: 8, logic: 8, ending: 8, problems: [] }; if (s === 'filmScenes') return { scenes: [{ line: Number(k.split(':')[1] ?? 0), place: 'market', people: [{ who: 'Ada', pose: 'terrified pose', feel: 'terrified' }], sound: [{ sound: 'explosion' }] }] }; throw new Error('no model') }) as never
 const dead: Ask = (async () => { throw new Error('quota') }) as never; let n = 0; const now = () => new Date(1e12 + n++ * 1000).toISOString()
 
 describe('film studio', () => {

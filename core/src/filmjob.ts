@@ -8,14 +8,17 @@ import type { JobFs } from './jobs'
 import { ID_RE } from './jobs'
 import { AUTO_FIELDS, pickFor, rulePicks, type AutoField, type Picks } from './pick'
 import { checkLook, checkUpload, withCredit, type Upload } from './look'
-import { changeScenes, linesText, parseEdited, planBoard, storyHash, storyProblems, storySeconds, unsourced, writePack, writeStory, FILM_ROLES, NARRATORS, type CastMember, type FilmInput, type FilmPack, type FilmStory, type Storyboard } from './film'
+import { WaitForBest } from './strong'
+import { polishStory, changeScenes, linesText, parseEdited, planBoard, storyHash, storyProblems, storySeconds, unsourced, writePack, writeStory, FILM_ROLES, NARRATORS, type CastMember, type FilmInput, type FilmPack, type FilmStory, type Storyboard, type StoryVerdict } from './film'
 
 export type FilmState = 'running' | 'waiting' | 'done' | 'failed'
 export type FilmStage = 'story' | 'board' | 'render'
 export interface FilmFile { assetId: number; name: string; bytes?: number }
 export interface FilmRecord {
-  id: string; rev: number; state: FilmState; stage: FilmStage; waitingFor?: 'script' | 'scenes'; step?: string; message?: string; createdAt: string; updatedAt: string; title: string; input: FilmInput
-  story?: FilmStory & { text: string; seconds: number; hash: string; problems: string[]; unsourced: { line: number; number: string }[] }
+  id: string; rev: number; state: FilmState; stage: FilmStage; waitingFor?: 'script' | 'scenes' | 'writer'; step?: string; message?: string; createdAt: string; updatedAt: string; title: string; input: FilmInput
+  /** parked until the best writers are free again: when to try, how often it was tried, and what to do then */
+  retryAt?: string; tries?: number; todo?: { note?: string; key: string }
+  story?: FilmStory & { verdict?: StoryVerdict; text: string; seconds: number; hash: string; problems: string[]; unsourced: { line: number; number: string }[] }
   facts?: { claim: string; url?: string; status: string }[]
   approved?: { script?: string; scenes?: number }
   scenes?: { line: number; text: string; what: string }[]; boardRev?: number; boardNote?: string; seconds?: number
@@ -50,15 +53,34 @@ export async function filmStory(d: FilmDeps, id: string, rawInput: unknown): Pro
   try {
     let facts: FilmRecord['facts']; { const p = await pickFor(d.ask, c.input); c.input = p.input; r = await saveFilm(d.fs, d.now, r, { input: c.input, picks: p.picks }) }
     if (c.input.truth === 'true' && !c.input.lines) { if (!d.research) throw new Error('Research is not available, so a true story cannot be checked.'); r = await saveFilm(d.fs, d.now, r, { step: 'Finding and checking facts' }); const table = await d.research(c.input.idea); facts = table.facts.filter(usable).slice(0, 40).map((f) => ({ claim: f.claim, url: f.url, status: f.status })); if (facts.length < 4) return fail(d, r, `Only ${facts.length} usable facts were found for this, which is not enough for a true video. Try a more specific idea (names, a year, a place), or choose "Made-up story".`) }
-    const w = await writeStory(d.ask, c.input, { facts: facts?.map((f) => f.claim) }); const story = await storyOf(w.story, c.input, facts?.map((f) => f.claim) ?? [], w.problems)
-    return saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, facts, story, title: story.titles[0] ?? r.title, message: 'Read the script. Change any line you like, then approve it.' })
+    r = await saveFilm(d.fs, d.now, r, { facts }); return await write(d, r, { key: 'story' })
   } catch (e) { return fail(d, r, e) }
 }
 export async function filmRewrite(d: FilmDeps, id: string, note: string): Promise<FilmRecord> {
   let r = await loadFilm(d.fs, id); if (!r?.story) throw new Error('No script to change.'); if (r.state === 'running') throw new Error('It is still working.')
-  r = await saveFilm(d.fs, d.now, r, { state: 'running', stage: 'story', waitingFor: undefined, step: 'Rewriting the script', approved: undefined })
-  try { const facts = r.facts?.map((f) => f.claim) ?? []; const w = await writeStory(d.ask, r.input, { facts, note, previous: r.story!.lines, key: `rewrite${r.rev}` }); const story = await storyOf(w.story, r.input, facts, w.problems); return saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, story, title: story.titles[0] ?? r.title, message: 'Here is the new version.' }) }
-  catch (e) { return saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, message: `It could not be rewritten (${plainError(e, d.mask).slice(0, 160)}). The last version is still here.` }) }
+  r = await saveFilm(d.fs, d.now, r, { state: 'running', stage: 'story', waitingFor: undefined, step: 'Rewriting the script', approved: undefined }); return write(d, r, { note, key: `rewrite${r.rev}` })
+}
+/** A parked film, started again when the best writers should be free. What they already wrote is kept in the answers file, so nothing is asked twice. */
+export async function filmResume(d: FilmDeps, id: string): Promise<FilmRecord> {
+  let r = await loadFilm(d.fs, id); if (!r) throw new Error('No such film.'); if (r.state !== 'waiting' || r.waitingFor !== 'writer' || !r.todo) return r
+  r = await saveFilm(d.fs, d.now, r, { state: 'running', waitingFor: undefined, message: undefined, step: r.todo.note ? 'Rewriting the script' : 'Writing the script' }); return write(d, r, r.todo!)
+}
+const lagos = (t: number) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(t))
+/** Write, then a strict reader judges it. If the best writers cannot be reached the film is parked, never handed to a weaker one. */
+async function write(d: FilmDeps, r: FilmRecord, todo: { note?: string; key: string }): Promise<FilmRecord> {
+  try {
+    const facts = r.facts?.map((f) => f.claim) ?? [], given = !!r.input.lines && !todo.note, w = await writeStory(d.ask, r.input, { facts, key: todo.key, ...(todo.note ? { note: todo.note, previous: r.story?.lines } : {}) })
+    let made: FilmStory = w.story, verdict: StoryVerdict | undefined; if (!given) { r = await saveFilm(d.fs, d.now, r, { step: 'A strict editor is reading it' }); try { const p = await polishStory(d.ask, r.input, made, facts, todo.key); made = p.story; verdict = p.verdict } catch (e) { if (e instanceof WaitForBest) throw e; d.log?.(`the strict check failed: ${(e as Error).message}`) } }
+    const story = { ...(await storyOf(made, r.input, facts)), ...(verdict ? { verdict } : {}) }
+    return await saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, story, retryAt: undefined, tries: undefined, todo: undefined, title: story.titles[0] ?? r.title, message: !given && !verdict ? 'The strict check could not run on this one, so read it carefully before you approve.' : verdict && !verdict.pass ? 'Not good enough yet. The strict check still found faults, listed below. Ask for a change, edit it, or drop this idea.' : todo.note ? 'Here is the new version.' : 'Read the script. Change any line you like, then approve it.' })
+  } catch (e) {
+    if (e instanceof WaitForBest) {
+      const tries = (r.tries ?? 0) + 1, now = Date.parse(d.now()), at = e.why === 'used_up' ? e.at + 10 * 60_000 : now + Math.min(180, 30 * 2 ** Math.min(tries - 1, 3)) * 60_000
+      return saveFilm(d.fs, d.now, r, { state: 'waiting', stage: 'story', waitingFor: 'writer', step: undefined, todo, tries, retryAt: new Date(at).toISOString(), message: `Waiting for the best writer. ${e.why === 'used_up' ? "Today's free requests for the best writers are used up" : 'Google says its best writers are too busy right now'}. It starts again by itself around ${lagos(at)} (Lagos). You can close the app.` })
+    }
+    if (todo.note && r.story) return saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, todo: undefined, retryAt: undefined, message: `It could not be rewritten (${plainError(e, d.mask).slice(0, 160)}). The last version is still here.` })
+    return fail(d, r, e)
+  }
 }
 /** Script approval. The hash proves the owner saw this version; `text` is the version with their own edits, and that is what gets made. */
 export async function filmApproveScript(d: FilmDeps, id: string, a: { hash?: string; text?: string; recording?: unknown; look?: unknown; style?: unknown; voice?: unknown }): Promise<{ ok: boolean; film: FilmRecord | null; message?: string }> {
@@ -107,5 +129,5 @@ export async function filmDone(fs: JobFs, now: () => string, id: string, x: { fi
 }
 export async function filmFail(fs: JobFs, now: () => string, id: string, message: string): Promise<void> { const r = await loadFilm(fs, id); if (!r || r.state !== 'running') return; const back = r.stage === 'render' || (r.stage === 'board' && r.seconds) ? 'scenes' : r.stage === 'board' ? 'script' : undefined; await saveFilm(fs, now, r, { state: 'failed', step: undefined, waitingFor: back, message: message.slice(0, 300) }) }
 /** The list on the Projects screen, newest first. */
-export const filmIndex = (all: FilmRecord[]) => all.map((r) => ({ id: r.id, title: r.title, state: r.state, stage: r.stage, waitingFor: r.waitingFor, step: r.step, message: r.message, style: r.input.style, format: r.input.format, seconds: r.seconds ?? r.story?.seconds, channel: r.input.channel, updatedAt: r.updatedAt, thumb: !!r.files?.thumb1 })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 100)
+export const filmIndex = (all: FilmRecord[]) => all.map((r) => ({ id: r.id, title: r.title, state: r.state, stage: r.stage, waitingFor: r.waitingFor, retryAt: r.retryAt, step: r.step, message: r.message, style: r.input.style, format: r.input.format, seconds: r.seconds ?? r.story?.seconds, channel: r.input.channel, updatedAt: r.updatedAt, thumb: !!r.files?.thumb1 })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 100)
 

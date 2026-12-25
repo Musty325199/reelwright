@@ -19,7 +19,7 @@ export function Pic({ path, alt, tall, className = '' }: { path: string; alt: st
   const [u, setU] = useState<string | null>(null); useEffect(() => { let on = true; setU(null); void apiImage(path).then((x) => on && setU(x)); return () => { on = false } }, [path])
   return <span className={`block w-full overflow-hidden rounded-[10px] bg-surface2 ${tall ? 'aspect-[9/16]' : 'aspect-video'} ${className}`}>{u ? <img src={u} alt={alt} className="block w-full h-full object-cover" /> : <span className="skeleton block w-full h-full" />}</span>
 }
-const stateChip = (f: Pick<FilmRow, 'state' | 'waitingFor' | 'stage'>) => f.state === 'done' ? <Chip tone="ok">Ready</Chip> : f.state === 'failed' ? <Chip tone="bad">Stopped</Chip> : f.state === 'waiting' ? <Chip tone="warn">{f.waitingFor === 'script' ? 'Read the script' : 'Check the scenes'}</Chip> : <Chip tone="plain" icon={<Loader2 size={14} className="animate-spin" aria-hidden />}>Working</Chip>
+const stateChip = (f: Pick<FilmRow, 'state' | 'waitingFor' | 'stage'>) => f.state === 'done' ? <Chip tone="ok">Ready</Chip> : f.state === 'failed' ? <Chip tone="bad">Stopped</Chip> : f.state === 'waiting' ? <Chip tone="warn">{f.waitingFor === 'writer' ? 'Waiting for the best writer' : f.waitingFor === 'script' ? 'Read the script' : 'Check the scenes'}</Chip> : <Chip tone="plain" icon={<Loader2 size={14} className="animate-spin" aria-hidden />}>Working</Chip>
 function Row({ f }: { f: FilmRow }) {
   return (
     <Link to={`/film?id=${f.id}`} className="card p-3 no-underline text-inherit flex gap-3 items-center active:translate-y-0.5">
@@ -88,11 +88,23 @@ function Working({ film, starting }: { film: Film; starting: boolean }) {
   const long = film.input?.format === 'long', t = starting || film.state === 'queued' ? 'GitHub is starting. This takes up to a minute.' : film.stage === 'story' ? (film.input?.truth === 'true' ? 'Searching and checking facts takes about 3 to 6 minutes.' : 'Usually 1 to 3 minutes.') : film.stage === 'board' ? (long ? 'Planning, voices and previews. A long video takes about 10 to 20 minutes.' : 'Planning, voices and previews. About 4 to 6 minutes.') : long ? 'Several machines are drawing it. About 15 to 30 minutes.' : 'Several machines are drawing it. About 3 to 8 minutes.'
   return (<section className={`card p-4 ${G} gap-2`} role="status"><p className="m-0 font-semibold flex items-center gap-2"><Loader2 size={18} className="animate-spin" aria-hidden />{starting ? 'Starting' : film.step ?? 'Waiting to start'}</p><p className="m-0 text-muted">{t} You can close the app.</p></section>)
 }
+function Verdict({ v }: { v: NonNullable<NonNullable<Film['story']>['verdict']> }) {
+  const list = <ul className="m-0 pl-5 grid gap-1">{v.notes.map((n) => <li key={n} className="text-sm break-words">{n}</li>)}</ul>
+  return (<section className={`card p-3 ${G} gap-2`} aria-label="Strict check"><div className="flex items-center justify-between gap-2"><h2 className="m-0 text-base">Strict check</h2>{v.pass ? <Chip tone="ok">Passed</Chip> : <Chip tone="bad">Not good enough</Chip>}</div>
+    <p className="m-0 text-sm">Hook {v.hook}/10, clear {v.clear}/10, logic {v.logic}/10, ending {v.ending}/10</p>
+    {v.retell && <p className="m-0 text-sm text-muted">What a stranger understood: {v.retell}</p>}{v.notes.length > 0 && (v.pass ? <Disclosure label="Small things it noticed" count={v.notes.length}><div className="pt-2">{list}</div></Disclosure> : list)}</section>)
+}
+/** Parked until the best writers are free. Nothing to do, but he can try now or bring his own script. */
+function WriterWait({ film, step, busy }: { film: Film; step: (b: Record<string, unknown>) => Promise<boolean>; busy: boolean }) {
+  return (<section className={`card p-4 ${G} gap-3`} role="status"><p className="m-0 font-semibold">Waiting for the best writer</p><p className="m-0">{(film.message ?? '').replace(/^Waiting for the best writer\. /, '')}</p>
+    <div className="flex gap-2 flex-wrap"><button type="button" className="btn" disabled={busy} onClick={() => void step({ step: 'resume' })}>Try now</button><Link to={`/new?topic=${encodeURIComponent(film.input?.idea ?? '')}`} className="btn quiet no-underline">Use my own script</Link></div></section>)
+}
 function ScriptStep({ film, step, busy }: { film: Film; step: (b: Record<string, unknown>) => Promise<boolean>; busy: boolean }) {
   const [own, setOwn] = useState<Upload | undefined>(film.input?.recording); const [style, setStyle] = useState<FilmInput['style']>(film.input?.style ?? 'stick'); const [voice, setVoice] = useState(film.input?.voice ?? 'am_michael'); const { look, fields } = useLook(film); const rec = film.picks
   const s = film.story!; const [text, setText] = useState(s.text); const [note, setNote] = useState(''); useEffect(() => setText(s.text), [s.hash]) // eslint-disable-line react-hooks/exhaustive-deps
   const lines = text.split('\n').filter((l) => l.trim()).length, words = text.replace(/^[A-Za-z0-9 ]+:/gm, '').trim().split(/\s+/).filter(Boolean).length, edited = text.trim() !== s.text
   return (<section className={`${G} gap-4`} aria-label="Script">
+    {s.verdict && <Verdict v={s.verdict} />}
     {(s.unsourced.length > 0 || s.problems.length > 0) && <div className={`card p-3 ${G} gap-1`} role="note"><p className="m-0 font-semibold">Look at this before you approve</p>{s.unsourced.map((u) => <p key={`${u.line}${u.number}`} className="m-0 text-sm">Line {u.line + 1}: the number {u.number} was not found in any source.</p>)}{s.problems.map((p) => <p key={p} className="m-0 text-sm">{p}</p>)}</div>}
     <TextArea label="Script" value={text} onChange={setText} rows={Math.min(24, Math.max(12, lines + 6))} hint={`${words} words, about ${time(Math.round(words / 2.75 + lines * 0.12))}. Edit any line. The name before the colon is who says it.`} />
     <OwnVoice value={own} onChange={setOwn} hint="Read this script out loud. Pauses and small slips are fine: it finds every word and cuts the scenes and captions to your voice." />
@@ -107,7 +119,7 @@ function ScriptStep({ film, step, busy }: { film: Film; step: (b: Record<string,
 }
 function VoiceCheck({ id, rev }: { id: string; rev?: number }) {
   const [u, setU] = useState(''); const [e, setE] = useState(''); useEffect(() => setU(''), [rev])
-  return u ? <audio controls autoPlay src={u} className="w-full" /> : <div><button type="button" className="btn quiet" onClick={() => void api<{ url: string }>(`/films/${id}/link/voice`).then((r) => (r.ok ? setU(r.body.url) : setE(r.message ?? 'Not ready.')))}><Volume2 size={18} aria-hidden />Listen to the voices and music</button>{e && <p className="m-0 text-error">{e}</p>}</div>
+  return u ? <audio controls playsInline autoPlay src={u} className="w-full" onError={() => { setU(''); setE('It could not be played. Tap to try again.') }} /> : <div><button type="button" className="btn quiet" onClick={() => void api<{ url: string; play?: string }>(`/films/${id}/link/voice`).then((r) => (r.ok ? (setE(''), setU(r.body.play ?? r.body.url)) : setE(r.message ?? 'Not ready.')))}><Volume2 size={18} aria-hidden />Listen to the voices and music</button>{e && <p className="m-0 text-error">{e}</p>}</div>
 }
 const useLook = (film: Film) => { const [captions, setCaptions] = useState(film.input?.captions ?? CAPTIONS0); const [music, setMusic] = useState(film.input?.music ?? MUSIC0); return { look: { captions, music }, fields: <><CaptionPicker value={captions} rec={film.picks?.captions} onChange={(v) => v && setCaptions(v)} /><MusicPicker value={music} rec={film.picks?.music} onChange={(v) => v && setMusic(v)} /></> } }
 /** New captions or music on a finished video. The script, voices and scenes stay as they are. */
@@ -135,8 +147,8 @@ function ScenesStep({ film, step, busy }: { film: Film; step: (b: Record<string,
   </section>)
 }
 function DoneStep({ film, step }: { film: Film; step: (b: Record<string, unknown>) => Promise<boolean> }) {
-  const [u, setU] = useState(''); const [e, setE] = useState(''); const tall = film.input?.format === 'short', p = film.pack; const link = (n: string) => api<{ url: string }>(`/films/${film.id}/link/${n}`)
-  useEffect(() => { void link('video').then((r) => (r.ok ? setU(r.body.url) : setE(r.message ?? 'Not ready.'))) }, [film.id, film.rev]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [u, setU] = useState(''); const [e, setE] = useState(''); const tall = film.input?.format === 'short', p = film.pack; const link = (n: string) => api<{ url: string; play?: string }>(`/films/${film.id}/link/${n}`)
+  useEffect(() => { void link('video').then((r) => (r.ok ? setU(r.body.play ?? r.body.url) : setE(r.message ?? 'Not ready.'))) }, [film.id, film.rev]) // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (n: string) => { const r = await link(n); if (r.ok) window.location.href = r.body.url; else setE(r.message ?? 'Could not get the file.') }
   return (<section className={`${G} gap-4`} aria-label="Finished video">
     <div className={tall ? 'w-full max-w-xs mx-auto' : ''}>{u ? <video controls playsInline preload="metadata" src={u} className={`w-full rounded-[12px] bg-black ${tall ? 'aspect-[9/16]' : 'aspect-video'}`} /> : <span className={`skeleton block w-full rounded-[12px] ${tall ? 'aspect-[9/16]' : 'aspect-video'}`} />}</div>
@@ -156,7 +168,7 @@ export function FilmPage() {
     {!connected ? <Connect /> : <>
       <ol className="m-0 p-0 list-none grid grid-cols-4 gap-1" aria-label="Steps">{['Script', 'Scenes', 'Making', 'Ready'].map((l, i) => <li key={l} aria-current={i === at ? 'step' : undefined} className="grid gap-1"><span aria-hidden className="h-1.5 rounded-full" style={{ background: i <= at ? 'var(--c-accent)' : 'var(--c-line)' }} /><span className={`text-sm ${i === at ? 'font-semibold' : 'text-muted'}`}>{l}</span></li>)}</ol>
       {error && <p role="alert" className="card m-0 p-3 text-error">{error}</p>}
-      {!film ? <SkeletonRows /> : busy ? <Working film={film} starting={starting} /> : film.state === 'failed' ? <ErrorState what="It stopped" why={film.message ?? 'Something went wrong.'} fix={film.waitingFor ? 'Your work is safe. Use the button below to try again.' : 'Start again with a clearer idea.'} /> : film.state === 'waiting' && film.message ? <p className="m-0">{film.message}</p> : null}
+      {!film ? <SkeletonRows /> : busy ? <Working film={film} starting={starting} /> : film.state === 'failed' ? <ErrorState what="It stopped" why={film.message ?? 'Something went wrong.'} fix={film.waitingFor ? 'Your work is safe. Use the button below to try again.' : 'Start again with a clearer idea.'} /> : film.waitingFor === 'writer' ? <WriterWait film={film} step={step} busy={busy} /> : film.state === 'waiting' && film.message ? <p className="m-0">{film.message}</p> : null}
       {film && !busy && film.story && (film.waitingFor === 'script' || (film.state === 'failed' && film.stage === 'story')) && <ScriptStep film={film} step={step} busy={busy} />}
       {film && !busy && film.waitingFor === 'scenes' && <ScenesStep film={film} step={step} busy={busy} />}
       {film?.state === 'done' && !busy && <DoneStep film={film} step={step} />}

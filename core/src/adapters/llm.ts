@@ -33,6 +33,8 @@ export const gemini = httpAdapter<LlmIn, LlmOut>({
     const model = env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite'
     return { url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, init: { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! }, body: JSON.stringify({ ...(i.system ? { systemInstruction: { parts: [{ text: i.system }] } } : {}), contents: [{ role: 'user', parts: [{ text: i.prompt }] }], generationConfig: { maxOutputTokens: i.maxTokens ?? 2048, ...(i.jsonSchema ? { responseMimeType: 'application/json', responseJsonSchema: relaxSchema(i.jsonSchema) } : {}) } }) } }
   },
+  // both limits say "exceeded your current quota"; only the quota id tells the minute from the day
+  classify: (status, body) => (status === 429 ? (/PerDay/i.test(body) ? 'quota' : /PerMinute/i.test(body) ? 'rate_limit' : undefined) : undefined),
   parse: (j, _i, env) => ({ text: (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join(''), model: env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite' }),
 })
 /** Groq. Measured on a real free key 2026-12-22: EVERY chat model it lists has its OWN limit of 100 requests/day and 6-8K tokens/minute (gpt-oss-20b, gpt-oss-120b, qwen3.8-27b 8K TPM; allam-2-7b 6K). Llama models are not on the key. Each model is its own provider here, so rotating gives about 300 requests/day. Headers: x-ratelimit-*-requests = per DAY, *-tokens = per MINUTE. */

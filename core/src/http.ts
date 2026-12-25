@@ -34,6 +34,8 @@ export function classifyStatus(status: number, body: string): ErrorKind {
   return 'server'
 }
 
+/** Google puts the wait in the body: "retryDelay": "37s" */
+export const retryInBody = (b: string): number | undefined => { const m = /"retryDelay":\s*"(\d+(?:\.\d+)?)s"/.exec(b); return m ? Math.ceil(Number(m[1]) * 1000) : undefined }
 /** One place that turns a non-OK response into a ProviderError (used by hand-written adapters too). */
 export async function errorFromResponse(res: Response, label: string, now: number): Promise<ProviderError> {
   const body = (await res.text().catch(() => '')).slice(0, 300)
@@ -62,9 +64,9 @@ export function httpAdapter<I, O>(s: HttpSpec<I, O>): Adapter<I, O> {
       catch (e) { if (s.retry && e instanceof ProviderError && e.kind === 'timeout' && !signal.aborted) { await new Promise((r) => setTimeout(r, s.retry!.backoffMs)); res = await attempt() } else throw e }
       if (s.retry && res.status === 503 && !signal.aborted) { await res.text().catch(() => ''); await new Promise((r) => setTimeout(r, s.retry!.backoffMs)); res = await attempt() }
       if (!res.ok) {
-        const body = (await res.text().catch(() => '')).slice(0, 300)
-        const kind = s.classify?.(res.status, body) ?? classifyStatus(res.status, body)
-        throw new ProviderError(kind, `${s.label} HTTP ${res.status}${body ? `: ${body}` : ''}`, { status: res.status, retryAfterMs: parseRetryAfter(res.headers, ctx.now()), ...(s.retry && res.status === 503 ? { cooldownMs: OVERLOAD_COOLDOWN_MS } : {}) })
+        const full = await res.text().catch(() => ''), body = full.slice(0, 300)
+        const kind = s.classify?.(res.status, full) ?? classifyStatus(res.status, body)
+        throw new ProviderError(kind, `${s.label} HTTP ${res.status}${body ? `: ${body}` : ''}`, { status: res.status, retryAfterMs: parseRetryAfter(res.headers, ctx.now()) ?? (kind === 'rate_limit' ? retryInBody(full) : undefined), ...(s.retry && res.status === 503 ? { cooldownMs: OVERLOAD_COOLDOWN_MS } : {}) })
       }
       let json: any
       try { json = await res.json() } catch { throw new ProviderError('server', `${s.label} returned invalid JSON`) }

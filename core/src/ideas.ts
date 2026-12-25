@@ -96,7 +96,7 @@ ${cases.length ? `- This niche is about REAL things. Write one topic for each RE
 - "about": for "true" topics, the exact Wikipedia article name of the real event or person. Otherwise leave it empty.
 - It must work with narration over drawn, 3D or stock pictures. No real private people accused of anything, nothing sexual.
 BAD idea: "A town reports a shadowy creature that only appears at dusk." (no person, nothing happens)
-GOOD idea: "A toll booth worker on a mountain road is told to never count the people inside the grey van. On his last shift he counts them, and one of them is him."`, maxTokens: 7000, jsonSchema: SCHEMAS.nicheTopics }, { prefer: ['gemini_38', 'gemini_37', 'gemini_36', 'gemini_35', 'groq_120b', 'gemini_3f', 'gemini'], tries: 5 }); const allowed = new Set(keep.map((k) => k.i))
+GOOD idea: "A toll booth worker on a mountain road is told to never count the people inside the grey van. On his last shift he counts them, and one of them is him."`, maxTokens: 7000, jsonSchema: SCHEMAS.nicheTopics }, { prefer: ['gemini_36', 'gemini_35', 'groq_120b', 'gemini_3f', 'gemini'], tries: 5 }); const allowed = new Set(keep.map((k) => k.i))
   const out: TopicIdea[] = []; for (const t of r.topics ?? []) {
     const idea = String(t.idea ?? '').replace(/\s+/g, ' ').trim().slice(0, 500), title = String(t.title ?? '').replace(/["*]/g, '').trim().slice(0, 90), proof = [...new Set((t.from ?? []).filter((i) => Number.isInteger(i) && allowed.has(i)))].slice(0, 2).map((i) => P[i])
     const m = Number.isFinite(Number(t.match)) && t.match != null ? Math.max(0, Math.min(10, Number(t.match))) : 7; if (m < 6) continue

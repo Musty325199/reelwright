@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import worker, { POLICY, newJobId, validateRequest, passphraseMatches, type Env, type KV, type Ctx } from '../../worker/src/index'
+import worker, { wake, POLICY, newJobId, validateRequest, passphraseMatches, type Env, type KV, type Ctx } from '../../worker/src/index'
 
 const TOKEN = 'github_pat_TESTTOKEN_do_not_leak_0123456789', PASS = 'correct horse battery'
 class MemKV implements KV { m = new Map<string, string>(); fail = false
@@ -176,6 +176,18 @@ describe('Worker: film studio', () => {
   it('F2 an empty idea starts nothing', async () => { const { call, gh } = mk(); expect((await call('/films', post({ idea: ' ' }))).status).toBe(400); expect(gh.calls).toHaveLength(0) })
   it('F3 approving needs the script hash and the scenes version', async () => { const { call, gh } = mk({ [D]: () => ok({}, 204) }); expect((await call('/films/jabc1234/step', post({ step: 'board' }))).status).toBe(400); expect((await call('/films/jabc1234/step', post({ step: 'render' }))).status).toBe(400); expect((await call('/films/jabc1234/step', post({ step: 'render', boardRev: 2 }))).status).toBe(202); expect(gh.calls).toHaveLength(1) })
   it('F4 the list is empty before the first film; pictures have fixed names; the work folder is never linked', async () => { const { call } = mk({ 'GET /contents/films/jabc1234/film.json': () => ok({ id: 'jabc1234', files: { project: { assetId: 5, name: 'p' }, video: { assetId: 6, name: 'video.mp4' } } }), 'GET /releases/assets/6': () => new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/x?se=1' } }) }); expect(await readBody(await call('/films'))).toEqual({ films: [] }); expect((await call('/films/jabc1234/img/x.png')).status).toBe(400); expect((await call('/films/jabc1234/link/project')).status).toBe(409); expect((await call('/films/jabc1234/link/video')).status).toBe(200) })
+  it('F6 the voice and video play through the Worker with a real type and seeking; the link needs no passphrase but cannot be guessed', async () => {
+    const seen: string[] = [], { call, gh, kv } = mk({ 'GET /contents/films/jabc1234/film.json': () => ok({ id: 'jabc1234', files: { voice: { assetId: 9, name: 'voice.m4a' }, thumb1: { assetId: 9, name: 't.jpg' } } }), 'GET /releases/assets/9': () => new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/x?se=2099-01-01T00%3A00%3A00Z' } }) }); void gh
+    const r = await readBody(await call('/films/jabc1234/link/voice')); expect(String(r.play)).toMatch(/\/p\/[0-9a-f]{32}$/); expect((await readBody(await call('/films/jabc1234/link/thumb1'))).play).toBeUndefined()
+    const e: Env = { APP_PASSPHRASE: PASS, GITHUB_TOKEN: TOKEN, GH_REPO: 'a/b', ALLOWED_ORIGIN: 'https://x', LOCK: kv }, f = (async (u: string, o: RequestInit) => { seen.push(u, JSON.stringify(o.headers)); return new Response('ab', { status: 206, headers: { 'content-range': 'bytes 0-1/99', 'content-type': 'application/octet-stream', 'content-disposition': 'attachment' } }) }) as never
+    const p = await worker.fetch(new Request(String(r.play), { headers: { range: 'bytes=0-1' } }), e, undefined, { fetch: f, now: () => clock }); expect(p.status).toBe(206); expect(p.headers.get('content-type')).toBe('audio/mp4'); expect(p.headers.get('content-range')).toBe('bytes 0-1/99'); expect(p.headers.get('content-disposition')).toBe('inline'); expect(seen[1]).toBe('{"range":"bytes=0-1"}')
+    expect((await call('/p/' + '0'.repeat(32), { pass: null })).status).toBe(404)
+  })
+  it('F7 parked films are started again once, when their time has come', async () => {
+    const sent: string[] = [], at = (ms: number) => new Date(clock + ms).toISOString(), films = [{ id: 'jparked01', state: 'waiting', waitingFor: 'writer', retryAt: at(-1000) }, { id: 'jparked02', state: 'waiting', waitingFor: 'writer', retryAt: at(9e6) }, { id: 'jparked03', state: 'waiting', waitingFor: 'script', retryAt: at(-1000) }]
+    const { env } = mk(), ctx = { now: () => clock, fetch: (async (u: string, o: RequestInit) => { if (String(u).endsWith('/dispatches')) { sent.push(String(o.body)); return new Response(null, { status: 204 }) } return new Response(JSON.stringify({ films })) }) as never }
+    expect(await wake(env, ctx)).toEqual(['jparked01']); expect(await wake(env, ctx)).toEqual([]); expect(sent).toHaveLength(1); expect(JSON.parse(sent[0]).inputs).toMatchObject({ job_id: 'jparked01', stage: 'resume' })
+  })
   it('F5 every film route needs the passphrase', async () => { const { call } = mk(); for (const p of ['/films', '/films/jabc1234', '/films/jabc1234/link/video']) expect((await call(p, { pass: 'no', ip: p })).status).toBe(401) })
 })
 
