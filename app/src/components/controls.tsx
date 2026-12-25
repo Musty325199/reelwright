@@ -4,7 +4,7 @@
  * - file picker is a real hidden input behind a custom button.
  * - select, checkbox, radio, switch and date are replaced with Radix-based controls.
  */
-import { useId, useRef, useState, type ReactNode, type ChangeEvent } from 'react'
+import { Fragment, useId, useRef, useState, type ReactNode, type ChangeEvent } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import * as Checkbox from '@radix-ui/react-checkbox'
@@ -65,7 +65,7 @@ export function Check_({ label, hint, checked, onChange, disabled }: { label: Re
 }
 export { Check_ as Checkbox }
 
-export type Opt<T extends string> = { value: T; label: string; sub?: string; /** colours the sub line: ok = passed, bad = failed */ tone?: 'ok' | 'bad' }
+export type Opt<T extends string> = { value: T; label: string; sub?: string; /** a heading shown above the first option of each group (Picker) */ group?: string; /** colours the sub line: ok = passed, bad = failed */ tone?: 'ok' | 'bad' }
 /** Card radios (e.g. Short / Long form). */
 export function RadioCards<T extends string>({ label, value, onChange, options, cols = 2 }: { label: string; value: T; onChange: (v: T) => void; options: Opt<T>[]; cols?: 1 | 2 }) {
   const lid = useId()
@@ -99,22 +99,22 @@ export function FilterChips<T extends string>({ label, value, onChange, options 
 }
 
 /** Select replacement: a field-looking button that opens a bottom sheet (phone) or centred dialog (wide) of radio rows. */
-export function Picker<T extends string>({ label, value, onChange, options, hint }: { label: string; value: T; onChange: (v: T) => void; options: Opt<T>[]; hint?: string }) {
+export function Picker<T extends string>({ label, value, onChange, options, hint, empty = 'Choose', disabled }: { label: string; value: T | ''; onChange: (v: T) => void; options: Opt<T>[]; hint?: string; /** shown while nothing is chosen */ empty?: string; disabled?: boolean }) {
   const id = useId(); const [open, setOpen] = useState(false); const cur = options.find((o) => o.value === value)
   return (
     <div className="grid gap-1.5">
       <span id={`${id}-l`} className="font-semibold">{label}</span>
       <Dialog.Root open={open} onOpenChange={setOpen}>
-        <Dialog.Trigger id={id} aria-labelledby={`${id}-l ${id}`} className="field picker-trigger"><span className="truncate">{cur?.label ?? 'Choose'}</span><ChevronsUpDown size={18} className="shrink-0 text-muted" aria-hidden /></Dialog.Trigger>
+        <Dialog.Trigger id={id} disabled={disabled} aria-labelledby={`${id}-l ${id}`} className="field picker-trigger disabled:opacity-60"><span className="truncate">{cur?.label ?? empty}</span><ChevronsUpDown size={18} className="shrink-0 text-muted" aria-hidden /></Dialog.Trigger>
         <Dialog.Portal>
           <Dialog.Overlay className="rw-overlay" />
           <Dialog.Content className="rw-sheet" aria-describedby={undefined}>
             <div className="mx-auto my-2 h-1.5 w-12 rounded-full bg-linestrong md:hidden" aria-hidden />
             <Dialog.Title className="text-xl mb-2">{label}</Dialog.Title>
             <Radio.Root value={value} onValueChange={(v) => { onChange(v as T); setOpen(false) }} aria-label={label} className="grid">
-              {options.map((o) => (
-                <Radio.Item key={o.value} value={o.value} className="rw-pick-row"><span className="min-w-0 text-left"><span className="block font-semibold">{o.label}</span>{o.sub && <span className="block text-sm text-muted">{o.sub}</span>}</span>
-                  <Radio.Indicator className="shrink-0"><Check size={20} strokeWidth={3} aria-hidden /></Radio.Indicator></Radio.Item>))}
+              {options.map((o, i) => (<Fragment key={o.value}>{o.group && o.group !== options[i - 1]?.group && <span className="label-caps mt-4 mb-1 block">{o.group}</span>}
+                <Radio.Item value={o.value} className="rw-pick-row"><span className="min-w-0 text-left"><span className="block font-semibold">{o.label}</span>{o.sub && <span className="block text-sm text-muted">{o.sub}</span>}</span>
+                  <Radio.Indicator className="shrink-0"><Check size={20} strokeWidth={3} aria-hidden /></Radio.Indicator></Radio.Item></Fragment>))}
             </Radio.Root>
             <Dialog.Close className="btn quiet w-full mt-3">Close</Dialog.Close>
           </Dialog.Content>

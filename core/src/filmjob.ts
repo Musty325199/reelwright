@@ -8,8 +8,8 @@ import type { JobFs } from './jobs'
 import { ID_RE } from './jobs'
 import { AUTO_FIELDS, pickFor, rulePicks, type AutoField, type Picks } from './pick'
 import { checkLook, checkUpload, withCredit, type Upload } from './look'
-import { WaitForBest } from './strong'
-import { isDrawn, polishStory, changeScenes, linesText, parseEdited, planBoard, storyHash, storyProblems, storySeconds, unsourced, writePack, writeStory, FILM_ROLES, NARRATORS, type CastMember, type FilmInput, type FilmPack, type FilmStory, type Storyboard, type StoryVerdict } from './film'
+import { nextRefill, WaitForBest } from './strong'
+import { isDrawn, polishStory, speakerOf, changeScenes, linesText, oneVoice, parseEdited, planBoard, storyHash, storyProblems, storySeconds, unsourced, writePack, writeStory, FILM_ROLES, NARRATORS, type CastMember, type FilmInput, type FilmPack, type FilmStory, type Storyboard, type StoryVerdict } from './film'
 
 export type FilmState = 'running' | 'waiting' | 'paused' | 'done' | 'failed'
 export type FilmStage = 'story' | 'board' | 'render'
@@ -31,13 +31,15 @@ const rd = async <T>(fs: JobFs, p: string): Promise<T | null> => { const t = awa
 export const loadFilm = (fs: JobFs, id: string) => rd<FilmRecord>(fs, F.film(id))
 export async function saveFilm(fs: JobFs, now: () => string, r: FilmRecord, patch: Partial<FilmRecord> = {}): Promise<FilmRecord> { const n = { ...r, ...patch, rev: r.rev + 1, updatedAt: now() }; await fs.write(F.film(n.id), JSON.stringify(n, null, 1) + '\n'); return n }
 
+/** A pasted script needs no topic: its first line says what it is about. */
+export const topicOf = (script: string) => (script.split(/\n+/).map((l) => (speakerOf(l)?.text ?? l).trim()).find((l) => l.length > 3) ?? '').slice(0, 140)
 /** Turns whatever the phone sent into a safe request, or says what is wrong. */
 export function checkFilmInput(raw: unknown): { ok: true; input: FilmInput } | { ok: false; message: string } {
   if (!raw || typeof raw !== 'object') return { ok: false, message: 'Say what the video is about.' }; const o = { ...(raw as Record<string, any>) }; const s = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
-  const rec = checkUpload(o.recording); const idea = s(o.idea, 600) || (rec ? `My recording: ${rec.name.replace(/\.[a-z0-9]{2,4}$/i, '')}` : ''); if (idea.length < 4) return { ok: false, message: 'Say what the video is about.' }
+  const rec = checkUpload(o.recording); const idea = s(o.idea, 600) || topicOf(s(o.lines, 16_000)) || (rec ? `My recording: ${rec.name.replace(/\.[a-z0-9]{2,4}$/i, '')}` : ''); if (idea.length < 4) return { ok: false, message: 'Say what the video is about.' }
   const auto = AUTO_FIELDS.filter((f) => (Array.isArray(o.auto) && o.auto.includes(f)) || o[f] === 'auto'); if (auto.length) { const p = rulePicks(idea, s(o.tone, 120)); for (const f of auto as AutoField[]) o[f] = p[f] }
   if (!['short', 'long'].includes(o.format) || !['stick', 'blocky', 'real'].includes(o.style) || !['true', 'story', 'advice'].includes(o.truth)) return { ok: false, message: 'Choose the length, the look and the kind of video.' }
-  const input: FilmInput = { idea, format: o.format, style: o.style, ...(isDrawn(o.drawn) ? { drawn: o.drawn } : {}), truth: o.truth, minutes: o.format === 'long' ? Math.min(12, Math.max(3, Math.round(Number(o.minutes) || 6))) : undefined, channel: s(o.channel, 60) || undefined, tone: s(o.tone, 120) || undefined, voice: (NARRATORS as readonly string[]).includes(o.voice) ? o.voice : 'am_michael', lines: s(o.lines, 16_000) || undefined, ...checkLook(o), ...(rec ? { recording: rec } : {}), ...(auto.length ? { auto } : {}) }
+  const input: FilmInput = { idea, format: o.format, style: o.style, ...(isDrawn(o.drawn) ? { drawn: o.drawn } : {}), truth: o.truth, minutes: o.format === 'long' ? Math.min(12, Math.max(3, Math.round(Number(o.minutes) || 6))) : undefined, channel: s(o.channel, 60) || undefined, tone: s(o.tone, 120) || undefined, voice: (NARRATORS as readonly string[]).includes(o.voice) ? o.voice : 'am_michael', lines: s(o.lines, 16_000) || undefined, ...(o.voices === 'many' ? { voices: 'many' as const } : {}), ...checkLook(o), ...(rec ? { recording: rec } : {}), ...(auto.length ? { auto } : {}) }
   const h = o.hero ?? {}; const role = (FILM_ROLES as readonly string[]).includes(h.role) ? h.role : undefined; if (role) input.hero = { role, skin: ['light', 'tan', 'brown', 'dark'].includes(h.skin) ? h.skin : undefined, hair: ['black', 'brown', 'blonde', 'red', 'grey', 'white'].includes(h.hair) ? h.hair : undefined }
   return { ok: true, input }
 }
@@ -72,6 +74,8 @@ export async function filmResume(d: FilmDeps, id: string): Promise<FilmRecord> {
   let r = await loadFilm(d.fs, id); if (!r) throw new Error('No such film.'); if (!(r.state === 'waiting' && r.waitingFor === 'writer' && r.todo) && !(r.state === 'paused' && r.stage === 'story')) return r
   r = await saveFilm(d.fs, d.now, r, { state: 'running', waitingFor: undefined, message: undefined, step: r.todo?.note ? 'Rewriting the script' : 'Writing the script' }); return r.todo ? write(d, r, r.todo) : begin(d, r)
 }
+/** how often a parked script is tried by itself */
+export const WRITER_TRIES = 4
 const lagos = (t: number) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(t))
 /** Write, then a strict reader judges it. If the best writers cannot be reached the film is parked, never handed to a weaker one. */
 async function write(d: FilmDeps, r: FilmRecord, todo: { note?: string; key: string }): Promise<FilmRecord> {
@@ -83,9 +87,10 @@ async function write(d: FilmDeps, r: FilmRecord, todo: { note?: string; key: str
     return await saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, story, retryAt: undefined, tries: undefined, todo: undefined, title: story.titles[0] ?? r.title, message: !given && !verdict ? 'The strict check could not run on this one, so read it carefully before you approve.' : verdict && !verdict.pass ? 'Not good enough yet. The strict check still found faults, listed below. Ask for a change, edit it, or drop this idea.' : todo.note ? 'Here is the new version.' : 'Read the script. Change any line you like, then approve it.' })
   } catch (e) {
     if (e instanceof WaitForBest) {
-      const tries = (r.tries ?? 0) + 1, now = Date.parse(d.now()), // "limit reached" was seen to clear within half an hour (25 Dec 2026), so it is asked again every hour or two and not only after the refill
-        at = e.why === 'used_up' ? Math.min(e.at + 10 * 60_000, now + (tries > 2 ? 120 : 60) * 60_000) : now + Math.min(180, 30 * 2 ** Math.min(tries - 1, 3)) * 60_000
-      return saveFilm(d.fs, d.now, r, { state: 'waiting', stage: 'story', waitingFor: 'writer', step: undefined, todo, tries, retryAt: new Date(at).toISOString(), message: `Waiting for the best writer. ${e.why === 'used_up' ? "Google says the limit for the best writers is reached for now" : 'Google says its best writers are too busy right now'}. It starts again by itself around ${lagos(at)} (Lagos). You can close the app.` })
+      // It never keeps asking all day. Busy: three tries, half an hour, one hour and two hours apart. Used up: once, after the refill. Then it stops and he decides.
+      const tries = (r.tries ?? 0) + 1, now = Date.parse(d.now()); if (tries > WRITER_TRIES) return saveFilm(d.fs, d.now, r, { state: 'paused', stage: 'story', waitingFor: undefined, step: undefined, todo, tries: 0, retryAt: undefined, message: 'The best writers did not answer, so it stopped trying. No more requests are used. Paste your own script, or tap Continue to try again.' })
+      const at = e.why === 'busy' && tries < WRITER_TRIES ? now + 30 * 2 ** (tries - 1) * 60_000 : (e.why === 'busy' ? nextRefill(now) : e.at) + 10 * 60_000
+      return saveFilm(d.fs, d.now, r, { state: 'waiting', stage: 'story', waitingFor: 'writer', step: undefined, todo, tries: e.why === 'used_up' ? WRITER_TRIES : tries, retryAt: new Date(at).toISOString(), message: `Waiting for the best writer. ${e.why === 'used_up' ? "Today's free requests for the best writers are used up" : 'Google says its best writers are too busy right now'}. It tries ${e.why === 'used_up' || tries >= WRITER_TRIES ? 'one more time' : 'again'} around ${lagos(at)} (Lagos), then ${e.why === 'used_up' || tries >= WRITER_TRIES ? 'stops' : 'at most ' + (WRITER_TRIES - tries) + ' more'}. You can close the app.` })
     }
     if (todo.note && r.story) return saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, todo: undefined, retryAt: undefined, message: `It could not be rewritten (${plainError(e, d.mask).slice(0, 160)}). The last version is still here.` })
     return fail(d, r, e)
@@ -95,7 +100,7 @@ async function write(d: FilmDeps, r: FilmRecord, todo: { note?: string; key: str
 export async function filmApproveScript(d: FilmDeps, id: string, a: { hash?: string; text?: string; recording?: unknown; look?: unknown; style?: unknown; drawn?: unknown; voice?: unknown }): Promise<{ ok: boolean; film: FilmRecord | null; message?: string }> {
   let r = await loadFilm(d.fs, id); if (!r?.story) return { ok: false, film: null, message: 'No such script.' }; if (!['waiting', 'failed', 'paused'].includes(r.state)) return { ok: false, film: r, message: 'This script is not waiting for approval.' }
   if (a.hash !== r.story.hash) return { ok: false, film: await saveFilm(d.fs, d.now, r, { message: 'The script changed since you opened it. Read it again, then approve.' }), message: 'hash' }
-  let story = r.story; if (a.text && a.text.trim() !== story.text) { const lines = parseEdited(a.text, story.cast); if (lines.length < 2) return { ok: false, film: await saveFilm(d.fs, d.now, r, { message: 'The edited script is empty, so nothing was approved.' }), message: 'empty' }; story = await storyOf({ ...story, lines }, r.input, r.facts?.map((f) => f.claim) ?? []) }
+  let story = r.story; if (a.text && a.text.trim() !== story.text) { const lines = parseEdited(a.text, story.cast, oneVoice(r.input) && story.lines.every((l) => l.who === 'N')); if (lines.length < 2) return { ok: false, film: await saveFilm(d.fs, d.now, r, { message: 'The edited script is empty, so nothing was approved.' }), message: 'empty' }; story = await storyOf({ ...story, lines }, r.input, r.facts?.map((f) => f.claim) ?? []) }
   if (a.recording === null) { const { recording: _, ...rest } = r.input; r = { ...r, input: rest } } else if (checkUpload(a.recording)) r = { ...r, input: { ...r.input, recording: checkUpload(a.recording) as Upload } }
   r = { ...r, input: { ...r.input, ...checkLook(a.look), ...(['stick', 'blocky', 'real'].includes(a.style as string) ? { style: a.style as FilmInput['style'] } : {}), ...(isDrawn(a.drawn) ? { drawn: a.drawn } : {}), ...((NARRATORS as readonly string[]).includes(a.voice as string) ? { voice: a.voice as string } : {}) } }
   r = await saveFilm(d.fs, d.now, r, { state: 'running', stage: 'board', waitingFor: undefined, step: 'Planning the scenes', message: undefined, story, planned: false, fixing: undefined, approved: { script: story.hash } })
@@ -124,7 +129,7 @@ export async function filmFix(d: FilmDeps, id: string, fixes: { scene: number; n
   return { changed: x.changed, film: await saveFilm(d.fs, d.now, r, { step: 'Drawing the new scenes', fixing: undefined, scenes: describe(x.board, r.story!), boardRev: (r.boardRev ?? 1) + 1 }) }
 }
 /** The render gate, and how many machines share the work. Factors are minutes of work per minute of video on one GitHub machine. */
-export const RENDER_FACTOR: Record<FilmInput['style'], { short: number; long: number }> = { stick: { short: 4, long: 4 }, blocky: { short: 9, long: 7 }, real: { short: 9, long: 9 } }
+export const RENDER_FACTOR: Record<FilmInput['style'], { short: number; long: number }> = { stick: { short: 4, long: 4 }, blocky: { short: 15, long: 12 }, real: { short: 9, long: 9 } }
 export async function filmRender(fs: JobFs, now: () => string, id: string, a: { boardRev?: number; title?: string; look?: unknown }): Promise<{ ok: boolean; parts: number; seconds: number; message?: string }> {
   const r = await loadFilm(fs, id); const no = (message: string) => ({ ok: false, parts: 0, seconds: 0, message }); if (!r?.story || !r.seconds) return no('The scenes are not ready.')
   if (r.approved?.script !== r.story.hash) return no('The script on file is not the one that was approved.'); if (r.state === 'running' || !r.boardRev || r.stage === 'story') return no('This film is not waiting for a render.')

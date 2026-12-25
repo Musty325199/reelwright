@@ -2,7 +2,7 @@
 import { T, L, Wd } from './timing.js'; import { WIDE } from './lib.js';
 const POSE = { stand: 'stand', think: 'think', point: 'point', shrug: 'shrug', cheer: 'cheer', shock: 'jump', step_back: 'recoil', reach: 'reach', stop: 'pullback', hands_on_hips: 'hips', arms_crossed: 'crossed', wave: 'count5', phone_call: 'phone', hold: 'mug', drink: 'sip', show_book: 'showbook', sit: 'sit', sit_worried: 'sittense', collapse: 'slump', sad: 'sag', angry_point: 'yell', hope: 'hope', facepalm: 'facepalm', stare: 'stare', walk: 'stand', run: 'stand', lie: 'stand', explain: 'explain', present: 'present', thumbs_up: 'thumbs', hands_in_pockets: 'pockets', cover_mouth: 'cover', hand_on_heart: 'heart' };
 const BLOCKY = { explain: 'reach', present: 'shrug', thumbs: 'count5', pockets: 'stand', cover: 'facepalm', heart: 'hope' }; // the 3D people have fewer gestures
-const PLAIN = { excited: 'happy', laughing: 'happy', crying: 'sad', confident: 'determined', thinking: 'skeptic', confused: 'worried', smirk: 'skeptic' }; // faces only the newer drawings have
+const PLAIN = { excited: 'happy', laughing: 'happy', confident: 'determined', thinking: 'skeptic', confused: 'worried', smirk: 'skeptic' }; // faces only the newer drawings have
 const MOVE = { push_in: [1.0, 1.10, 0, 0], pull_out: [1.12, 1.0, 0, 0], pan_left: [1.10, 1.10, 60, -60], pan_right: [1.10, 1.10, -60, 60], still: [1.02, 1.05, 0, 0], shake: [1.04, 1.10, 0, 0], rise: [1.06, 1.06, 0, 0] };
 const tidy = (w) => String(w || '').split(/\s+/)[0];
 export function compile(J) {

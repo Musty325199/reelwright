@@ -29,6 +29,8 @@ export const PLACES = {
   space: { special: 'space' }, stage: { special: 'stage' },
 };
 export const PLACE_IDS = Object.keys(PLACES);
+/** where people sit on a wooden bench; everywhere else they sit on a chair */
+export const onBench = (place) => { const p = PLACES[place]; return !!p && (!!p.out || ['museum', 'temple', 'courtroom', 'prison', 'dungeon'].includes(place)); };
 export const SKINS = { light: ['#FFF3E2', '#F1D9BC'], tan: ['#EBC094', '#D3A273'], brown: ['#B57F52', '#96633B'], dark: ['#7E5233', '#653F25'] };
 const H = { black: '#241D1C', brown: '#6B4A2F', blonde: '#D9A441', red: '#9A3F2E', grey: '#A9ABB3', white: '#E9EAEE' };
 // clothes: one entry per role; a story's character = role + skin + hair + optional colour

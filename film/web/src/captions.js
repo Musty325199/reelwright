@@ -15,7 +15,7 @@ function split(n) { const O = []; let c = []; const push = () => { if (c.length)
 export function makeCaptions(J, CH, who, look) {
   const o = J.captions || {}, style = o.style || 'auto'; if (style === 'none') return () => {}; if (style === 'auto') return (t) => classic(CH, t, who, look);
   const d = D[style] || D.pop, C = split(d.n), mix = o.color === 'mix', one = COL[o.color] || COL.yellow, S = d.size * (WIDE ? 0.66 : 1) * (o.size === 'big' ? 1.18 : o.size === 'small' ? 0.84 : 1), Y = o.place === 'middle' ? H * (WIDE ? 0.62 : 0.6) : WIDE ? H - 104 : 1540, max = WIDE ? W * 0.8 : 910;
-  const font = (z) => `${d.w || 900} ${z}px ${d.f}`; const clean = (w) => { const s = style === 'clean' || style === 'plate' || style === 'type' ? w : w.replace(/[.,;:]+["']?$/, '').replace(/^["']/, ''); return d.up ? s.toUpperCase() : s; };
+  const font = (z) => `${d.w || 900} ${z}px ${d.f}`; const clean = (w) => { const s = style === 'clean' || style === 'plate' || style === 'type' ? w : w.replace(/["“”]/g, '').replace(/[.,;:]+'?$/, '').replace(/^'/, '').replace(/([?!])'$/, '$1'); return d.up ? s.toUpperCase() : s; };
   return (t) => {
     let k = -1; for (let i = 0; i < C.length; i++) if (C[i][0].s - 0.05 <= t) k = i; if (k < 0) return; const c = C[k], nx = C[k + 1], end = Math.min(nx ? nx[0].s - 0.05 : 1e9, c[c.length - 1].e + 0.32); if (t > end) return;
     const lt = t - c[0].s + 0.05, w0 = c.map((w) => w.w), ws = w0.map(clean); ctx.save(); ctx.font = font(S); ctx.letterSpacing = '0px'; const gap = S * (d.f === 'Anton' || d.f === 'Bebas' ? 0.27 : 0.3), wd = ws.map((s) => ctx.measureText(s).width);
