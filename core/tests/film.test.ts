@@ -38,4 +38,7 @@ describe('film studio', () => {
     expect((await patient(base, async (ms: number) => void (waited = ms)).call({}, {}, undefined)).output.text).toBe('ok'); expect(waited).toBe(21_500); calls = 0
     await expect(patient({ ...base, call: async () => { throw new ProviderError('quota', 'day', { retryAfterMs: 3_600_000 }) } }).call({}, {}, undefined)).rejects.toThrow('day')
   })
+  it('mends the small slips models make in a reply', async () => { const { mendJson } = await import('../src/schemas'); const ok = JSON.stringify({ a: ['x, "y"', 'b\n'], n: [1, -2, true, null], o: { k: 'It: "is"' } })
+    expect(JSON.parse(mendJson(ok))).toEqual(JSON.parse(ok)); expect(JSON.parse(mendJson('{"t":["She said "run", then left","b"],"l":[{"w":"N"} {"w":"M",}]}'))).toEqual({ t: ['She said "run", then left', 'b'], l: [{ w: 'N' }, { w: 'M' }] })
+  })
 })

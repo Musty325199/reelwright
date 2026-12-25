@@ -82,6 +82,23 @@ function coerceClaims(v: any): any {
     ...(Array.isArray(v.people) ? { people: v.people.filter(obj).map((p: any) => ({ name: str(p.name), role: str(p.role) || 'unknown', legalStatus: LEGAL_WORDS[str(p.legalStatus).toLowerCase().trim()] ?? 'unknown', quote: str(p.quote) })) } : {}),
   }
 }
+/** Mends the slips models make: a quote mark left bare inside a sentence, a missing or an extra comma, a line break inside a text. Good JSON comes out unchanged. */
+export function mendJson(t: string): string {
+  let o = '', inside = false; const next = (i: number) => { let j = i; while (j < t.length && /\s/.test(t[j])) j++; return j }
+  for (let i = 0; i < t.length; i++) { const c = t[i]
+    if (inside) {
+      if (c === '\\') { o += c + (t[++i] ?? ''); continue } if (c === '\n' || c === '\r' || c === '\t') { o += ' '; continue } if (c !== '"') { o += c; continue }
+      const j = next(i + 1), n = t[j]; let ends = j >= t.length || n === '}' || n === ']' || n === ':' || (n === '"' && /[\r\n]/.test(t.slice(i + 1, j)))
+      if (n === ',') { const m = t[next(j + 1)]; ends = m === '"' || m === '{' || m === '[' || m === '}' || m === ']' || /^(-?\d+[.\d]*\s*[,}\]]|(true|false|null)\s*[,}\]])/.test(t.slice(next(j + 1), next(j + 1) + 24)) }
+      if (ends) { inside = false; o += c; if (n === '"') o += ',' } else o += '\\"'
+      continue
+    }
+    if (c === '"') { inside = true; o += c; continue }
+    const n = t[next(i + 1)]; if (c === ',' && (n === '}' || n === ']')) continue
+    o += c; if ((c === '}' || c === ']') && (n === '{' || n === '[' || n === '"')) o += ','
+  }
+  return o
+}
 /** Extracts JSON from a model reply (plain, fenced ```json, or surrounded by prose) and validates it. */
 export function parseModelJson<T = unknown>(text: string, schema: SchemaName): ParseResult<T> {
   const candidates: string[] = []
@@ -91,7 +108,7 @@ export function parseModelJson<T = unknown>(text: string, schema: SchemaName): P
   let lastErr = 'No JSON object found in the reply.'
   for (const c of candidates) {
     let v: unknown
-    try { v = JSON.parse(c) } catch (e) { lastErr = `Not valid JSON: ${(e as Error).message}`; continue }
+    try { v = JSON.parse(c) } catch (e) { try { v = JSON.parse(mendJson(c)) } catch { lastErr = `Not valid JSON: ${(e as Error).message}`; continue } }
     if (schema === 'claims') v = coerceClaims(v)
     const fn = validators[schema]
     if (fn(v)) return { ok: true, value: v as T, errors: [] }
