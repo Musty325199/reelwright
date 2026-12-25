@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; SRC="$(cd "$1" && pwd)"; ONLY="${2:-}"; W
 mkdir -p "$W"; cp "$SRC/storyboard.json" "$SRC/script.json" "$W/"
 STYLE=$(node -p "JSON.parse(require('fs').readFileSync('$W/storyboard.json')).style"); FMT=$(node -p "JSON.parse(require('fs').readFileSync('$W/storyboard.json')).format")
 if [ "$FMT" = "16:9" ]; then export VW=1920 VH=1080; else export VW=1080 VH=1920; fi
-[ "$STYLE" = blocky ] && export SOFTWARE_GL=1 || true
+if [ "$STYLE" = blocky ]; then export SOFTWARE_GL=1; . "$HERE/ci/gl.sh"; fi
 if [ ! -f "$W/lines.json" ] || [ -z "$ONLY" ]; then $PY "$HERE/py/voice.py" "$W" ${VOICE_MODE:-all}; fi
 if [ "$STYLE" = real ]; then $PY "$HERE/py/assets.py" "$W" ${ONLY:+--only "$ONLY"}; fi
 cd "$HERE/web"; node tools/capture.mjs cues; $PY "$HERE/py/mix.py" "$W"

@@ -86,7 +86,7 @@ export async function filmFix(d: FilmDeps, id: string, fixes: { scene: number; n
   return { changed: x.changed, film: await saveFilm(d.fs, d.now, r, { step: 'Drawing the new scenes', scenes: describe(x.board, r.story!), boardRev: (r.boardRev ?? 1) + 1 }) }
 }
 /** The render gate, and how many machines share the work. Factors are minutes of work per minute of video on one GitHub machine. */
-export const RENDER_FACTOR: Record<FilmInput['style'], { short: number; long: number }> = { stick: { short: 4, long: 4 }, blocky: { short: 24, long: 14 }, real: { short: 9, long: 9 } }
+export const RENDER_FACTOR: Record<FilmInput['style'], { short: number; long: number }> = { stick: { short: 4, long: 4 }, blocky: { short: 9, long: 7 }, real: { short: 9, long: 9 } }
 export async function filmRender(fs: JobFs, now: () => string, id: string, a: { boardRev?: number; title?: string }): Promise<{ ok: boolean; parts: number; seconds: number; message?: string }> {
   const r = await loadFilm(fs, id); const no = (message: string) => ({ ok: false, parts: 0, seconds: 0, message }); if (!r?.story || !r.seconds) return no('The scenes are not ready.')
   if (r.approved?.script !== r.story.hash) return no('The script on file is not the one that was approved.'); if (!(r.state === 'waiting' || r.state === 'failed') || !r.boardRev) return no('This film is not waiting for a render.')
