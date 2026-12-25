@@ -1,0 +1,15 @@
+name: music-library
+on: workflow_dispatch
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+      - run: python3 film/ci/music.py
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view music-1 >/dev/null 2>&1 || gh release create music-1 --title "Music shelf" --notes "Music by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0, https://creativecommons.org/licenses/by/4.0/ . Trimmed and evened out in loudness."
+          tar -cf out/samples.tar -C out samples list.json; gh release upload music-1 out/*.mp3 out/samples.tar --clobber
