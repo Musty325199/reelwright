@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseModelJson, realArticle, checkFilmInput, checkNiche, filmStory, filmApproveScript, findProof, isoSeconds, loadFilm, median, pickFor, rulePicks, runTopicSearch, youtube, MUSIC, NARRATORS, type TopicSearch } from '../src'
+import { NICHES, kindOf, runTopicSearch as _r } from '../src'
+void _r
 const now = new Date('2026-12-25T08:00:00Z'), ago = (d: number) => new Date(now.getTime() - d * 86400e3).toISOString()
 /** A small YouTube: channel A normally gets 2,000 and had one hit; B is big and had a normal day; C is in another language. */
 const vid = (id: string, ch: string, views: number, title: string, o: any = {}) => ({ id, snippet: { title, channelId: ch, channelTitle: `Channel ${ch}`, publishedAt: ago(o.days ?? 20), categoryId: '24', defaultAudioLanguage: o.lang, liveBroadcastContent: 'none' }, statistics: { viewCount: String(views) }, contentDetails: { duration: o.dur ?? 'PT48S' } })
@@ -46,4 +48,15 @@ describe('Recommended choices', () => {
     const f = await filmStory(d, 'jpick001', { idea: 'Two friends', format: 'short', style: 'auto', truth: 'auto', voice: 'auto', captions: 'auto', music: 'auto', lines: 'NARRATOR: He opened the door slowly.\nADA: Who is there?\nNARRATOR: Nobody answered him.\nADA: Then who knocked?\nNARRATOR: The door closed by itself.' }); expect(f.input.style).toBe('stick'); expect(f.picks!.voice).toBe('am_puck')
     if (f.story) { await filmApproveScript(d, 'jpick001', { hash: f.story.hash, style: 'blocky', voice: 'bm_lewis' }); const g = (await loadFilm(fs, 'jpick001'))!; expect(g.input).toMatchObject({ style: 'blocky', voice: 'bm_lewis' }); expect(JSON.parse(m.get('films/jpick001/storyboard.json')!).style).toBe('blocky') }
   })
+})
+
+describe('niches', () => {
+  const V = Array.from({ length: 6 }, (_, i) => ({ id: `v${i}`, snippet: { title: `Psychology of people who do thing ${i}`, channelId: `c${i}`, channelTitle: `C${i}`, publishedAt: '2026-12-01T00:00:00Z' }, statistics: { viewCount: '900000' }, contentDetails: { duration: 'PT45S' } }))
+  const get2 = (async (p: string, q: Record<string, string>) => p === 'search' ? { items: V.map((v) => ({ id: { videoId: v.id } })) } : p === 'videos' ? { items: q.id.startsWith('v') ? V : Array.from({ length: 6 }, (_, i) => ({ id: `u${i}`, snippet: { publishedAt: '2026-11-20T00:00:00Z' }, statistics: { viewCount: '1000' }, contentDetails: { duration: 'PT40S' } })) } : p === 'channels' ? { items: V.map((v) => ({ id: v.snippet.channelId, statistics: { subscriberCount: '5000' }, contentDetails: { relatedPlaylists: { uploads: 'x' } } })) } : { items: ['u1', 'u2', 'u3', 'u4', 'u5'].map((x) => ({ contentDetails: { videoId: x } })) }) as never
+  it('every niche is complete and has its own id', () => { expect(new Set(NICHES.map((n) => n.id)).size).toBe(NICHES.length); for (const n of NICHES) expect(n.queries.length).toBe(4); for (const s of ['stick', 'blocky', 'real']) expect(NICHES.filter((n) => n.style === s)).toHaveLength(8) })
+  it('"psychology facts about people" is about minds, not a famous person; crime and history stay real', () => { expect(kindOf('psychology facts about people')).toBe('advice'); expect(kindOf('dating advice')).toBe('advice'); expect(kindOf('true crime')).toBe('case'); expect(kindOf('history')).toBe('case'); expect(kindOf('animal facts')).toBe('facts'); expect(kindOf('scary stories')).toBeUndefined() })
+  it('a tapped niche searches its own words, never looks up real people, and fixes the kind of video', async () => {
+    const asked: string[] = []; let looked = 0; let prompt = ''; const ask2 = (async (_k: string, s: string, i: { prompt: string }) => { asked.push(s); if (s === 'topicFit') return { videos: V.map((_, n) => ({ i: n, fits: true, about: 'x' })) }; if (s === 'nicheTopics') { prompt = i.prompt; return { topics: [{ idea: 'Some people push their chair back every time. It says something about how they were raised.', title: 'Why Some People Push In Chairs', why: 'same hook', truth: 'true', from: [0], match: 9 }] } } throw new Error(s) }) as never
+    const t = await runTopicSearch({ ask: ask2, get: get2, now: () => new Date('2026-12-25T00:00:00Z'), check: async () => { looked++; return null }, write: async () => {} }, 'jniche01', { nicheId: 'psychology', format: 'short' })
+    expect(t).toMatchObject({ state: 'done', nicheId: 'psychology', style: 'stick' }); expect(t.ideas?.[0].truth).toBe('advice'); expect(looked).toBe(0); expect(asked).toEqual(['topicFit', 'nicheTopics']); expect(prompt).toContain('Never turn it into the life of a famous'); expect(prompt).not.toContain('REAL CASE below') })
 })

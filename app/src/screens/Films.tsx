@@ -46,15 +46,16 @@ const STYLES: { value: FilmInput['style']; label: string; sub: string }[] = [{ v
 export function NewFilm() {
   const cfg = useConfig(); const nav = useNavigate(); const [params] = useSearchParams(); const [d, setD] = useState<Draft>(() => { try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(DRAFT) ?? '{}'), ...FRESH, idea: params.get('topic') ?? '', ...(params.get('topic') ? { from: 'mine' as const } : {}) } } catch { return EMPTY } })
   const set = (p: Partial<Draft>) => setD((x) => { const n = { ...x, ...p }; try { localStorage.setItem(DRAFT, JSON.stringify(n)) } catch { /* fine */ } return n }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
-  const go = async () => {
-    const c = checkFilmInput({ ...d, captions: d.captions ?? 'auto', music: d.music ?? 'auto', minutes: Number(d.minutes), hero: { role: d.role, skin: d.skin } }); if (!c.ok) { setErr(c.message); return } setBusy(true); setErr('')
+  const go = async (o: Partial<Draft> = {}) => {
+    const x = { ...d, ...o }, c = checkFilmInput({ ...x, captions: x.captions ?? 'auto', music: x.music ?? 'auto', minutes: Number(x.minutes), hero: { role: x.role, skin: x.skin } }); if (!c.ok) { setErr(c.message); return } setBusy(true); setErr('')
     const r = await api<{ id: string }>('/films', { method: 'POST', body: c.input }); setBusy(false); if (!r.ok) { setErr(r.message ?? 'Could not start.'); return } addFresh({ id: r.body.id, title: c.input.idea.slice(0, 80), at: Date.now() }); nav(`/film?id=${r.body.id}`)
   }
   return (<><Header kicker="Any niche" title="New video" /><Page>
     <div className={`${G} gap-5 max-w-xl`}>
       {!isConfigured(cfg) && <Connect />}
       <Segmented label="Where the topic comes from" value={d.from} onChange={(from) => set({ from })} options={[{ value: 'find', label: 'Find a topic' }, { value: 'mine', label: 'My own idea' }]} />
-      {d.from === 'find' ? <FindTopic format={d.format} onFormat={(format) => set({ format })} onPick={(t: TopicIdea, format) => { set({ ...FRESH, from: 'mine', idea: t.idea, truth: t.truth, format }); window.scrollTo({ top: 0 }) }} /> : <>
+      {d.from === 'find' && err && <p role="alert" className="card m-0 p-3 text-error">{err}</p>}
+      {d.from === 'find' ? <FindTopic format={d.format} onFormat={(format) => set({ format })} starting={busy} onStart={(t: TopicIdea, format, style) => void go({ ...EMPTY, ...FRESH, channel: d.channel, minutes: d.minutes, idea: t.idea, truth: t.truth, format, style: style ?? 'auto' })} onPick={(t: TopicIdea, format, style) => { set({ ...FRESH, from: 'mine', idea: t.idea, truth: t.truth, format, style: style ?? 'auto' }); window.scrollTo({ top: 0 }) }} /> : <>
       <TextArea label="What is the video about?" value={d.idea} onChange={(idea) => set({ idea })} rows={3} placeholder="A night guard notices one painting changes every morning" hint="One or two sentences. Specific beats general." />
       <RadioCards label="Length" value={d.format} onChange={(format) => set({ format })} options={[{ value: 'short', label: 'Short', sub: '9:16 · 35-55s' }, { value: 'long', label: 'Long video', sub: '16:9 · 3-12 min' }]} />
       {d.format === 'long' && <Picker label="How long?" value={d.minutes} onChange={(minutes) => set({ minutes })} options={['3', '4', '5', '6', '8', '10', '12'].map((m) => ({ value: m, label: `About ${m} minutes` }))} />}

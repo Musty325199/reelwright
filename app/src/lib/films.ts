@@ -21,13 +21,13 @@ export function useFilms() {
 }
 /** One topic search. The last one is remembered, so he can close the app while it looks. */
 export type Search = Omit<Partial<TopicSearch>, 'state'> & { state: TopicSearch['state'] | 'queued' }
-const LAST = 'rw.topics.last'; type Asked = { id: string; niche: string; format: FilmInput['format']; at: number }
+const LAST = 'rw.topics.last'; type Asked = { id: string; niche: string; nicheId?: string; format: FilmInput['format']; at: number }
 export const lastSearch = (): Asked | null => { try { return JSON.parse(localStorage.getItem(LAST) ?? 'null') as Asked | null } catch { return null } }
 export function useTopicSearch() {
   const cfg = useConfig(); const [asked, setAsked] = useState<Asked | null>(lastSearch); const [res, setRes] = useState<Search | null>(null); const [error, setError] = useState('')
   const load = useCallback(async () => { if (!asked || !isConfigured(cfg)) return false; const r = await api<Search>(`/topics/${asked.id}`); if (!r.ok) { setError(r.message ?? 'Could not load.'); return true } setError(''); const lost = r.body.state === 'queued' && Date.now() - asked.at > 12 * 60_000; setRes(lost ? { state: 'failed', message: 'That search did not start. Try again.' } : r.body); return !lost && (r.body.state === 'queued' || r.body.state === 'running') }, [asked, cfg])
   usePoll(load, [asked?.id, cfg.url, cfg.passphrase])
-  const find = async (niche: string, format: FilmInput['format'], skip: string[]) => { setError(''); const r = await api<{ id: string }>('/topics', { method: 'POST', body: { niche, format, skip } }); if (!r.ok) { setError(r.message ?? 'Could not start.'); return } const a = { id: r.body.id, niche, format, at: Date.now() }; try { localStorage.setItem(LAST, JSON.stringify(a)) } catch { /* fine */ } setRes({ state: 'queued' }); setAsked(a) }
+  const find = async (niche: string, format: FilmInput['format'], skip: string[], nicheId?: string) => { setError(''); const r = await api<{ id: string }>('/topics', { method: 'POST', body: { niche, format, skip, ...(nicheId ? { nicheId } : {}) } }); if (!r.ok) { setError(r.message ?? 'Could not start.'); return } const a = { id: r.body.id, niche, format, at: Date.now(), ...(nicheId ? { nicheId } : {}) }; try { localStorage.setItem(LAST, JSON.stringify(a)) } catch { /* fine */ } setRes({ state: 'queued' }); setAsked(a) }
   return { asked, res, error, find, busy: res?.state === 'queued' || res?.state === 'running' }
 }
 export function useFilm(id: string) {
