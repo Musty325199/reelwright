@@ -3,6 +3,7 @@
 set -euo pipefail
 bash "$(dirname "$0")/tools.sh"
 pip install -q kokoro-onnx sherpa-onnx scipy numpy opencv-python-headless onnxruntime
+pip install -q --no-deps mtcnn-onnxruntime
 M="$FILM_MODELS"; mkdir -p "$M/kokoro"; get(){ [ -s "$2" ] || { curl -fsSL --retry 4 -o "$2.tmp" "$1" && mv "$2.tmp" "$2"; }; }
 get https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx "$M/kokoro/kokoro-v1.0.onnx"
 get https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin "$M/kokoro/voices-v1.0.bin"

@@ -36,7 +36,9 @@ export function checkFilmInput(raw: unknown): { ok: true; input: FilmInput } | {
 export interface FilmDeps { fs: JobFs; now: () => string; ask: Ask; research?: (topic: string) => Promise<FactsTable>; mask?: (s: string) => string; log?: (s: string) => void }
 const usable = (f: Fact) => !f.metadata && ['confirmed', 'primary_document', 'single_source'].includes(f.status)
 const storyOf = async (story: FilmStory, input: FilmInput, facts: string[], problems = storyProblems(story.lines, input)) => ({ ...story, text: linesText(story.lines), seconds: storySeconds(story.lines), hash: await storyHash(story), problems, unsourced: input.truth === 'true' ? unsourced(story.lines, facts) : [] })
-const fail = (d: FilmDeps, r: FilmRecord, e: unknown) => saveFilm(d.fs, d.now, r, { state: 'failed', step: undefined, waitingFor: undefined, message: (d.mask ?? String)(e instanceof Error ? e.message : String(e)).slice(0, 300) })
+/** The one failure he can do nothing about: say what it is and when it ends. Google's day turns at midnight Pacific. */
+export const plainError = (e: unknown, mask: (s: string) => string = String): string => { const x = e as { name?: string; message?: string; attempts?: { reason: string }[]; cause?: unknown }, all = `${x?.message ?? e} ${(x?.attempts ?? []).map((a) => a.reason).join(' ')}`; return (/All llm providers failed/.test(all) || x?.name === 'AllProvidersExhausted') && (!x?.attempts || /rate|quota|limit/i.test(all)) ? "Today's free AI allowance is used up. It refills at 9 AM Lagos time. Try again after that." : mask(String(x?.message ?? e)) }
+const fail = (d: FilmDeps, r: FilmRecord, e: unknown) => saveFilm(d.fs, d.now, r, { state: 'failed', step: undefined, waitingFor: undefined, message: plainError(e, d.mask).slice(0, 300) })
 
 export async function filmStory(d: FilmDeps, id: string, rawInput: unknown): Promise<FilmRecord> {
   if (!ID_RE.test(id)) throw new Error('Bad film id.'); const c = checkFilmInput(rawInput); const t = d.now(); const old = await loadFilm(d.fs, id); if (old && old.state !== 'failed') throw new Error('That film already exists.')
@@ -53,7 +55,7 @@ export async function filmRewrite(d: FilmDeps, id: string, note: string): Promis
   let r = await loadFilm(d.fs, id); if (!r?.story) throw new Error('No script to change.'); if (r.state === 'running') throw new Error('It is still working.')
   r = await saveFilm(d.fs, d.now, r, { state: 'running', stage: 'story', waitingFor: undefined, step: 'Rewriting the script', approved: undefined })
   try { const facts = r.facts?.map((f) => f.claim) ?? []; const w = await writeStory(d.ask, r.input, { facts, note, previous: r.story!.lines, key: `rewrite${r.rev}` }); const story = await storyOf(w.story, r.input, facts, w.problems); return saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, story, title: story.titles[0] ?? r.title, message: 'Here is the new version.' }) }
-  catch (e) { return saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, message: `It could not be rewritten (${(d.mask ?? String)((e as Error).message).slice(0, 160)}). The last version is still here.` }) }
+  catch (e) { return saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, message: `It could not be rewritten (${plainError(e, d.mask).slice(0, 160)}). The last version is still here.` }) }
 }
 /** Script approval. The hash proves the owner saw this version; `text` is the version with their own edits, and that is what gets made. */
 export async function filmApproveScript(d: FilmDeps, id: string, a: { hash?: string; text?: string }): Promise<{ ok: boolean; film: FilmRecord | null; message?: string }> {

@@ -64,4 +64,8 @@ export const workersAi = httpAdapter<LlmIn, LlmOut>({
 })
 /** Bigger Gemini models for the film studio's writing. Often busy (503), so each is its own provider and the next one takes over. Not in the default chain. */
 export const geminiModel = (id: string, model: string): Adapter<LlmIn, LlmOut> => { const as = (env: Record<string, string | undefined>) => ({ ...env, GEMINI_MODEL: model }) as never; return { ...gemini, id, label: `Gemini ${model}`, call: (i, ctx, signal) => gemini.call(i, { ...ctx, env: as(ctx.env as never) }, signal) } }
+/** Groq's free models refill every minute: when it says "try again in N seconds" (up to 75), wait and ask the same model again instead of dropping to a weaker one. */
+export const patient = (a: Adapter<LlmIn, LlmOut>, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), maxMs = 75_000): Adapter<LlmIn, LlmOut> => ({ ...a, timeoutMs: (a.timeoutMs ?? 20_000) * 2 + maxMs, call: async (i, ctx, sig) => {
+  try { return await a.call(i, ctx, sig) } catch (e) { const ms = e instanceof ProviderError && (e.kind === 'rate_limit' || e.kind === 'quota') ? e.opts.retryAfterMs : undefined; if (!ms || ms > maxMs) throw e; await wait(ms + 1500); return a.call(i, ctx, sig) }
+} })
 export const LLM_CHAIN: Adapter[] = [gemini, groq, groq120, groqQwen, openrouter, workersAi]

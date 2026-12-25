@@ -32,4 +32,10 @@ describe('film studio', () => {
   })
   it('a real person never gets invented words', async () => { const ask = (async (k: string, sc: string) => { if (sc !== 'filmStory') throw new Error('x'); return { cast: [{ id: 'ISMAY', role: 'boss' }, { id: 'SAILOR', role: 'worker' }], lines: [...Array(7)].map((_, i) => ({ who: i === 2 ? 'ISMAY' : i === 4 ? 'SAILOR' : 'N', text: `Line number ${['a', 'b', 'c', 'd', 'e', 'f', 'g'][i]} about the boats.` })) } }) as never; const r = await writeStory(ask, { ...input, truth: 'true' }, { facts: ['The plans were not approved by J. Bruce Ismay, chairman.', 'A sailor saw it.'] }); expect(new Set(r.story.lines.map((l) => l.who))).toEqual(new Set(['N', 'SAILOR'])) })
   it('a true story without research is refused, not invented', async () => { const f = await filmStory({ fs: mem(), now, ask: good }, 'jtest002', { ...input, truth: 'true' }); expect(f.state).toBe('failed') })
+  it('says plainly when the free AI is used up, and only then', async () => { const { plainError, patient, ProviderError, AllProvidersExhausted } = await import('../src') as any
+    expect(plainError(new AllProvidersExhausted('llm', [{ provider: 'gemini_38', reason: 'rate_limit: 429' }], null))).toMatch(/9 AM Lagos/); expect(plainError(new Error('No such script.'))).toBe('No such script.')
+    let calls = 0, waited = 0; const base = { id: 'groq_120b', label: 'x', capability: 'llm', envKeys: [], call: async () => { if (!calls++) throw new ProviderError('rate_limit', '429', { retryAfterMs: 20_000 }); return { output: { text: 'ok' } } } }
+    expect((await patient(base, async (ms: number) => void (waited = ms)).call({}, {}, undefined)).output.text).toBe('ok'); expect(waited).toBe(21_500); calls = 0
+    await expect(patient({ ...base, call: async () => { throw new ProviderError('quota', 'day', { retryAfterMs: 3_600_000 }) } }).call({}, {}, undefined)).rejects.toThrow('day')
+  })
 })

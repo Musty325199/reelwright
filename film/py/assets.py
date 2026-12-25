@@ -43,32 +43,62 @@ def mask(rgb):
     if 'm' not in SES: SES['m']=ort.InferenceSession(MD+'/isnet-general-use.onnx',providers=['CPUExecutionProvider'])
     s=SES['m']; n=1024; x=cv2.resize(rgb,(n,n),interpolation=cv2.INTER_AREA).astype(np.float32)/255-.5; o=s.run(None,{s.get_inputs()[0].name:x.transpose(2,0,1)[None]})[0][0,0]; o=(o-o.min())/(o.max()-o.min()+1e-6); return cv2.resize(o,(rgb.shape[1],rgb.shape[0]),interpolation=cv2.INTER_CUBIC).clip(0,1)
 FACE=None
-def has_face(a):
-    # Wikimedia photos often show a named real person; a story must never use one as its character
-    global FACE; FACE=FACE or cv2.CascadeClassifier(cv2.data.haarcascades+'haarcascade_frontalface_default.xml'); s=640/max(a.shape[:2]); g=cv2.cvtColor(cv2.resize(a,None,fx=s,fy=s),cv2.COLOR_BGR2GRAY); return len(FACE.detectMultiScale(g,1.12,6,minSize=(34,34)))>0
-def photo(i,data,want,commons_=False):
+def faces(a):
+    # every face as x, y, w, h in 0..1. MTCNN (small ONNX models inside the pip package)
+    global FACE
+    if FACE is None:
+        import types; sys.modules.setdefault('imghdr',types.ModuleType('imghdr')); cv2.cv2=cv2
+        from mtcnn_ort import MTCNN
+        FACE=MTCNN()
+    s=800/max(a.shape[:2]); b=cv2.resize(a,None,fx=s,fy=s,interpolation=cv2.INTER_AREA) if s<1 else a; h,w=b.shape[:2]
+    try: r=FACE.detect_faces(b[...,::-1].copy())
+    except Exception as x: print('face finder:',type(x).__name__); return []
+    return [[f['box'][0]/w,f['box'][1]/h,f['box'][2]/w,f['box'][3]/h] for f in r if f['confidence']>.95 and f['box'][3]/h>.045]
+def framing(F,w,h,text,q,top_touch):
+    """The box that must stay in the picture, or an error when the photo itself cuts the head."""
+    if F:
+        big=max(F,key=lambda f:f[2]*f[3]); near=[f for f in F if f[2]*f[3]>big[2]*big[3]*.45]; x0=min(f[0] for f in near); y0=min(f[1] for f in near); x1=max(f[0]+f[2] for f in near); y1=max(f[1]+f[3] for f in near)
+        if y0-big[3]*.18<0: raise ValueError('the head is cut in the photo itself')
+        ar=16/9 if WIDE else 9/16; cw=min(1,ar*h/w)
+        if (x1-x0)*1.35>cw: x0,y0,x1,y1=big[0],big[1],big[0]+big[2],big[1]+big[3]      # a group too wide for the frame: keep the biggest face
+        if (x1-x0)*1.35>cw or (y1-y0)*1.4>min(1,w/ar/h): raise ValueError('the face is too big for the frame')
+        return [round(v,4) for v in (x0,y0,x1-x0,y1-y0)]
+    if PEOPLE.search(text) and top_touch and not re.search(r'\b(hands?|feet|shoes|crowd|silhouette)\b',q,re.I): raise ValueError('a person without a head in the photo')
+    return None
+def photo(i,data,want,commons_=False,text='',q=''):
     a=cv2.imdecode(np.frombuffer(data,np.uint8),cv2.IMREAD_COLOR)
     if a is None: raise ValueError('not a picture')
-    if commons_ and has_face(a): raise ValueError('shows a real person')
+    F0=faces(a)
+    if commons_ and F0: raise ValueError('shows a real person')
     h,w=a.shape[:2]; T=1500 if WIDE else 2100; k=T/h if not WIDE else 2100/w; k=min(k,2.4)
     if abs(k-1)>.05: a=cv2.resize(a,None,fx=k,fy=k,interpolation=cv2.INTER_AREA if k<1 else cv2.INTER_CUBIC)
     g=float(cv2.cvtColor(a,cv2.COLOR_BGR2GRAY).mean())      # lift pictures that would be too dark to read on a phone
     if g<82: e=max(.5,np.log(92/255)/np.log(max(g,12)/255)); a=cv2.LUT(a,(255*(np.arange(256)/255.)**e).clip(0,255).astype(np.uint8))
-    a=cv2.addWeighted(a,1.35,cv2.GaussianBlur(a,(0,0),1.4),-.35,0); h,w=a.shape[:2]; d=f'{P}/a/{i}'; O=dict(type='photo',file=f'a/{i}/p.jpg',cx=.5,cy=.5); cv2.imwrite(d+'/p.jpg',a,[1,90])
+    a=cv2.addWeighted(a,1.35,cv2.GaussianBlur(a,(0,0),1.4),-.35,0); h,w=a.shape[:2]; d=f'{P}/a/{i}'; O=dict(type='photo',file=f'a/{i}/p.jpg',cx=.5,cy=.5); cv2.imwrite(d+'/p.jpg',a,[1,90]); fb=framing(F0,w,h,text,q,False)
+    if fb: O.update(face=fb,cx=round(float(np.clip(fb[0]+fb[2]/2,.02,.98)),3),cy=round(float(np.clip(fb[1]+fb[3]*1.1,.05,.95)),3))
     try: m=mask(a[...,::-1].copy())
     except Exception as x: print('no cut-out:',type(x).__name__); return O
     m=np.clip((m-.35)/.4,0,1); area=float(m.mean()); m8=cv2.GaussianBlur(cv2.erode((m*255).astype(np.uint8),np.ones((3,3))),(0,0),1.2); ys,xs=np.where(m8>128)
+    if not fb: framing([],w,h,text,q,float((m8[:max(3,h//200)]>128).mean())>.10)
     if area<.03 or not len(xs): return O
-    x0,x1,y0,y1=xs.min(),xs.max(),ys.min(),ys.max(); O['cx']=round(float(np.clip((x0+x1)/2/w,.2,.8)),3); O['cy']=round(float(np.clip((y0+y1)/2/h,.35,.65)),3)
+    x0,x1,y0,y1=xs.min(),xs.max(),ys.min(),ys.max(); O.update({} if fb else dict(cx=round(float(np.clip((x0+x1)/2/w,.2,.8)),3),cy=round(float(np.clip((y0+y1)/2/h,.35,.65)),3)))
     if area>.62: return O
     cv2.imwrite(d+'/fg.webp',np.dstack([a,m8]),[cv2.IMWRITE_WEBP_QUALITY,88]); O['fg']=f'a/{i}/fg.webp'
     edge=(m8[:,:4].mean()+m8[:,-4:].mean()+m8[:4].mean())/3
     n,lab,st,_=cv2.connectedComponentsWithStats((m8>128).astype(np.uint8)); solid=n>1 and st[1:,4].max()/max(1,(m8>128).sum())>.82 and area>.07
     if want=='cutout' and edge<12 and solid: O.update(type='cutout',box=[int(x0),int(y0),int(x1-x0),int(y1-y0)]); del O['file']; return O
     s=480/max(h,w); sm=cv2.resize(a,None,fx=s,fy=s,interpolation=cv2.INTER_AREA); mm=cv2.dilate((cv2.resize(m8,(sm.shape[1],sm.shape[0]))>20).astype(np.uint8)*255,np.ones((9,9))); f=cv2.GaussianBlur(cv2.inpaint(sm,mm,7,cv2.INPAINT_TELEA),(0,0),2.5); f=cv2.resize(f,(w,h),interpolation=cv2.INTER_CUBIC); q=max(3,w//600); M=cv2.GaussianBlur(cv2.dilate(m8,np.ones((q*5,q*5))),(0,0),q*2); M3=cv2.merge([M]*3); bg=cv2.add(cv2.multiply(a,255-M3,scale=1/255.),cv2.multiply(f,M3,scale=1/255.)); cv2.imwrite(d+'/bg.jpg',bg,[1,88]); O['bg']=f'a/{i}/bg.jpg'; return O
-def clip(i,c,need):
-    d=f'{P}/a/{i}'; open(d+'/src.mp4','wb').write(get(c['url'])); need=min(need+.3,c['dur']); st=max(0,min((c['dur']-need)/2,3)); vf='fps=30,scale=-2:1080' if WIDE else 'fps=30,crop=min(iw\\,ih*0.72):ih,scale=-2:1920'
-    subprocess.run(['ffmpeg','-v','error','-y','-ss',str(st),'-t',str(need),'-i',d+'/src.mp4','-vf',vf,'-q:v','4',d+'/%d.jpg'],check=True); os.remove(d+'/src.mp4'); n=len([f for f in os.listdir(d) if re.match(r'\d+\.jpg',f)]); assert n>5; return dict(type='clip',n=n,fps=30)
+def clip(i,c,need,q=''):
+    d=f'{P}/a/{i}'; src=d+'/src.mp4'; open(src,'wb').write(get(c['url'])); need=min(need+.3,c['dur']); st=max(0,min((c['dur']-need)/2,3)); V=cv2.VideoCapture(src); F=[]; w=h=0
+    for u in(.1,.5,.9):
+        V.set(cv2.CAP_PROP_POS_MSEC,(st+need*u)*1000); ok,a=V.read()
+        if ok: h,w=a.shape[:2]; F+=faces(a)
+    fb=framing(F,w,h,c['text'],q,False) if w else None; crop=1.; x=0.
+    if not WIDE and w>h*.72: crop=h*.72/w; mid=fb[0]+fb[2]/2 if fb else .5; x=float(np.clip(mid-crop/2,0,1-crop))
+    vf='fps=30,scale=-2:1080' if WIDE else f'fps=30,crop=iw*{crop:.4f}:ih:iw*{x:.4f}:0,scale=-2:1920'
+    subprocess.run(['ffmpeg','-v','error','-y','-ss',str(st),'-t',str(need),'-i',src,'-vf',vf,'-q:v','4',d+'/%d.jpg'],check=True); os.remove(src); n=len([f for f in os.listdir(d) if re.match(r'\d+\.jpg',f)]); assert n>5; O=dict(type='clip',n=n,fps=30)
+    if fb: fb=[(fb[0]-x)/crop,fb[1],fb[2]/crop,fb[3]]; O.update(face=[round(v,4) for v in fb],cx=round(fb[0]+fb[2]/2,3),cy=round(min(.95,fb[1]+fb[3]*1.1),3))
+    return O
 ONLY=set(int(x) for x in sys.argv[sys.argv.index('--only')+1].split(',') if x.isdigit()) if '--only' in sys.argv else None; OLD=json.load(open(P+'/assets.json')) if ONLY is not None and os.path.exists(P+'/assets.json') else None; OC=open(P+'/credits.txt').read().split('\n') if OLD else []
 S=J['scenes']; LN=json.load(open(P+'/lines.json')) if os.path.exists(P+'/lines.json') else None; A=[]; CR=[]; used=set()
 def need(i):
@@ -109,8 +139,8 @@ for (i,_,C),s in zip(JOBS,S):
     if 0<=k<len(C): C=[C[k]]+C[:k]+C[k+1:]
     elif k<0: C=[c for c in C if c['s']>.75]                      # the AI said none fits: only a strong word match may still be used
     C=[c for c in C if c['page'] not in used]; C=C[im.get('pick',0)%max(1,len(C)):] if C else C
-    for c in C[:4]:
-        try: out=clip(i,c,need(i)) if c['kind']=='clip' else photo(i,get(c['url']),im.get('effect'),'Commons' in c['credit']); used.add(c['page']); CR.append(f"Scene {i+1}: {c['credit']} - {c['page']}"); print(i+1,im['search'],'->',out['type'],c['text'][:70]); break
+    for c in C[:7]:
+        try: out=clip(i,c,need(i),im['search']) if c['kind']=='clip' else photo(i,get(c['url']),im.get('effect'),'Commons' in c['credit'],c['text'],im['search']); used.add(c['page']); CR.append(f"Scene {i+1}: {c['credit']} - {c['page']}"); print(i+1,im['search'],'->',out['type'],c['text'][:70]); break
         except Exception as x: print('skip',i+1,type(x).__name__,str(x)[:80])
     if not out: print(i+1,im['search'],'-> nothing fits')
     A.append(out)
