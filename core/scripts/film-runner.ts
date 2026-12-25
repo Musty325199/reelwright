@@ -9,10 +9,10 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, appendFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { spawn } from 'node:child_process'
-import { Router, DEFAULT_CHAINS, geminiModel, patient, ownAi, MemoryStore, makeAsk, newCache, runResearch, filmStory, filmRewrite, filmApproveScript, filmFix, filmRender, filmBoardReady, filmDone, filmFail, filmIndex, ID_RE } from '../src'
+import { Router, DEFAULT_CHAINS, geminiModel, patient, ownAi, MemoryStore, makeAsk, newCache, runResearch, filmStory, filmRewrite, filmApproveScript, filmFix, filmRender, filmBoardReady, filmDone, filmFail, filmIndex, ID_RE, runTopicSearch, youtube } from '../src'
 const ROOT = resolve(process.env.JOBS_ROOT ?? '.'), now = () => new Date().toISOString()
 const fs = { read: async (p) => { const f = resolve(ROOT, p); return existsSync(f) ? readFileSync(f, 'utf8') : null }, write: async (p, t) => { const f = resolve(ROOT, p); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, t) } }
-const env = {}; for (const k of ['TAVILY_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'PIXABAY_API_KEY']) if (process.env[k]) env[k] = process.env[k]
+const env = {}; for (const k of ['TAVILY_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'PIXABAY_API_KEY', 'YOUTUBE_API_KEY']) if (process.env[k]) env[k] = process.env[k]
 const secrets = Object.values(env).filter((v) => v.length >= 6), mask = (s) => secrets.reduce((o, v) => o.split(v).join('***'), String(s))
 const [cmd, id, a, b, c] = process.argv.slice(2); const out = (o) => { const t = Object.entries(o).map(([k, v]) => `${k}=${v}`).join('\n') + '\n'; if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, t); console.log(t.trim()) }
 if (cmd === 'index') { const d = resolve(ROOT, 'films'); const L = existsSync(d) ? readdirSync(d).filter((x) => ID_RE.test(x) && existsSync(resolve(d, x, 'film.json'))).map((x) => JSON.parse(readFileSync(resolve(d, x, 'film.json'), 'utf8'))) : []; mkdirSync(d, { recursive: true }); writeFileSync(resolve(d, 'index.json'), JSON.stringify({ films: filmIndex(L) }) + '\n'); console.log(`${L.length} films`); process.exit(0) }
@@ -26,7 +26,8 @@ let last = 0; const ask = async (k, s, i, o) => { const n = Date.now(), gap = Nu
 const research = (topic) => runResearch(router, ask0, cache, { topic, maxSources: 9, jobId: id, spread: { providers: ['gemini', 'groq', 'groq_120b', 'groq_qwen'], weights: { gemini: 3 }, workers: { gemini: 2 }, gapMs: { groq: 35_000, groq_120b: 35_000, groq_qwen: 35_000 }, charsFor: { groq: 6000, groq_120b: 6000, groq_qwen: 6000 } } })
 const deps = { fs, now, ask, research, mask, log: (s) => console.log(mask(s)) }; const say = (f) => console.log(`film ${id}: ${f?.state} ${f?.stage}${f?.message ? ' - ' + f.message : ''}`)
 // a recording that came before any script was already listened to by the workflow (own.py hear)
-if (cmd === 'story') { const inp = J(a), H = process.env.HEARD; if (inp.recording && !inp.lines && H && existsSync(H)) { const t = readFileSync(H, 'utf8').trim(); if (t.startsWith('Error:')) inp.heardError = t.slice(6).trim(); else inp.lines = t } const f = await filmStory(deps, id, inp); say(f); out({ ok: f.state === 'waiting' }) }
+if (cmd === 'topics') { const inp = J(a), P = `topics/${id}.json`; try { inp.skip = [...(inp.skip ?? []), ...JSON.parse(await fs.read('films/index.json')).films.map((f) => f.title)] } catch { /* no films yet */ } const t = await runTopicSearch({ ask, get: youtube(env.YOUTUBE_API_KEY, fetch), now: () => new Date(), write: (t) => fs.write(P, JSON.stringify(t, null, 1) + '\n'), mask }, id, inp); console.log(`topics ${t.state} ${t.message ?? ''} ${JSON.stringify(t.looked ?? {})} ideas=${t.ideas?.length ?? 0}`) }
+else if (cmd === 'story') { const inp = J(a), H = process.env.HEARD; if (inp.recording && !inp.lines && H && existsSync(H)) { const t = readFileSync(H, 'utf8').trim(); if (t.startsWith('Error:')) inp.heardError = t.slice(6).trim(); else inp.lines = t } const f = await filmStory(deps, id, inp); say(f); out({ ok: f.state === 'waiting' }) }
 else if (cmd === 'rewrite') { const f = await filmRewrite(deps, id, String(J(a).note ?? '')); say(f); out({ ok: true }) }
 else if (cmd === 'board') { const r = await filmApproveScript(deps, id, J(a)); say(r.film); out({ ok: r.ok, scenes: '' }) }
 else if (cmd === 'fix') { const r = await filmFix(deps, id, J(a).fixes ?? []); say(r.film); out({ ok: true, scenes: r.changed.join(',') || 'none' }) }

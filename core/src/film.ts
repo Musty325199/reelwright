@@ -4,6 +4,7 @@
  * plan always exists even when every model fails. The players in film/web read the result; film/web/src/places.js holds the same place and role names (a test compares them).
  */
 import type { Captions, MusicPick, Upload } from './look'
+import type { AutoField } from './pick'
 import type { Ask } from './research'
 import { SCHEMAS } from './schemas'
 import { OBJECT_NAMES } from './objectnames'
@@ -22,7 +23,7 @@ const MOVES = ['push_in', 'pull_out', 'pan_left', 'pan_right', 'still', 'shake',
 
 export type FilmStyle = 'stick' | 'blocky' | 'real'
 export type FilmFormat = 'short' | 'long'
-export interface FilmInput { idea: string; format: FilmFormat; style: FilmStyle; minutes?: number; truth: 'true' | 'story' | 'advice'; channel?: string; tone?: string; voice?: string; hero?: { role?: string; skin?: string; hair?: string }; lines?: string; captions?: Captions; music?: MusicPick; /** his own recording, used instead of the narrator */ recording?: Upload }
+export interface FilmInput { idea: string; format: FilmFormat; style: FilmStyle; minutes?: number; truth: 'true' | 'story' | 'advice'; channel?: string; tone?: string; voice?: string; hero?: { role?: string; skin?: string; hair?: string }; lines?: string; captions?: Captions; music?: MusicPick; /** his own recording, used instead of the narrator */ recording?: Upload; /** what the studio should decide (see pick.ts) */ auto?: AutoField[] }
 export interface CastMember { id: string; role: string; skin: string; hair: string; voice: string; speed?: number; color?: string }
 export interface StoryLine { who: string; text: string }
 export interface FilmStory { titles: string[]; hooks: string[]; cast: CastMember[]; lines: StoryLine[] }

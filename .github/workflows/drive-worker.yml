@@ -50,6 +50,8 @@ jobs:
               U=$(curl -sS -H "X-Passphrase: $APP_PASSPHRASE" -H "Content-Type: audio/mpeg" --data-binary @"$RUNNER_TEMP/v.mp3" "$URL/upload?kind=voice&name=test.mp3"); L=$(jq -r '.url // empty' <<<"$U"); [ -n "$L" ] || { echo "upload failed: $(jq -r '.message // .error' <<<"$U")"; exit 1; }; echo "::add-mask::$L"
               echo "stored file answers: $(curl -sS -o "$RUNNER_TEMP/b" -w '%{http_code} %{size_download} bytes' "$L"), same file: $(cmp -s "$RUNNER_TEMP/b" "$RUNNER_TEMP/v.mp3" && echo yes || echo no); music list: $(curl -sS -o /dev/null -w '%{http_code}' "${H[@]}" "$URL/music")"
               CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" -X POST --data "$(jq -c --arg u "$L" '. + {recording:{url:$u,name:"test.mp3"}}' <<<"$BODY")" "$URL/films") ;;
+            topicstart) CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" -X POST --data "$BODY" "$URL/topics") ;;
+            topic)      CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/topics/$JOB_ID"); jq -c '{state,step,message,looked,ideas:(.ideas//[]|length)}' "$out" > "$out.s" && mv "$out.s" "$out" ;;
             selftest) CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/selftest") ;;
             start)    CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" -X POST --data "$BODY" "$URL/jobs") ;;
             status)   CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/jobs/$JOB_ID/status") ;;

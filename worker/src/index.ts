@@ -13,7 +13,7 @@ export type Ctx = { fetch: typeof fetch; now: () => number }
 export const KINDS = ['topics', 'research', 'script', 'plan', 'render'] as const
 export type Kind = (typeof KINDS)[number]
 /** The workflow files the Worker dispatches, in the private repo. */
-export const WORKFLOWS = { job: 'job.yml', approve: 'approve.yml', plan: 'plan.yml', shots: 'shots.yml', render: 'render.yml', film: 'film.yml', ping: 'ping.yml' } as const
+export const WORKFLOWS = { job: 'job.yml', approve: 'approve.yml', plan: 'plan.yml', shots: 'shots.yml', render: 'render.yml', film: 'film.yml', topics: 'topics.yml', ping: 'ping.yml' } as const
 export const ID_RE = /^[a-z0-9][a-z0-9-]{5,39}$/
 const MAX_PAYLOAD = 20_000
 /** wrong-attempt policy: LIMIT wrong tries per WINDOW seconds from one address lock that address for LOCK seconds; ALL_LIMIT wrong tries from anywhere in ALL_WINDOW lock everyone for ALL_LOCK */
@@ -131,7 +131,7 @@ const look = (v: unknown) => (v && typeof v === 'object' && JSON.stringify(v).le
 export function validateFilmStep(b: unknown): { ok: true; step: (typeof FILM_STEPS)[number]; payload: Record<string, unknown> } | { ok: false; error: string } {
   const o = (b ?? {}) as Record<string, unknown>; const step = o.step as (typeof FILM_STEPS)[number]; if (!FILM_STEPS.includes(step)) return { ok: false, error: `step must be one of: ${FILM_STEPS.join(', ')}.` }
   if (step === 'rewrite') { const n = typeof o.note === 'string' ? o.note.trim().slice(0, 500) : ''; return n ? { ok: true, step, payload: { note: n } } : { ok: false, error: 'Say what to change.' } }
-  if (step === 'board') { if (typeof o.hash !== 'string' || !/^[0-9a-f]{64}$/.test(o.hash)) return { ok: false, error: 'Approving a script needs its hash, so you approve exactly the script you saw.' }; const t = typeof o.text === 'string' ? o.text : undefined; return t && t.length > 24_000 ? { ok: false, error: 'The script is too long.' } : { ok: true, step, payload: { hash: o.hash, ...(t ? { text: t } : {}), ...(o.recording === null || upload(o.recording) ? { recording: o.recording } : {}), ...look(o.look) } } }
+  if (step === 'board') { if (typeof o.hash !== 'string' || !/^[0-9a-f]{64}$/.test(o.hash)) return { ok: false, error: 'Approving a script needs its hash, so you approve exactly the script you saw.' }; const t = typeof o.text === 'string' ? o.text : undefined; return t && t.length > 24_000 ? { ok: false, error: 'The script is too long.' } : { ok: true, step, payload: { hash: o.hash, ...(t ? { text: t } : {}), ...(o.recording === null || upload(o.recording) ? { recording: o.recording } : {}), ...look(o.look), ...(typeof o.style === 'string' ? { style: o.style.slice(0, 10) } : {}), ...(typeof o.voice === 'string' ? { voice: o.voice.slice(0, 20) } : {}) } } }
   if (step === 'fix') { const f = (Array.isArray(o.fixes) ? o.fixes : []).filter((x): x is { scene: number; note?: unknown } => Number.isInteger(x?.scene) && x.scene >= 0 && x.scene < 1000).slice(0, 12).map((x) => ({ scene: x.scene, note: typeof x.note === 'string' ? x.note.slice(0, 300) : '' })); return f.length ? { ok: true, step, payload: { fixes: f } } : { ok: false, error: 'Choose at least one scene to change.' } }
   return Number.isInteger(o.boardRev) ? { ok: true, step, payload: { boardRev: o.boardRev, ...(typeof o.title === 'string' ? { title: o.title.slice(0, 100) } : {}), ...look(o.look) } } : { ok: false, error: 'Approving the scenes needs their version number.' }
 }
@@ -214,6 +214,11 @@ export default {
       }
       if (path === '/music' && req.method === 'GET') return out({ tracks: (await tracks(env.LOCK as KV)).map((t) => ({ ...t, url: `${url.origin}/f/${t.key}` })) })
       if (path === '/music/remove' && req.method === 'POST') { const kv = env.LOCK as KV; let k = ''; try { k = String(((await req.json()) as { key?: unknown }).key ?? '') } catch { /* below */ } const list = await tracks(kv); if (!list.some((t) => t.key === k)) return out({ error: 'not_found', message: 'No such track.' }, 404); await kv.put('music:index', JSON.stringify(list.filter((t) => t.key !== k))); await kv.delete(`file:${k}`); return out({ ok: true }) }
+      if (path === '/topics' && req.method === 'POST') {
+        let b: Record<string, unknown>; try { b = (await req.json()) as Record<string, unknown> } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) } const niche = typeof b?.niche === 'string' ? b.niche.trim().slice(0, 80) : ''; if (niche.length < 3) return out({ error: 'bad_request', message: 'Type a niche, like "true crime".' }, 400)
+        const id = newJobId(ctx.now()), skip = (Array.isArray(b.skip) ? b.skip : []).filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 120)).slice(0, 40), r = await dispatch(env, ctx, WORKFLOWS.topics, { job_id: id, payload: JSON.stringify({ niche, format: b.format === 'long' ? 'long' : 'short', skip }) }); return r.status === 204 ? out({ id }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
+      }
+      const tp = /^\/topics\/([^/]+)$/.exec(path); if (tp && req.method === 'GET') { if (!ID_RE.test(tp[1])) return out({ error: 'bad_request', message: 'Bad id.' }, 400); const r = await gh(env, ctx, `/contents/topics/${tp[1]}.json`, { raw: true }); if (r.status === 404) return out({ id: tp[1], state: 'queued' }); if (!r.ok) return out({ error: 'github', message: await ghError(r) }, 502); return out(JSON.parse(await r.text())) }
       if (path === '/films' && req.method === 'GET') { const r = await gh(env, ctx, '/contents/films/index.json', { raw: true }); if (r.status === 404) return out({ films: [] }); if (!r.ok) return out({ error: 'github', message: await ghError(r) }, 502); return out(JSON.parse(await r.text())) }
       if (path === '/films' && req.method === 'POST') {
         let body: unknown; try { body = await req.json() } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) }

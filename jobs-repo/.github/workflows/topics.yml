@@ -1,0 +1,43 @@
+name: topics
+# Finds proven topics for a niche from real YouTube numbers. Started by the Worker. The answer is topics/<id>.json.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id: { description: 'Search id', required: true }
+      payload: { description: 'niche, format and titles to skip, as JSON', required: true, default: '{}' }
+permissions:
+  contents: write
+concurrency:
+  group: topics-${{ inputs.job_id }}
+env:
+  JOB_ID: ${{ inputs.job_id }}
+  PAYLOAD: ${{ inputs.payload }}
+  JOBS_ROOT: ${{ github.workspace }}
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: '[[ "$JOB_ID" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad id"; exit 2; }'
+      - uses: actions/checkout@v7
+        with: { ref: main }
+      - uses: actions/checkout@v7
+        with: { repository: Musty325199/reelwright, ref: main, path: engine }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: engine/core/package-lock.json }
+      - run: cd engine/core && npm ci --no-audit --no-fund
+      - name: Find topics
+        env:
+          ASK_GAP_MS: '1500'
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: cd engine/core && npx tsx scripts/film-runner.ts topics "$JOB_ID" "$PAYLOAD"
+      - name: Say what went wrong
+        if: failure() || cancelled()
+        run: mkdir -p topics && printf '{"id":"%s","niche":"","format":"short","state":"failed","at":"%s","message":"The search stopped. Try again in a few minutes."}\n' "$JOB_ID" "$(date -u +%FT%TZ)" > "topics/$JOB_ID.json"
+      - if: always()
+        run: |
+          git config user.name "reelwright-bot"; git config user.email "reelwright-bot@users.noreply.github.com"; ls -r topics/*.json | tail -n +41 | xargs -r git rm -q --ignore-unmatch
+          git add topics && git commit -qm "topics $JOB_ID" || exit 0
+          for i in 1 2 3 4 5 6; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep $((RANDOM % 4 + 2)); done; exit 1

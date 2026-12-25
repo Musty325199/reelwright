@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, Copy, Download, Loader2, Play, Volume2 } from 'lucide-react'
-import { FILM_ROLES, checkFilmInput, type Captions, type FilmInput, type MusicPick, type Upload } from '@core'
+import { FILM_ROLES, checkFilmInput, type Captions, type FilmInput, type MusicPick, type TopicIdea, type Upload } from '@core'
 import { Header, Page } from '../components/Shell'
 import { EmptyState, ErrorState, SkeletonRows } from '../components/States'
 import { Chip, Disclosure } from '../components/Facts'
-import { Picker, RadioCards, Sheet, TextArea, TextField } from '../components/controls'
+import { Picker, RadioCards, Segmented, Sheet, TextArea, TextField } from '../components/controls'
 import { api, apiImage, isConfigured, useConfig } from '../lib/phone'
 import { addFresh, STYLE_NAME, useFilm, useFilms, type Film, type FilmRow } from '../lib/films'
 import { Connect } from './Phone'
+import { FindTopic } from './FindTopic'
 import { CAPTIONS0, CaptionPicker, MUSIC0, MusicPicker, OwnVoice, VoicePicker } from '../components/Look'
 
 const G = 'grid grid-cols-[minmax(0,1fr)]'
@@ -37,28 +38,36 @@ export const Projects = () => <List kicker="Reelwright" title="Projects" pick={(
 export const Live = () => <List kicker="Happening now" title="Live" pick={(f) => f.state !== 'done'} empty={<EmptyState art="slate" title="Nothing is running" body="Videos being made, and videos waiting for you, show here." action={start} />} />
 export const Packages = () => <List kicker="Finished" title="Packages" pick={(f) => f.state === 'done'} empty={<EmptyState art="reel" title="No finished videos yet" body="Each finished video lands here with thumbnails, title, description, tags and pinned comment." action={start} />} />
 
-const DRAFT = 'rw.film.draft'; type Draft = { idea: string; format: 'short' | 'long'; minutes: string; style: FilmInput['style']; truth: FilmInput['truth']; voice: string; channel: string; tone: string; role: string; skin: string; lines: string; captions: Captions; music: MusicPick; recording?: Upload }
-const EMPTY: Draft = { idea: '', format: 'short', minutes: '6', style: 'stick', truth: 'story', voice: 'am_michael', channel: '', tone: '', role: 'auto', skin: 'auto', lines: '', captions: CAPTIONS0, music: MUSIC0 }
+const DRAFT = 'rw.film.draft2'; type Draft = { from: 'find' | 'mine'; idea: string; format: 'short' | 'long'; minutes: string; style: FilmInput['style'] | 'auto'; truth: FilmInput['truth'] | 'auto'; voice: string; channel: string; tone: string; role: string; skin: string; lines: string; captions?: Captions; music?: MusicPick; recording?: Upload }
+const EMPTY: Draft = { from: 'find', idea: '', format: 'short', minutes: '6', style: 'auto', truth: 'auto', voice: 'auto', channel: '', tone: '', role: 'auto', skin: 'auto', lines: '' }
+/** "Recommended" everywhere; he can still change each one */
+const FRESH: Partial<Draft> = { style: 'auto', truth: 'auto', voice: 'auto', captions: undefined, music: undefined, role: 'auto', skin: 'auto', lines: '', recording: undefined }
+const STYLES: { value: FilmInput['style']; label: string; sub: string }[] = [{ value: 'stick', label: 'Stickman', sub: 'Dressed stick characters in drawn places. Fastest.' }, { value: 'blocky', label: 'Blocky 3D', sub: '3D characters and sets. Slowest to make.' }, { value: 'real', label: 'Real images', sub: 'Free stock photos and clips with depth and film look.' }]
 export function NewFilm() {
-  const cfg = useConfig(); const nav = useNavigate(); const [params] = useSearchParams(); const [d, setD] = useState<Draft>(() => { try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(DRAFT) ?? '{}'), idea: params.get('topic') ?? '', lines: '', recording: undefined } } catch { return EMPTY } })
+  const cfg = useConfig(); const nav = useNavigate(); const [params] = useSearchParams(); const [d, setD] = useState<Draft>(() => { try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(DRAFT) ?? '{}'), ...FRESH, idea: params.get('topic') ?? '', ...(params.get('topic') ? { from: 'mine' as const } : {}) } } catch { return EMPTY } })
   const set = (p: Partial<Draft>) => setD((x) => { const n = { ...x, ...p }; try { localStorage.setItem(DRAFT, JSON.stringify(n)) } catch { /* fine */ } return n }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
   const go = async () => {
-    const c = checkFilmInput({ ...d, minutes: Number(d.minutes), hero: { role: d.role, skin: d.skin } }); if (!c.ok) { setErr(c.message); return } setBusy(true); setErr('')
+    const c = checkFilmInput({ ...d, captions: d.captions ?? 'auto', music: d.music ?? 'auto', minutes: Number(d.minutes), hero: { role: d.role, skin: d.skin } }); if (!c.ok) { setErr(c.message); return } setBusy(true); setErr('')
     const r = await api<{ id: string }>('/films', { method: 'POST', body: c.input }); setBusy(false); if (!r.ok) { setErr(r.message ?? 'Could not start.'); return } addFresh({ id: r.body.id, title: c.input.idea.slice(0, 80), at: Date.now() }); nav(`/film?id=${r.body.id}`)
   }
   return (<><Header kicker="Any niche" title="New video" /><Page>
     <div className={`${G} gap-5 max-w-xl`}>
       {!isConfigured(cfg) && <Connect />}
+      <Segmented label="Where the topic comes from" value={d.from} onChange={(from) => set({ from })} options={[{ value: 'find', label: 'Find a topic' }, { value: 'mine', label: 'My own idea' }]} />
+      {d.from === 'find' ? <FindTopic format={d.format} onFormat={(format) => set({ format })} onPick={(t: TopicIdea, format) => { set({ ...FRESH, from: 'mine', idea: t.idea, truth: t.truth, format }); window.scrollTo({ top: 0 }) }} /> : <>
       <TextArea label="What is the video about?" value={d.idea} onChange={(idea) => set({ idea })} rows={3} placeholder="A night guard notices one painting changes every morning" hint="One or two sentences. Specific beats general." />
-      <RadioCards label="What kind of video?" cols={1} value={d.truth} onChange={(truth) => set({ truth })} options={[{ value: 'story', label: 'Made-up story', sub: 'Drama, horror, comedy, mystery, moral stories' }, { value: 'true', label: 'True story or facts', sub: 'It searches the web first and only uses facts it finds. You see the sources.' }, { value: 'advice', label: 'Explainer or advice', sub: 'Psychology, money, habits, how things work' }]} />
-      <RadioCards label="Look" cols={1} value={d.style} onChange={(style) => set({ style })} options={[{ value: 'stick', label: 'Stickman', sub: 'Dressed stick characters in drawn places. Fastest.' }, { value: 'blocky', label: 'Blocky 3D', sub: '3D characters and sets. Slowest to make.' }, { value: 'real', label: 'Real images', sub: 'Free stock photos and clips with depth and film look.' }]} />
       <RadioCards label="Length" value={d.format} onChange={(format) => set({ format })} options={[{ value: 'short', label: 'Short', sub: '9:16 · 35-55s' }, { value: 'long', label: 'Long video', sub: '16:9 · 3-12 min' }]} />
       {d.format === 'long' && <Picker label="How long?" value={d.minutes} onChange={(minutes) => set({ minutes })} options={['3', '4', '5', '6', '8', '10', '12'].map((m) => ({ value: m, label: `About ${m} minutes` }))} />}
-      {!d.recording && <VoicePicker value={d.voice} onChange={(voice) => set({ voice })} />}
-      <CaptionPicker value={d.captions} onChange={(captions) => set({ captions })} />
-      <MusicPicker value={d.music} onChange={(music) => set({ music })} />
-      <Disclosure label="More choices">
-        <div className={`${G} gap-4 pt-3`}>
+      {err && <p role="alert" className="card m-0 p-3 text-error">{err}</p>}
+      <button type="button" className="btn accent w-full" disabled={busy || !isConfigured(cfg)} onClick={() => void go()}>{busy ? 'Starting...' : d.recording ? 'Use my recording' : 'Write the script'}</button>
+      <p className="m-0 text-sm text-muted">You approve the script, then the scenes. Nothing is made before that. You can close the app while it works.</p>
+      <Disclosure label="Look, voice, captions, music" hint={[d.style !== 'auto', d.voice !== 'auto', !!d.captions, !!d.music].filter(Boolean).length ? 'You changed some of these' : 'All set to Recommended. Open to choose yourself.'}>
+        <div className={`${G} gap-5 pt-3`}>
+      <RadioCards label="What kind of video?" cols={1} value={d.truth} onChange={(truth) => set({ truth })} options={[{ value: 'auto', label: 'Recommended', sub: 'The studio decides from your idea' }, { value: 'story', label: 'Made-up story', sub: 'Drama, horror, comedy, mystery, moral stories' }, { value: 'true', label: 'True story or facts', sub: 'It searches the web first and only uses facts it finds. You see the sources.' }, { value: 'advice', label: 'Explainer or advice', sub: 'Psychology, money, habits, how things work' }]} />
+      <RadioCards label="Look" cols={1} value={d.style} onChange={(style) => set({ style })} options={[{ value: 'auto', label: 'Recommended', sub: 'The studio picks what fits this video best' }, ...STYLES]} />
+      {!d.recording && <VoicePicker auto value={d.voice} onChange={(voice) => set({ voice })} />}
+      <CaptionPicker auto value={d.captions} onChange={(captions) => set({ captions })} />
+      <MusicPicker auto value={d.music} onChange={(music) => set({ music })} />
           <TextField label="Channel" optional value={d.channel} onChange={(channel) => set({ channel })} hint="Keeps your films grouped and the tone steady." />
           <TextField label="Tone" optional value={d.tone} onChange={(tone) => set({ tone })} placeholder="creepy but funny" />
           {d.style !== 'real' && <Picker label="Main character" value={d.role} onChange={(role) => set({ role })} options={[{ value: 'auto', label: 'Let it choose' }, ...FILM_ROLES.map((r) => ({ value: r as string, label: cap(r) }))]} />}
@@ -67,9 +76,7 @@ export function NewFilm() {
           <TextArea label="I already have a script" optional value={d.lines} onChange={(lines) => set({ lines })} rows={5} placeholder={'NARRATOR: He opened the door.\nADA: Who is there?'} hint="Paste it and it is used word for word. Start a line with a name to give it a voice." />
         </div>
       </Disclosure>
-      {err && <p role="alert" className="card m-0 p-3 text-error">{err}</p>}
-      <button type="button" className="btn accent w-full" disabled={busy || !isConfigured(cfg)} onClick={() => void go()}>{busy ? 'Starting...' : d.recording ? 'Use my recording' : 'Write the script'}</button>
-      <p className="m-0 text-sm text-muted">You approve the script, then the scenes. Nothing is made before that. You can close the app while it works.</p>
+      </>}
     </div></Page></>)
 }
 
@@ -82,14 +89,17 @@ function Working({ film, starting }: { film: Film; starting: boolean }) {
   return (<section className={`card p-4 ${G} gap-2`} role="status"><p className="m-0 font-semibold flex items-center gap-2"><Loader2 size={18} className="animate-spin" aria-hidden />{starting ? 'Starting' : film.step ?? 'Waiting to start'}</p><p className="m-0 text-muted">{t} You can close the app.</p></section>)
 }
 function ScriptStep({ film, step, busy }: { film: Film; step: (b: Record<string, unknown>) => Promise<boolean>; busy: boolean }) {
-  const [own, setOwn] = useState<Upload | undefined>(film.input?.recording)
+  const [own, setOwn] = useState<Upload | undefined>(film.input?.recording); const [style, setStyle] = useState<FilmInput['style']>(film.input?.style ?? 'stick'); const [voice, setVoice] = useState(film.input?.voice ?? 'am_michael'); const { look, fields } = useLook(film); const rec = film.picks
   const s = film.story!; const [text, setText] = useState(s.text); const [note, setNote] = useState(''); useEffect(() => setText(s.text), [s.hash]) // eslint-disable-line react-hooks/exhaustive-deps
   const lines = text.split('\n').filter((l) => l.trim()).length, words = text.replace(/^[A-Za-z0-9 ]+:/gm, '').trim().split(/\s+/).filter(Boolean).length, edited = text.trim() !== s.text
   return (<section className={`${G} gap-4`} aria-label="Script">
     {(s.unsourced.length > 0 || s.problems.length > 0) && <div className={`card p-3 ${G} gap-1`} role="note"><p className="m-0 font-semibold">Look at this before you approve</p>{s.unsourced.map((u) => <p key={`${u.line}${u.number}`} className="m-0 text-sm">Line {u.line + 1}: the number {u.number} was not found in any source.</p>)}{s.problems.map((p) => <p key={p} className="m-0 text-sm">{p}</p>)}</div>}
     <TextArea label="Script" value={text} onChange={setText} rows={Math.min(24, Math.max(12, lines + 6))} hint={`${words} words, about ${time(Math.round(words / 2.75 + lines * 0.12))}. Edit any line. The name before the colon is who says it.`} />
     <OwnVoice value={own} onChange={setOwn} hint="Read this script out loud. Pauses and small slips are fine: it finds every word and cuts the scenes and captions to your voice." />
-    <button type="button" className="btn accent w-full" disabled={busy} onClick={() => void step({ step: 'board', hash: s.hash, text, recording: own ?? null })}>{edited ? 'Approve my version' : 'Approve the script'}</button>
+    <section className={`${G} gap-4`} aria-label="Look and sound"><div><h2 className="text-xl m-0">Look and sound</h2>{rec?.why && <p className="m-0 text-muted">{rec.why}</p>}</div>
+      <RadioCards label="Look" cols={1} value={style} onChange={setStyle} options={STYLES.map((o) => (o.value === rec?.style ? { ...o, label: `${o.label} (recommended)` } : o))} />
+      {!own && <VoicePicker value={voice} rec={rec?.voice} onChange={setVoice} />}{fields}</section>
+    <button type="button" className="btn accent w-full" disabled={busy} onClick={() => void step({ step: 'board', hash: s.hash, text, recording: own ?? null, style, voice, look })}>{edited ? 'Approve my version' : 'Approve the script'}</button>
     <div className={`card p-3 ${G} gap-3`}><TextField label="Or ask for a change" value={note} onChange={setNote} placeholder="Make the ending darker" /><button type="button" className="btn quiet justify-self-start" disabled={busy || !note.trim()} onClick={() => void step({ step: 'rewrite', note }).then((ok) => { if (ok) setNote('') })}>Rewrite it</button></div>
     {!!film.facts?.length && <Disclosure label="Facts it used" count={film.facts.length}><ul className="m-0 pl-5 grid gap-2 pt-2">{film.facts.map((f) => <li key={f.claim} className="text-sm break-words">{f.claim} {f.url && <a href={f.url} target="_blank" rel="noreferrer">{new URL(f.url).hostname.replace('www.', '')}</a>}{f.status === 'single_source' && <span className="text-muted"> (one source)</span>}</li>)}</ul></Disclosure>}
     {!!s.hooks.length && <Disclosure label="Other first lines" count={s.hooks.length}><ul className="m-0 pl-5 grid gap-1 pt-2">{s.hooks.map((h) => <li key={h}>{h}</li>)}</ul></Disclosure>}
@@ -99,7 +109,7 @@ function VoiceCheck({ id, rev }: { id: string; rev?: number }) {
   const [u, setU] = useState(''); const [e, setE] = useState(''); useEffect(() => setU(''), [rev])
   return u ? <audio controls autoPlay src={u} className="w-full" /> : <div><button type="button" className="btn quiet" onClick={() => void api<{ url: string }>(`/films/${id}/link/voice`).then((r) => (r.ok ? setU(r.body.url) : setE(r.message ?? 'Not ready.')))}><Volume2 size={18} aria-hidden />Listen to the voices and music</button>{e && <p className="m-0 text-error">{e}</p>}</div>
 }
-const useLook = (film: Film) => { const [captions, setCaptions] = useState(film.input?.captions ?? CAPTIONS0); const [music, setMusic] = useState(film.input?.music ?? MUSIC0); return { look: { captions, music }, fields: <><CaptionPicker value={captions} onChange={setCaptions} /><MusicPicker value={music} onChange={setMusic} /></> } }
+const useLook = (film: Film) => { const [captions, setCaptions] = useState(film.input?.captions ?? CAPTIONS0); const [music, setMusic] = useState(film.input?.music ?? MUSIC0); return { look: { captions, music }, fields: <><CaptionPicker value={captions} rec={film.picks?.captions} onChange={(v) => v && setCaptions(v)} /><MusicPicker value={music} rec={film.picks?.music} onChange={(v) => v && setMusic(v)} /></> } }
 /** New captions or music on a finished video. The script, voices and scenes stay as they are. */
 function Redo({ film, step }: { film: Film; step: (b: Record<string, unknown>) => Promise<boolean> }) {
   const { look, fields } = useLook(film); return (<Disclosure label="Change the captions or music"><div className={`${G} gap-4 pt-3`}>{fields}<button type="button" className="btn w-full" onClick={() => void step({ step: 'render', boardRev: film.boardRev, look })}>Make it again with these</button><p className="m-0 text-sm text-muted">The script, voices and scenes stay the same. The new video replaces this one, so save this one first if you want both.</p></div></Disclosure>)

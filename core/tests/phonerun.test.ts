@@ -31,7 +31,7 @@ describe('jobs repo workflows', () => {
     for (const f of ['job.yml', 'approve.yml', 'render.yml']) expect(WF[f], f).toContain('^[a-z0-9][a-z0-9-]{5,39}$'); expect(ID_RE.source).toBe('^[a-z0-9][a-z0-9-]{5,39}$')
   })
   it('F4 keys come only from this repo\'s Actions secrets, and only the expected names are used', () => {
-    const names = new Set(Object.values(WF).flatMap((y) => [...y.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]))); expect([...names].sort()).toEqual(['GEMINI_API_KEY', 'GROQ_API_KEY', 'PIXABAY_API_KEY', 'TAVILY_API_KEY'])
+    const names = new Set(Object.values(WF).flatMap((y) => [...y.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]))); expect([...names].sort()).toEqual(['GEMINI_API_KEY', 'GROQ_API_KEY', 'PIXABAY_API_KEY', 'TAVILY_API_KEY', 'YOUTUBE_API_KEY'])
     for (const y of Object.values(WF)) expect(y).not.toMatch(/(AIza|gsk_|tvly-|ghp_|github_pat_)[A-Za-z0-9_]{8,}/)
   })
   it('F5 render and approve write job files from the files only: render re-checks approval, and the runner has the commands the workflows call', () => {
