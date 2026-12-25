@@ -37,6 +37,15 @@ export async function api<T = Record<string, unknown>>(path: string, init: { met
   return { ok: false, status: r.status, body, message: msg }
 }
 
+/** Sends a file from this phone to the studio's private store. */
+export async function upload(file: Blob, kind: 'voice' | 'music', name: string): Promise<Reply<{ url: string; name: string; key: string }>> {
+  const none = { url: '', name: '', key: '' }; if (!isConfigured(cfg)) return { ok: false, status: 0, body: none, message: 'Connect this phone to your studio first.' }; if (file.size > 25 * 1024 * 1024) return { ok: false, status: 413, body: none, message: 'That file is over 25 MB. Send it as an MP3 or M4A.' }
+  try { const r = await fetch(`${cfg.url}/upload?kind=${kind}&name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'x-passphrase': cfg.passphrase, 'content-type': file.type || 'application/octet-stream' }, body: file }); const b = (await r.json()) as { url: string; name: string; key: string; message?: string }; return r.ok ? { ok: true, status: r.status, body: b } : { ok: false, status: r.status, body: none, message: b.message ?? 'It could not be uploaded.' } }
+  catch { return { ok: false, status: 0, body: none, message: 'The upload stopped. Check your connection and try again.' } }
+}
+/** A stored file as an address the phone can play. */
+export async function apiFile(url: string): Promise<string | null> { try { const r = await fetch(url); if (!r.ok) return null; return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'audio/mpeg' })) } catch { return null } }
+
 export interface SavedJob { id: string; kind: Kind; label: string; at: string; from?: string }
 export const loadJobs = (): SavedJob[] => safe(() => JSON.parse(localStorage.getItem(JOBS) ?? '[]') as SavedJob[], [])
 export const saveJob = (j: SavedJob) => { const all = [j, ...loadJobs().filter((x) => x.id !== j.id)].slice(0, 40); safe(() => localStorage.setItem(JOBS, JSON.stringify(all)), undefined); return all }

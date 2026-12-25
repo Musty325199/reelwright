@@ -3,8 +3,8 @@ import worker, { POLICY, newJobId, validateRequest, passphraseMatches, type Env,
 
 const TOKEN = 'github_pat_TESTTOKEN_do_not_leak_0123456789', PASS = 'correct horse battery'
 class MemKV implements KV { m = new Map<string, string>(); fail = false
-  async get(k: string) { return this.m.get(k) ?? null }
-  async put(k: string, v: string) { if (this.fail) throw new Error('kv limit'); this.m.set(k, v) }
+  async get(k: string, t?: string): Promise<any> { const v = this.m.get(k); return v == null ? null : t === 'stream' ? new Response(v).body : v }
+  async put(k: string, v: string | ReadableStream | ArrayBuffer) { if (this.fail) throw new Error('kv limit'); this.m.set(k, typeof v === 'string' ? v : await new Response(v).text()) }
   async delete(k: string) { this.m.delete(k) } }
 type Call = { url: string; method: string; headers: Record<string, string>; body?: string }
 /** a fake GitHub: routes by "METHOD path"; anything not listed is a 404 */
@@ -176,4 +176,17 @@ describe('Worker: film studio', () => {
   it('F3 approving needs the script hash and the scenes version', async () => { const { call, gh } = mk({ [D]: () => ok({}, 204) }); expect((await call('/films/jabc1234/step', post({ step: 'board' }))).status).toBe(400); expect((await call('/films/jabc1234/step', post({ step: 'render' }))).status).toBe(400); expect((await call('/films/jabc1234/step', post({ step: 'render', boardRev: 2 }))).status).toBe(202); expect(gh.calls).toHaveLength(1) })
   it('F4 the list is empty before the first film; pictures have fixed names; the work folder is never linked', async () => { const { call } = mk({ 'GET /contents/films/jabc1234/film.json': () => ok({ id: 'jabc1234', files: { project: { assetId: 5, name: 'p' }, video: { assetId: 6, name: 'video.mp4' } } }), 'GET /releases/assets/6': () => new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/x?se=1' } }) }); expect(await readBody(await call('/films'))).toEqual({ films: [] }); expect((await call('/films/jabc1234/img/x.png')).status).toBe(400); expect((await call('/films/jabc1234/link/project')).status).toBe(409); expect((await call('/films/jabc1234/link/video')).status).toBe(200) })
   it('F5 every film route needs the passphrase', async () => { const { call } = mk(); for (const p of ['/films', '/films/jabc1234', '/films/jabc1234/link/video']) expect((await call(p, { pass: 'no', ip: p })).status).toBe(401) })
+})
+
+describe('Worker: his own files', () => {
+  const file = 'x'.repeat(5000), send = (kind: string, name = 'My song.mp3') => ({ path: `/upload?kind=${kind}&name=${encodeURIComponent(name)}`, init: { method: 'POST', body: file, headers: { 'content-length': '5000', 'content-type': 'audio/mpeg' } } })
+  it('needs the passphrase to store, and gives back an address only its holder knows', async () => {
+    const { call, kv } = mk(), u = send('voice'); expect((await call(u.path, { ...u.init, pass: null })).status).toBe(401); const r = await readBody(await call(u.path, u.init)); expect(String(r.url)).toMatch(/^https:\/\/w\.example\/f\/[0-9a-f]{32}$/)
+    const g = await call(new URL(String(r.url)).pathname, { pass: null }); expect(g.status).toBe(200); expect(await g.text()).toBe(file); expect((await call('/f/' + '0'.repeat(32), { pass: null })).status).toBe(404); expect(kv.m.has('music:index')).toBe(false)
+  })
+  it('keeps a music list and removes from it; refuses empty and huge files', async () => {
+    const { call } = mk(), u = send('music'); const a = await readBody(await call(u.path, u.init)); const L = (await readBody(await call('/music'))).tracks as { key: string; name: string }[]; expect(L).toHaveLength(1); expect(L[0].name).toBe('My song.mp3')
+    expect((await call('/music/remove', { method: 'POST', body: JSON.stringify({ key: a.key }) })).status).toBe(200); expect((await readBody(await call('/music'))).tracks).toEqual([]); expect((await call(new URL(String(a.url)).pathname)).status).toBe(404)
+    expect((await call(u.path, { ...u.init, headers: { 'content-length': String(26 * 1024 * 1024) } })).status).toBe(413); expect((await call(u.path, { ...u.init, body: 'x', headers: { 'content-length': '1' } })).status).toBe(400)
+  })
 })

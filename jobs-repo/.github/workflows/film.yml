@@ -48,9 +48,27 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm, cache-dependency-path: engine/core/package-lock.json }
       - run: cd engine/core && npm ci --no-audit --no-fund
+      - name: Get ready to listen to the recording
+        if: env.STAGE == 'story' && contains(inputs.payload, '"recording"')
+        uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - if: env.STAGE == 'story' && contains(inputs.payload, '"recording"')
+        uses: actions/cache@v4
+        with: { path: /home/runner/film-models, key: film-models-1 }
+      - if: env.STAGE == 'story' && contains(inputs.payload, '"recording"')
+        uses: actions/cache@v4
+        with: { path: /home/runner/film-tools, key: film-tools-1 }
+      - name: Listen to the recording
+        if: env.STAGE == 'story' && contains(inputs.payload, '"recording"')
+        run: |
+          bash engine/film/ci/setup.sh
+          URL=$(node -e 'const u=(JSON.parse(process.env.PAYLOAD).recording||{}).url||"";if(/^https:\/\/[a-z0-9.-]+\/f\/[0-9a-f]{32}$/.test(u))process.stdout.write(u)')
+          curl -fsSL --retry 4 -o /tmp/rec.bin "$URL" && python3 engine/film/py/own.py hear /tmp/rec.bin /tmp/heard.txt > /tmp/hear.log 2>&1 || { grep -a "^Error:" /tmp/hear.log > /tmp/heard.txt || echo "Error: The recording could not be read. Upload it again as an MP3 or M4A." > /tmp/heard.txt; }
+          tail -2 /tmp/hear.log || true
       - name: Think
         id: run
         env:
+          HEARD: /tmp/heard.txt
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}

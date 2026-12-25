@@ -5,6 +5,7 @@
 import { MUSIC } from './music'
 export const FILM_CAPTIONS = ['auto', 'pop', 'box', 'clean', 'fill', 'one', 'comic', 'type', 'glow', 'marker', 'plate', 'none'] as const
 export const CAPTION_COLORS = ['yellow', 'green', 'red', 'blue', 'pink', 'orange', 'white'] as const
+export const CAPTION_HEX: Record<(typeof CAPTION_COLORS)[number], string> = { yellow: '#FFD93B', green: '#3DF07A', red: '#FF4438', blue: '#38A8FF', pink: '#FF5FB0', orange: '#FF9A2E', white: '#FFFFFF' }
 export interface Captions { style: (typeof FILM_CAPTIONS)[number]; color: (typeof CAPTION_COLORS)[number]; place: 'low' | 'middle'; size: 'small' | 'normal' | 'big' }
 /** A file he sent from his phone. The address holds an unguessable key; the studio's machine fetches it from there. */
 export interface Upload { url: string; name: string }

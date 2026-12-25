@@ -6,7 +6,7 @@
  *  - It never writes to the repo itself. Jobs are started and approved by dispatching workflows; the workflows write the job files.
  * No dependencies; Web-standard APIs only, so the tests run it in Node with a fake fetch and a fake KV.
  */
-export interface KV { get(k: string): Promise<string | null>; put(k: string, v: string, o?: { expirationTtl?: number }): Promise<void>; delete(k: string): Promise<void> }
+export interface KV { get(k: string): Promise<string | null>; get(k: string, type: 'stream'): Promise<ReadableStream | null>; put(k: string, v: string | ReadableStream | ArrayBuffer, o?: { expirationTtl?: number }): Promise<void>; delete(k: string): Promise<void> }
 export interface Env { APP_PASSPHRASE?: string; GITHUB_TOKEN?: string; GH_REPO: string; ALLOWED_ORIGIN: string; LOCK?: KV }
 export type Ctx = { fetch: typeof fetch; now: () => number }
 
@@ -52,6 +52,12 @@ export const PARTS = [
 ] as const
 export function missingParts(env: Env) { return PARTS.filter(p => !p.test(env)) }
 export function configMessage(gone: readonly { key: string; fix: string }[]) { return `The Worker is not ready. Missing: ${gone.map(m => m.key).join(', ')}. ${gone.map(m => m.fix.charAt(0).toUpperCase() + m.fix.slice(1)).join('. ')}.` }
+
+/** Files he sends from his phone: a voice recording (kept 14 days, long enough to finish the film) or his own music (kept until he removes it). They live in the same store as the lock. */
+export const FILES = { max: 25 * 1024 * 1024, tracks: 20, voiceDays: 14 }
+export interface MyTrack { key: string; name: string; at: string }
+const tracks = async (kv: KV): Promise<MyTrack[]> => { try { return JSON.parse((await kv.get('music:index')) ?? '[]') as MyTrack[] } catch { return [] } }
+const newKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join('')
 
 export type Gate = { ok: true } | { ok: false; res: Response }
 async function gate(req: Request, env: Env, ctx: Ctx): Promise<Gate> {
@@ -119,12 +125,15 @@ export function validateRequest(b: unknown): { ok: true; req: JobRequest } | { o
 
 /** The film studio: one id from idea to finished video. Each step is a workflow stage; the workflow checks every gate again. */
 export const FILM_STEPS = ['rewrite', 'board', 'fix', 'render'] as const
+/** only the shape is checked here; the studio checks every value again */
+const upload = (v: unknown) => !!v && typeof v === 'object' && typeof (v as { url?: unknown }).url === 'string' && JSON.stringify(v).length < 400
+const look = (v: unknown) => (v && typeof v === 'object' && JSON.stringify(v).length < 1200 ? { look: v } : {})
 export function validateFilmStep(b: unknown): { ok: true; step: (typeof FILM_STEPS)[number]; payload: Record<string, unknown> } | { ok: false; error: string } {
   const o = (b ?? {}) as Record<string, unknown>; const step = o.step as (typeof FILM_STEPS)[number]; if (!FILM_STEPS.includes(step)) return { ok: false, error: `step must be one of: ${FILM_STEPS.join(', ')}.` }
   if (step === 'rewrite') { const n = typeof o.note === 'string' ? o.note.trim().slice(0, 500) : ''; return n ? { ok: true, step, payload: { note: n } } : { ok: false, error: 'Say what to change.' } }
-  if (step === 'board') { if (typeof o.hash !== 'string' || !/^[0-9a-f]{64}$/.test(o.hash)) return { ok: false, error: 'Approving a script needs its hash, so you approve exactly the script you saw.' }; const t = typeof o.text === 'string' ? o.text : undefined; return t && t.length > 24_000 ? { ok: false, error: 'The script is too long.' } : { ok: true, step, payload: { hash: o.hash, ...(t ? { text: t } : {}) } } }
+  if (step === 'board') { if (typeof o.hash !== 'string' || !/^[0-9a-f]{64}$/.test(o.hash)) return { ok: false, error: 'Approving a script needs its hash, so you approve exactly the script you saw.' }; const t = typeof o.text === 'string' ? o.text : undefined; return t && t.length > 24_000 ? { ok: false, error: 'The script is too long.' } : { ok: true, step, payload: { hash: o.hash, ...(t ? { text: t } : {}), ...(o.recording === null || upload(o.recording) ? { recording: o.recording } : {}), ...look(o.look) } } }
   if (step === 'fix') { const f = (Array.isArray(o.fixes) ? o.fixes : []).filter((x): x is { scene: number; note?: unknown } => Number.isInteger(x?.scene) && x.scene >= 0 && x.scene < 1000).slice(0, 12).map((x) => ({ scene: x.scene, note: typeof x.note === 'string' ? x.note.slice(0, 300) : '' })); return f.length ? { ok: true, step, payload: { fixes: f } } : { ok: false, error: 'Choose at least one scene to change.' } }
-  return Number.isInteger(o.boardRev) ? { ok: true, step, payload: { boardRev: o.boardRev, ...(typeof o.title === 'string' ? { title: o.title.slice(0, 100) } : {}) } } : { ok: false, error: 'Approving the scenes needs their version number.' }
+  return Number.isInteger(o.boardRev) ? { ok: true, step, payload: { boardRev: o.boardRev, ...(typeof o.title === 'string' ? { title: o.title.slice(0, 100) } : {}), ...look(o.look) } } : { ok: false, error: 'Approving the scenes needs their version number.' }
 }
 const FILM_IMG = /^(s\d{1,3}|thumb[1-3])\.jpg$/
 
@@ -181,6 +190,8 @@ export default {
     const h = cors(env); const url = new URL(req.url); const path = url.pathname.replace(/\/+$/, '') || '/'
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h })
     if (path === '/health') { const gone = missingParts(env); return json({ ok: true, configured: gone.length === 0, missing: gone.map(m => m.key) }, 200, h) }
+    // the studio's machine fetches an uploaded file by its unguessable key; nothing lists the keys without the passphrase
+    const fk = /^\/f\/([0-9a-f]{32})$/.exec(path); if (fk && req.method === 'GET' && env.LOCK) { const b = await env.LOCK.get(`file:${fk[1]}`, 'stream'); return b ? new Response(b, { status: 200, headers: { 'content-type': 'application/octet-stream', 'cache-control': 'private, max-age=3600', ...h } }) : json({ error: 'not_found', message: 'That file is no longer stored.' }, 404, h) }
     const g = await gate(req, env, ctx); if (!g.ok) return g.res
     const out = (b: unknown, s = 200) => json(b, s, h)
     try {
@@ -194,6 +205,15 @@ export default {
         const r = await dispatch(env, ctx, wf, { job_id: id, kind: v.req.kind, payload: JSON.stringify(v.req.input) })
         return r.status === 204 ? out({ id, kind: v.req.kind }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
       }
+      if (path === '/upload' && req.method === 'POST') {
+        const kv = env.LOCK as KV, kind = url.searchParams.get('kind') === 'music' ? 'music' : 'voice', n = Number(req.headers.get('content-length') ?? 0), name = (url.searchParams.get('name') ?? kind).replace(/[^\p{L}\p{N} ._()-]/gu, '').trim().slice(0, 80) || kind
+        if (!req.body || n < 2000) return out({ error: 'bad_request', message: 'That file is empty.' }, 400); if (n > FILES.max) return out({ error: 'too_big', message: 'That file is over 25 MB. Send it as an MP3 or M4A.' }, 413)
+        const list = kind === 'music' ? await tracks(kv) : []; if (list.length >= FILES.tracks) return out({ error: 'full', message: `You have ${FILES.tracks} tracks. Remove one first.` }, 409)
+        const key = newKey(); try { await kv.put(`file:${key}`, req.body, kind === 'voice' ? { expirationTtl: FILES.voiceDays * 86_400 } : undefined); if (kind === 'music') await kv.put('music:index', JSON.stringify([{ key, name, at: new Date(ctx.now()).toISOString() }, ...list])) } catch { return out({ error: 'store', message: 'The file could not be stored right now. Try again later.' }, 503) }
+        return out({ url: `${url.origin}/f/${key}`, name, key }, 201)
+      }
+      if (path === '/music' && req.method === 'GET') return out({ tracks: (await tracks(env.LOCK as KV)).map((t) => ({ ...t, url: `${url.origin}/f/${t.key}` })) })
+      if (path === '/music/remove' && req.method === 'POST') { const kv = env.LOCK as KV; let k = ''; try { k = String(((await req.json()) as { key?: unknown }).key ?? '') } catch { /* below */ } const list = await tracks(kv); if (!list.some((t) => t.key === k)) return out({ error: 'not_found', message: 'No such track.' }, 404); await kv.put('music:index', JSON.stringify(list.filter((t) => t.key !== k))); await kv.delete(`file:${k}`); return out({ ok: true }) }
       if (path === '/films' && req.method === 'GET') { const r = await gh(env, ctx, '/contents/films/index.json', { raw: true }); if (r.status === 404) return out({ films: [] }); if (!r.ok) return out({ error: 'github', message: await ghError(r) }, 502); return out(JSON.parse(await r.text())) }
       if (path === '/films' && req.method === 'POST') {
         let body: unknown; try { body = await req.json() } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) }

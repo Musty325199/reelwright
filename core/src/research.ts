@@ -73,11 +73,11 @@ export function makeAsk(router: Router, cache: ResearchCache, o: { manual?: bool
     if (key in cache.answers) return cache.answers[key] as T
     const manualReq = (why: string) => new ManualInputRequired(buildManualRequest(key, input, schema, Date.now()), key, why)
     if (o.manual) throw manualReq('manual mode is on')
-    let prompt = input.prompt; let lastErrors = ''; let lastProvider = ''; const used: string[] = []
+    let prompt = input.prompt; let lastErrors = ''; const used: string[] = []
     for (let attempt = 0; attempt < (ao.tries ?? 2); attempt++) {
       let text: string
       let provider = ''; const avoid = attempt > 0 ? used : undefined
-      try { const res = await router.run<LlmIn, { text: string }>('llm', { ...input, prompt }, { jobId: o.jobId, prefer: ao.prefer, avoid }); text = res.output.text; provider = res.provider; lastProvider = provider; used.push(provider) }
+      try { const res = await router.run<LlmIn, { text: string }>('llm', { ...input, prompt }, { jobId: o.jobId, prefer: ao.prefer, avoid }); text = res.output.text; provider = res.provider; used.push(provider) }
       catch (e) { if (e instanceof AllProvidersExhausted || e instanceof NoProviderConfigured) throw manualReq('every model provider is exhausted or has no key'); throw e }
       const r = parseModelJson<T>(text, schema)
       o.onRaw?.({ key, attempt, provider, text, ok: r.ok, errors: r.ok ? undefined : r.errors })

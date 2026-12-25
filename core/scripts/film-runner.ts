@@ -25,7 +25,8 @@ const router = new Router({ ...DEFAULT_CHAINS, llm: [...DEFAULT_CHAINS.llm.map((
 let last = 0; const ask = async (k, s, i, o) => { const n = Date.now(), gap = Number(process.env.ASK_GAP_MS ?? 14000); if (n - last < gap) await new Promise((r) => setTimeout(r, gap - (n - last))); last = Date.now(); return ask0(k, s, i, o) }
 const research = (topic) => runResearch(router, ask0, cache, { topic, maxSources: 9, jobId: id, spread: { providers: ['gemini', 'groq', 'groq_120b', 'groq_qwen'], weights: { gemini: 3 }, workers: { gemini: 2 }, gapMs: { groq: 35_000, groq_120b: 35_000, groq_qwen: 35_000 }, charsFor: { groq: 6000, groq_120b: 6000, groq_qwen: 6000 } } })
 const deps = { fs, now, ask, research, mask, log: (s) => console.log(mask(s)) }; const say = (f) => console.log(`film ${id}: ${f?.state} ${f?.stage}${f?.message ? ' - ' + f.message : ''}`)
-if (cmd === 'story') { const f = await filmStory(deps, id, J(a)); say(f); out({ ok: f.state === 'waiting' }) }
+// a recording that came before any script was already listened to by the workflow (own.py hear)
+if (cmd === 'story') { const inp = J(a), H = process.env.HEARD; if (inp.recording && !inp.lines && H && existsSync(H)) { const t = readFileSync(H, 'utf8').trim(); if (t.startsWith('Error:')) inp.heardError = t.slice(6).trim(); else inp.lines = t } const f = await filmStory(deps, id, inp); say(f); out({ ok: f.state === 'waiting' }) }
 else if (cmd === 'rewrite') { const f = await filmRewrite(deps, id, String(J(a).note ?? '')); say(f); out({ ok: true }) }
 else if (cmd === 'board') { const r = await filmApproveScript(deps, id, J(a)); say(r.film); out({ ok: r.ok, scenes: '' }) }
 else if (cmd === 'fix') { const r = await filmFix(deps, id, J(a).fixes ?? []); say(r.film); out({ ok: true, scenes: r.changed.join(',') || 'none' }) }

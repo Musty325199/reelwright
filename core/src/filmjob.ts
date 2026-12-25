@@ -44,7 +44,7 @@ const fail = (d: FilmDeps, r: FilmRecord, e: unknown) => saveFilm(d.fs, d.now, r
 export async function filmStory(d: FilmDeps, id: string, rawInput: unknown): Promise<FilmRecord> {
   if (!ID_RE.test(id)) throw new Error('Bad film id.'); const c = checkFilmInput(rawInput); const t = d.now(); const old = await loadFilm(d.fs, id); if (old && old.state !== 'failed') throw new Error('That film already exists.')
   let r: FilmRecord = { id, rev: 0, state: 'running', stage: 'story', step: 'Writing the script', createdAt: t, updatedAt: t, title: c.ok ? c.input.idea.slice(0, 80) : 'Video', input: c.ok ? c.input : ({} as FilmInput) }
-  if (!c.ok) return fail(d, r, c.message); r = await saveFilm(d.fs, d.now, r)
+  if (!c.ok) return fail(d, r, c.message); const heard = (rawInput as { heardError?: unknown } | null)?.heardError; if (typeof heard === 'string' && heard) return fail(d, r, new Error(heard)); r = await saveFilm(d.fs, d.now, r)
   try {
     let facts: FilmRecord['facts']
     if (c.input.truth === 'true' && !c.input.lines) { if (!d.research) throw new Error('Research is not available, so a true story cannot be checked.'); r = await saveFilm(d.fs, d.now, r, { step: 'Finding and checking facts' }); const table = await d.research(c.input.idea); facts = table.facts.filter(usable).slice(0, 40).map((f) => ({ claim: f.claim, url: f.url, status: f.status })); if (facts.length < 4) return fail(d, r, `Only ${facts.length} usable facts were found for this, which is not enough for a true video. Try a more specific idea (names, a year, a place), or choose "Made-up story".`) }
