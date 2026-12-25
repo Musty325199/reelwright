@@ -24,6 +24,8 @@ export const PLACES = {
   restaurant: { wall: ['#F6C9A0', '#E8AE7C'], floor: ['#9C6B48', '#815536'], items: [['window', 210], ['shelf_wall', 880], ['counter', 800], ['school_desk', 200], ['lamp', 470], ['picture', 540, { c: '#E2654E', s: 0.8 }], ['plant', -120], ['door', 1300]] },
   temple: { wall: ['#E9D5A8', '#D2B97F'], floor: ['#B7A184', '#9C876B'], tile: 1, items: [['column', 90], ['column', 380], ['column', 700], ['column', 990], ['flag', 540, { c: '#8E2B3C' }], ['plant', 230], ['column', -210], ['column', 1290]] },
   dungeon: { wall: ['#5A5F73', '#474C5F'], floor: ['#5B5F6E', '#474B59'], tile: 1, items: [['bars', 120], ['window_bars', 560], ['crate', 880], ['flag', 760, { c: '#8E2B3C' }], ['shelf', 1040], ['crate', -150], ['door', 1300]] },
+  ship: { out: 1, sky: ['#5DAFE6', '#DDF3FF'], floor: ['#B88A5C', '#9C7146'], sea: 1, deck: 1, items: [['mast', 540], ['rail', 540], ['cloud', 200], ['cloud', 860], ['crate', 930], ['crate', 60], ['mast', -330], ['mast', 1400]] },
+  storm_sea: { out: 1, sky: ['#3E4C6B', '#8FA0B8'], floor: ['#8A6A4A', '#735638'], sea: 1, deck: 1, items: [['mast', 540], ['rail', 540], ['cloud', 160], ['cloud', 520], ['cloud', 880], ['crate', 950], ['mast', 1400]] },
   space: { special: 'space' }, stage: { special: 'stage' },
 };
 export const PLACE_IDS = Object.keys(PLACES);
