@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkFilmInput, checkNiche, filmStory, filmApproveScript, findProof, isoSeconds, loadFilm, median, pickFor, rulePicks, runTopicSearch, youtube, MUSIC, NARRATORS, type TopicSearch } from '../src'
+import { parseModelJson, realArticle, checkFilmInput, checkNiche, filmStory, filmApproveScript, findProof, isoSeconds, loadFilm, median, pickFor, rulePicks, runTopicSearch, youtube, MUSIC, NARRATORS, type TopicSearch } from '../src'
 const now = new Date('2026-12-25T08:00:00Z'), ago = (d: number) => new Date(now.getTime() - d * 86400e3).toISOString()
 /** A small YouTube: channel A normally gets 2,000 and had one hit; B is big and had a normal day; C is in another language. */
 const vid = (id: string, ch: string, views: number, title: string, o: any = {}) => ({ id, snippet: { title, channelId: ch, channelTitle: `Channel ${ch}`, publishedAt: ago(o.days ?? 20), categoryId: '24', defaultAudioLanguage: o.lang, liveBroadcastContent: 'none' }, statistics: { viewCount: String(views) }, contentDetails: { duration: o.dur ?? 'PT48S' } })
@@ -17,6 +17,15 @@ describe('Topic finder', () => {
   it('gives topics that point at real videos, best proof first; drops copies, repeats and unproven ones', async () => {
     const seen: TopicSearch[] = []; const t = await runTopicSearch({ ask, get, now: () => now, write: async (x) => void seen.push(x) }, 'jtopic01', { niche: 'scary stories', format: 'short', skip: ['The Twelfth Painting'] })
     expect(t.state).toBe('done'); expect(t.ideas!.map((i) => i.title)).toEqual(['The Sealed Room Knocks Back', 'The Basement That Was Not There']); expect(t.ideas![0].proof[0]).toMatchObject({ id: 'a1', views: 400_000 }); expect(t.ideas![1].proof).toHaveLength(1); expect(seen.some((s) => s.step === 'Reading real views on YouTube')).toBe(true)
+  })
+  it('accepts right content in the wrong wrapper', () => {
+    expect(parseModelJson('```json\n[{"i":"0","fits":true},{"i":1,"fits":"false"}]\n```', 'topicFit').value).toEqual({ videos: [{ i: 0, fits: true }, { i: 1, fits: false }] }); expect(parseModelJson('{"searches":["a b","c d"]}', 'topicQueries').value).toEqual({ queries: ['a b', 'c d'] })
+    expect((parseModelJson('{"videos":[{"idea":"x","title":"y","from":"3, 4"}]}', 'nicheTopics').value as any).topics[0].from).toEqual([3, 4])
+  })
+  it('a niche about real things only gives cases that have an article; invented ones are dropped', async () => {
+    const wiki = realArticle((async (u: string) => new Response(JSON.stringify({ query: { search: /Isdal/.test(u) ? [{ title: 'Isdal Woman', snippet: '' }] : [{ title: 'Ohio', snippet: '' }] } }))) as unknown as typeof fetch)
+    const a2 = (async (k: string, s: string) => (s === 'nicheTopics' ? { topics: [{ idea: 'In 1970 a burned body is found in a Norwegian valley, with every label cut off her clothes.', title: 'Every Label Was Cut Off', truth: 'true', about: 'Isdal Woman', from: [0] }, { idea: 'A coach in Ohio finds a hidden tape that nobody has ever reported before.', title: 'The Coach Tape', truth: 'true', about: 'Dayton coach tape murder', from: [1] }, { idea: 'An invented tale about a guard that is not real at all.', title: 'Invented', truth: 'story', from: [0] }] } : (ask as any)(k, s))) as any
+    const t = await runTopicSearch({ ask: a2, get, check: wiki, now: () => now, write: async () => undefined }, 'jtopic03', { niche: 'true crime', format: 'short' }); expect(t.ideas!.map((i) => i.title)).toEqual(['Every Label Was Cut Off']); expect(t.ideas![0].real!.url).toContain('Isdal_Woman')
   })
   it('says plainly what is wrong with the key or the quota', async () => {
     const f = (s: number, b: string) => (async () => new Response(b, { status: s })) as unknown as typeof fetch, run = async (g: any) => (await runTopicSearch({ ask, get: g, now: () => now, write: async () => undefined }, 'jtopic02', { niche: 'crime' })).message

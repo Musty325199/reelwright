@@ -60,7 +60,7 @@ export const SCHEMAS = {
   filmPick: { type: 'object', required: ['truth', 'style', 'voice', 'captions', 'music'], properties: { truth: { type: 'string' }, style: { type: 'string' }, voice: { type: 'string' }, captions: { type: 'string' }, color: { type: 'string' }, music: { type: 'string' }, why: { type: 'string' } } },
   topicQueries: { type: 'object', required: ['queries'], properties: { queries: { type: 'array', minItems: 1, items: { type: 'string' } } } },
   topicFit: { type: 'object', required: ['videos'], properties: { videos: { type: 'array', minItems: 1, items: { type: 'object', required: ['i', 'fits'], properties: { i: { type: 'integer' }, fits: { type: 'boolean' }, about: { type: 'string' } } } } } },
-  nicheTopics: { type: 'object', required: ['topics'], properties: { topics: { type: 'array', minItems: 1, items: { type: 'object', required: ['idea', 'title', 'from'], properties: { idea: { type: 'string' }, title: { type: 'string' }, why: { type: 'string' }, truth: { type: 'string' }, from: { type: 'array', items: { type: 'integer' } } } } } } },
+  nicheTopics: { type: 'object', required: ['topics'], properties: { topics: { type: 'array', minItems: 1, items: { type: 'object', required: ['idea', 'title', 'from'], properties: { idea: { type: 'string' }, title: { type: 'string' }, why: { type: 'string' }, truth: { type: 'string' }, about: { type: 'string' }, from: { type: 'array', items: { type: 'integer' } } } } } } },
   filmStory: { type: 'object', required: ['cast', 'lines'], properties: { titles: { type: 'array', items: { type: 'string' } }, hooks: { type: 'array', items: { type: 'string' } }, cast: { type: 'array', items: { type: 'object', required: ['id', 'role'], properties: { id: { type: 'string' }, gender: { type: 'string' }, role: { type: 'string' }, skin: { type: 'string' }, hair: { type: 'string' } } } }, lines: { type: 'array', minItems: 3, items: { type: 'object', required: ['who', 'text'], properties: { who: { type: 'string' }, text: { type: 'string' } } } } } },
   filmOutline: { type: 'object', required: ['cast', 'parts'], properties: { titles: { type: 'array', items: { type: 'string' } }, hooks: { type: 'array', items: { type: 'string' } }, cast: { type: 'array', items: { type: 'object', required: ['id', 'role'], properties: { id: { type: 'string' }, gender: { type: 'string' }, role: { type: 'string' }, skin: { type: 'string' }, hair: { type: 'string' } } } }, parts: { type: 'array', minItems: 2, items: { type: 'object', required: ['title', 'covers'], properties: { title: { type: 'string' }, covers: { type: 'string' }, ends_on: { type: 'string' }, facts: { type: 'array', items: { type: 'integer' } } } } } } },
   filmLines: { type: 'object', required: ['lines'], properties: { lines: { type: 'array', minItems: 1, items: { type: 'object', required: ['who', 'text'], properties: { who: { type: 'string' }, text: { type: 'string' } } } } } },
@@ -104,16 +104,24 @@ export function mendJson(t: string): string {
   return o
 }
 /** Extracts JSON from a model reply (plain, fenced ```json, or surrounded by prose) and validates it. */
+/** Topic lists come back with the right content in the wrong wrapper: a bare list, another name for it, "3" for 3. The content is judged afterwards either way. */
+const LISTS: Partial<Record<SchemaName, string>> = { topicQueries: 'queries', topicFit: 'videos', nicheTopics: 'topics' }
+function reshape(v: any, key: string): any {
+  let L = Array.isArray(v) ? v : v?.[key]; if (!Array.isArray(L) && v && typeof v === 'object') { const A = Object.values(v).filter(Array.isArray); if (A.length === 1) L = A[0] } if (!Array.isArray(L)) return v
+  const int = (x: any) => (typeof x === 'string' && /^\s*#?\d+\s*$/.test(x) ? Number(x.replace(/\D/g, '')) : x)
+  return { [key]: L.map((x: any) => (key === 'queries' ? (typeof x === 'string' ? x : x?.query ?? x?.search ?? '') : { ...x, ...('i' in (x ?? {}) ? { i: int(x.i) } : {}), ...(typeof x?.fits === 'string' ? { fits: /^true|yes$/i.test(x.fits) } : {}), ...('from' in (x ?? {}) ? { from: (Array.isArray(x.from) ? x.from : String(x.from).split(/[,\s]+/)).map(int).filter(Number.isInteger) } : {}) })) }
+}
 export function parseModelJson<T = unknown>(text: string, schema: SchemaName): ParseResult<T> {
   const candidates: string[] = []
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i); if (fence) candidates.push(fence[1])
   candidates.push(text.trim())
   const a = text.indexOf('{'), b = text.lastIndexOf('}'); if (a >= 0 && b > a) candidates.push(text.slice(a, b + 1))
+  if (LISTS[schema]) { const p = text.indexOf('['), q = text.lastIndexOf(']'); if (p >= 0 && q > p && (a < 0 || p < a)) candidates.push(text.slice(p, q + 1)) }
   let lastErr = 'No JSON object found in the reply.'
   for (const c of candidates) {
     let v: unknown
     try { v = JSON.parse(c) } catch (e) { try { v = JSON.parse(mendJson(c)) } catch { lastErr = `Not valid JSON: ${(e as Error).message}`; continue } }
-    if (schema === 'claims') v = coerceClaims(v)
+    if (schema === 'claims') v = coerceClaims(v); if (LISTS[schema]) v = reshape(v, LISTS[schema]!)
     const fn = validators[schema]
     if (fn(v)) return { ok: true, value: v as T, errors: [] }
     return { ok: false, errors: (fn.errors ?? []).map((e) => `${e.instancePath || '(root)'} ${e.message}`) }
