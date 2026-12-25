@@ -18,6 +18,14 @@ const PhoneJob = lazy(() => import('./screens/PhoneJob'))
 const PhoneShots = lazy(() => import('./screens/PhoneShots'))
 const Lazy = ({ children }: { children: React.ReactNode }) => <Suspense fallback={null}>{children}</Suspense>
 
+// a new version takes over by itself: never the old saved copy again. Not while something is being typed.
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller; let due = false; const typing = () => { const a = document.activeElement; return a instanceof HTMLElement && a.matches('input, textarea') }
+  const go = () => { if (due && !typing()) location.reload() }
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had || due) return; due = true; go() }); document.addEventListener('focusout', () => setTimeout(go, 400))
+  const look = () => { if (document.visibilityState === 'visible') void navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => { /* offline */ }) }; document.addEventListener('visibilitychange', look); setTimeout(look, 1500)
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <HashRouter>

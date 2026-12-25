@@ -1,3 +1,4 @@
+import { toTop } from '../lib/scroll'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, Copy, Download, Loader2, Play, Square, Trash2, Volume2 } from 'lucide-react'
@@ -55,7 +56,7 @@ export function NewFilm() {
       {!isConfigured(cfg) && <Connect />}
       <Segmented label="Where the topic comes from" value={d.from} onChange={(from) => set({ from })} options={[{ value: 'find', label: 'Find a topic' }, { value: 'mine', label: 'My own idea' }]} />
       {d.from === 'find' && err && <p role="alert" className="card m-0 p-3 text-error">{err}</p>}
-      {d.from === 'find' ? <FindTopic format={d.format} onFormat={(format) => set({ format })} starting={busy} onStart={(t: TopicIdea, format, style) => void go({ ...EMPTY, ...FRESH, channel: d.channel, minutes: d.minutes, idea: t.idea, truth: t.truth, format, style: style ?? 'auto' })} onPick={(t: TopicIdea, format, style) => { set({ ...FRESH, from: 'mine', idea: t.idea, truth: t.truth, format, style: style ?? 'auto' }); window.scrollTo({ top: 0 }) }} /> : <>
+      {d.from === 'find' ? <FindTopic format={d.format} onFormat={(format) => set({ format })} starting={busy} onStart={(t: TopicIdea, format, style) => void go({ ...EMPTY, ...FRESH, channel: d.channel, minutes: d.minutes, idea: t.idea, truth: t.truth, format, style: style ?? 'auto' })} onPick={(t: TopicIdea, format, style) => { set({ ...FRESH, from: 'mine', idea: t.idea, truth: t.truth, format, style: style ?? 'auto' }); toTop() }} /> : <>
       <TextArea label="What is the video about?" value={d.idea} onChange={(idea) => set({ idea })} rows={3} placeholder="A night guard notices one painting changes every morning" hint="One or two sentences. Specific beats general." />
       <RadioCards label="Length" value={d.format} onChange={(format) => set({ format })} options={[{ value: 'short', label: 'Short', sub: '9:16 · 35-55s' }, { value: 'long', label: 'Long video', sub: '16:9 · 3-12 min' }]} />
       {d.format === 'long' && <Picker label="How long?" value={d.minutes} onChange={(minutes) => set({ minutes })} options={['3', '4', '5', '6', '8', '10', '12'].map((m) => ({ value: m, label: `About ${m} minutes` }))} />}

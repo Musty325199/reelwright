@@ -39,7 +39,13 @@
 
 html { background: var(--c-bg); }
 html, body, #root { height: 100%; }
-/* tab bar: plain position: fixed. Nothing may move it by script: Chrome on iPhone keeps an old screen height after the keyboard closes, and a scripted shift then drags the bar up the page. */
+/* phone: the page is locked to the screen and never scrolls; .rw-scroll scrolls, the tab bar is a row below it (see Shell.tsx) */
+@media (max-width: 767px) {
+  html, body { overflow: hidden; }
+  .rw-shell { position: fixed; inset: 0; display: flex; /* not on body: the menu's scroll lock changes body's position */ flex-direction: column; }
+  .rw-scroll { order: 1; flex: 1 1 0; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .rw-tabbar { order: 2; flex: none; touch-action: none; }
+}
 body { margin: 0; background: var(--c-bg); color: var(--c-text); font: 400 1rem/1.5 var(--f-body); -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
 html[data-font="readable"] { --f-body: "Atkinson Hyperlegible", ui-sans-serif, system-ui, sans-serif; }
 h1, h2, h3 { font-family: var(--f-display); line-height: 1.1; letter-spacing: -0.02em; margin: 0; }
@@ -133,7 +139,7 @@ mark.anchor { background: var(--c-tape); color: var(--c-ink); padding: 0 3px; bo
 .s-card { background: var(--c-surface); border: 1.5px solid var(--c-line); border-radius: var(--r-md); padding: 14px; display: grid; gap: 10px; box-shadow: var(--sh-2); }
 .s-card[data-bad="true"] { border-color: var(--c-error); }
 .s-card[data-flag="true"] { border-color: var(--c-warning); }
-.action-bar { position: sticky; bottom: calc(var(--tabbar-h) + var(--safe-b) + 8px); z-index: 12; margin-top: 16px; padding: 12px; background: var(--c-surface); border: 2px solid var(--c-line-strong); border-radius: var(--r-md); box-shadow: 0 -2px 0 var(--c-line), var(--sh-2); display: grid; gap: 8px; }
+.action-bar { position: sticky; bottom: 8px; z-index: 12; margin-top: 16px; padding: 12px; background: var(--c-surface); border: 2px solid var(--c-line-strong); border-radius: var(--r-md); box-shadow: 0 -2px 0 var(--c-line), var(--sh-2); display: grid; gap: 8px; }
 @media (min-width: 768px) { .action-bar { bottom: 16px; } }
 .prompt-box { max-height: 224px; overflow: auto; margin: 0; padding: 12px; background: var(--c-surface-2); border: 2px solid var(--c-line-strong); border-radius: var(--r-md); font: 400 0.8125rem/1.5 var(--f-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 

@@ -8,6 +8,7 @@ const core = (p: string) => fileURLToPath(new URL(`../core/${p}`, import.meta.ur
 
 export default defineConfig({
   base: process.env.BASE_PATH ?? '/',
+  define: { __BUILD__: JSON.stringify(new Date().toLocaleString('en-GB', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })) },
   resolve: { alias: { '@core': core('src/index.ts'), '@fixtures': core('fixtures/phase3.ts') } },
   server: { fs: { allow: ['..'] } },
   plugins: [

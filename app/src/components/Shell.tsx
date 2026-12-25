@@ -2,6 +2,8 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import * as Dialog from '@radix-ui/react-dialog'
 import { ArrowLeft, FolderOpen, Plus, Radio, PackageCheck, Palette, MoreHorizontal, Gauge, Settings, WifiOff, Info, ChevronRight } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router-dom'
+import { scrolledBy, toTop } from '../lib/scroll'
 
 const TABS = [
   { to: '/', label: 'Projects', icon: FolderOpen, end: true },
@@ -16,7 +18,7 @@ export function Header({ title, kicker, back }: { title: string; kicker?: string
   const [scrolled, setScrolled] = useState(false)
   const nav = useNavigate()
   const go = (to: string) => { setOpen(false); nav(to) }
-  useEffect(() => { const f = () => setScrolled(window.scrollY > 6); f(); window.addEventListener('scroll', f, { passive: true }); return () => window.removeEventListener('scroll', f) }, [])
+  useEffect(() => { const f = () => setScrolled(scrolledBy() > 6); f(); document.addEventListener('scroll', f, { passive: true, capture: true }); return () => document.removeEventListener('scroll', f, { capture: true }) }, [])
   return (
     <header className={`topbar ${scrolled ? 'topbar-compact' : ''}`}>
       {back && <Link to={back} className="btn quiet !min-h-12 !w-12 !p-0 shrink-0" aria-label="Back"><ArrowLeft size={22} aria-hidden /></Link>}
@@ -37,6 +39,7 @@ export function Header({ title, kicker, back }: { title: string; kicker?: string
                 <li key={to}><button onClick={() => go(to)} className="w-full min-h-14 flex items-center gap-3 py-2 text-left bg-transparent border-0 border-b border-line cursor-pointer"><I size={22} aria-hidden /><span className="flex-1"><span className="block font-semibold">{t}</span><span className="block text-sm text-muted">{d}</span></span><ChevronRight size={18} className="text-muted" aria-hidden /></button></li>
               ))}
             </ul>
+            <p className="m-0 pt-3 text-sm text-muted">Version {__BUILD__}</p>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
@@ -48,10 +51,14 @@ export function Page({ children }: { children: ReactNode }) {
   return <main className="px-4 md:px-8 pb-8 max-w-[1120px]">{children}</main>
 }
 
+/** On a phone the page itself never scrolls: only .rw-scroll does, and the tab bar is a plain row under it. So nothing the browser does while scrolling can move the bar.
+ *  The iPhone may leave the whole page pushed up after the keyboard closes; that is put back here. */
 export default function Shell() {
+  const { pathname } = useLocation(); useEffect(() => { toTop() }, [pathname])
+  useEffect(() => { const back = () => window.setTimeout(() => { const a = document.activeElement; if (!(a instanceof HTMLElement && a.matches('input, textarea, select'))) window.scrollTo(0, 0) }, 80); const vv = window.visualViewport; document.addEventListener('focusout', back); vv?.addEventListener('resize', back); return () => { document.removeEventListener('focusout', back); vv?.removeEventListener('resize', back) } }, [])
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[88px_1fr] lg:grid-cols-[232px_1fr]">
-      <nav data-testid="tabbar" aria-label="Main" className="rw-tabbar fixed bottom-0 inset-x-0 z-20 bg-surface border-t-2 border-line pb-[var(--safe-b)] md:static md:border-t-0 md:border-r-2 md:pb-0 md:sticky md:top-0 md:h-dvh">
+    <div className="rw-shell md:min-h-dvh md:grid md:grid-cols-[88px_1fr] lg:grid-cols-[232px_1fr]">
+      <nav data-testid="tabbar" aria-label="Main" className="rw-tabbar relative z-20 bg-surface border-t-2 border-line pb-[var(--safe-b)] md:static md:border-t-0 md:border-r-2 md:pb-0 md:sticky md:top-0 md:h-dvh">
         <ul className="m-0 p-0 list-none grid grid-cols-5 h-[var(--tabbar-h)] md:h-auto md:grid-cols-1 md:gap-1 md:p-3 md:pt-8">
           <li className="hidden lg:block md:px-3 md:pb-6"><span className="font-display font-extrabold text-xl">Reelwright</span></li>
           {TABS.map(({ to, label, icon: I, end, hero }) => (
@@ -69,7 +76,7 @@ export default function Shell() {
           ))}
         </ul>
       </nav>
-      <div className="pb-[calc(var(--tabbar-h)+var(--safe-b)+16px)] md:pb-0 min-w-0"><Outlet /></div>
+      <div data-scroll className="rw-scroll pb-6 md:pb-0 min-w-0"><Outlet /></div>
     </div>
   )
 }
