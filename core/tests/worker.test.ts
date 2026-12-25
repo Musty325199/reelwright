@@ -188,6 +188,21 @@ describe('Worker: film studio', () => {
     const { env } = mk(), ctx = { now: () => clock, fetch: (async (u: string, o: RequestInit) => { if (String(u).endsWith('/dispatches')) { sent.push(String(o.body)); return new Response(null, { status: 204 }) } return new Response(JSON.stringify({ films })) }) as never }
     expect(await wake(env, ctx)).toEqual(['jparked01']); expect(await wake(env, ctx)).toEqual([]); expect(sent).toHaveLength(1); expect(JSON.parse(sent[0]).inputs).toMatchObject({ job_id: 'jparked01', stage: 'resume' })
   })
+  const act = (step: string) => ({ method: 'POST', body: JSON.stringify({ step }) })
+  const rec = (o: object) => () => ok({ id: 'jabc1234', stage: 'story', ...o }), RUNS = 'GET /actions/workflows/film.yml/runs', GO = 'POST /actions/workflows/film.yml/dispatches'
+  it('F8 stop cancels only this film, shows at once, and is never woken again', async () => {
+    const hit: number[] = [], film = { state: 'running' } as Record<string, unknown>, c = (n: number) => () => { hit.push(n); return ok({}, 202) }
+    const { call, gh } = mk({ [RUNS]: () => ok({ workflow_runs: [{ id: 1, status: 'in_progress', display_title: 'film jabc1234 story' }, { id: 2, status: 'in_progress', display_title: 'film jother999 render' }, { id: 3, status: 'completed', display_title: 'film jabc1234 board' }] }), 'POST /actions/runs/1/cancel': c(1), 'POST /actions/runs/2/cancel': c(2), 'POST /actions/runs/3/cancel': c(3), [GO]: () => ok({}, 204), 'GET /contents/films/jabc1234/film.json': () => rec(film)(), 'GET /contents/films/index.json': () => ok({ films: [{ id: 'jabc1234', ...film }] }) }); void gh
+    expect((await call('/films/jabc1234/step', act('stop'))).status).toBe(202); expect(hit).toEqual([1])
+    expect(await readBody(await call('/films/jabc1234'))).toMatchObject({ state: 'running', step: 'Stopping', stopping: true }); expect(((await readBody(await call('/films'))).films as unknown[])[0]).toMatchObject({ step: 'Stopping' })
+    expect((await call('/films/jabc1234/step', act('continue'))).status).toBe(409); film.state = 'paused'; expect((await readBody(await call('/films/jabc1234'))).state).toBe('paused'); expect((await call('/films/jabc1234/step', act('continue'))).status).toBe(202)
+  })
+  it('F9 continue goes back to the step it was in', async () => { for (const [stage, want] of [['story', 'resume'], ['board', 'board'], ['render', 'render']]) { let sent = ''; const { call } = mk({ 'GET /contents/films/jabc1234/film.json': rec({ state: 'paused', stage, boardRev: 4 }), [GO]: (c) => { sent = JSON.stringify(c.body); return ok({}, 204) } }); expect((await call('/films/jabc1234/step', act('continue'))).status).toBe(202); expect(sent).toContain(want); if (stage === 'render') expect(sent).toContain('boardRev'); if (stage === 'board') expect(sent).toContain('continue') } })
+  it('F10 delete hides it at once; a refused cancel is said plainly', async () => {
+    const { call } = mk({ [RUNS]: () => ok({ workflow_runs: [] }), [GO]: () => ok({}, 204), 'GET /contents/films/jabc1234/film.json': rec({ state: 'done' }), 'GET /contents/films/index.json': () => ok({ films: [{ id: 'jabc1234', state: 'done' }, { id: 'jkeep1234', state: 'done' }] }) })
+    expect((await call('/films/jabc1234/step', act('delete'))).status).toBe(202); expect((await call('/films/jabc1234')).status).toBe(410); expect(((await readBody(await call('/films'))).films as { id: string }[]).map((f) => f.id)).toEqual(['jkeep1234']); expect((await call('/films/jabc1234/step', act('resume'))).status).toBe(410)
+    const bad = mk({ [RUNS]: () => ok({ message: 'Resource not accessible' }, 403) }); const r = await bad.call('/films/jabc1234/step', act('stop')); expect(r.status).toBe(502); expect(String((await readBody(r)).message)).toMatch(/did not stop it/)
+  })
   it('F5 every film route needs the passphrase', async () => { const { call } = mk(); for (const p of ['/films', '/films/jabc1234', '/films/jabc1234/link/video']) expect((await call(p, { pass: 'no', ip: p })).status).toBe(401) })
 })
 

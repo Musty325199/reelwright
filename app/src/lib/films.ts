@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FilmInput, FilmPack, FilmRecord, TopicSearch } from '@core'
 import { api, isConfigured, useConfig } from './phone'
-export type Film = Omit<Partial<FilmRecord>, 'state'> & { id: string; state: FilmRecord['state'] | 'queued'; pack?: FilmPack }
+export type Film = Omit<Partial<FilmRecord>, 'state'> & { id: string; state: FilmRecord['state'] | 'queued'; stopping?: boolean; pack?: FilmPack }
 export interface FilmRow { id: string; title: string; state: FilmRecord['state']; stage: FilmRecord['stage']; waitingFor?: 'script' | 'scenes' | 'writer'; retryAt?: string; step?: string; message?: string; style: FilmInput['style']; format: FilmInput['format']; seconds?: number; channel?: string; updatedAt: string; thumb?: boolean }
 export const STYLE_NAME: Record<FilmInput['style'], string> = { stick: 'Stickman', blocky: 'Blocky 3D', real: 'Real images' }
 /** Films started on this phone that GitHub has not written to the list yet. */
 const KEY = 'rw.films.new'; type Fresh = { id: string; title: string; at: number }
 export const fresh = (): Fresh[] => { try { return (JSON.parse(localStorage.getItem(KEY) ?? '[]') as Fresh[]).filter((f) => Date.now() - f.at < 30 * 60_000) } catch { return [] } }
 export const addFresh = (f: Fresh) => { try { localStorage.setItem(KEY, JSON.stringify([f, ...fresh()].slice(0, 10))) } catch { /* private mode */ } }
+const dropFresh = (id: string) => { try { localStorage.setItem(KEY, JSON.stringify(fresh().filter((f) => f.id !== id))) } catch { /* private mode */ } }
 /** Asks again every few seconds while something is happening, and stops when the screen is hidden or everything is waiting for the owner. */
 function usePoll(run: () => Promise<boolean>, deps: unknown[]) {
   const cb = useRef(run); cb.current = run
@@ -35,5 +36,8 @@ export function useFilm(id: string) {
   usePoll(load, [cfg.url, cfg.passphrase, id, expect])
   /** sends one step; `busy` stays on until GitHub has picked it up */
   const step = async (body: Record<string, unknown>) => { const r = await api(`/films/${id}/step`, { method: 'POST', body }); if (!r.ok) { setError(r.message ?? 'Could not start.'); return false } setExpect(film?.rev ?? 1); return true }
-  return { film, error, step, busy: !!expect || film?.state === 'running' || film?.state === 'queued', starting: !!expect }
+  /** Stop shows at once; GitHub writes it down within about a minute. */
+  const stop = async () => { const r = await api(`/films/${id}/step`, { method: 'POST', body: { step: 'stop' } }); if (!r.ok) { setError(r.message ?? 'It could not be stopped. Try again.'); return } dropFresh(id); setError(''); setExpect(0); setFilm((p) => (p ? { ...p, state: 'running', step: 'Stopping', stopping: true, busyUntil: undefined } : p)) }
+  const remove = async () => { const r = await api(`/films/${id}/step`, { method: 'POST', body: { step: 'delete' } }); if (!r.ok) { setError(r.message ?? 'It could not be deleted. Try again.'); return false } dropFresh(id); return true }
+  return { film, error, step, stop, remove, busy: !!expect || film?.state === 'running' || film?.state === 'queued', starting: !!expect }
 }

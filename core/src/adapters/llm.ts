@@ -7,7 +7,7 @@
  *  Workers AI  https://developers.cloudflare.com/workers-ai/get-started/rest-api/ + /models/gpt-oss-20b/ + /platform/pricing/ : messages+max_tokens confirmed; response field not documented (parse accepts two shapes); some models are paid-only
  *  GitHub Models: RETIRED 2026-07-30 (https://docs.github.com/en/rest/models/inference). Removed from the chain.
  * Mock-tested only until keys exist. */
-import { httpAdapter, num } from '../http'
+import { type HttpSpec, httpAdapter, num } from '../http'
 import { type Adapter, type LlmIn, type LlmOut, ProviderError } from '../types'
 
 const oaiBody = (model: string, i: LlmIn) => JSON.stringify({ model, max_completion_tokens: i.maxTokens ?? 2048, messages: [...(i.system ? [{ role: 'system', content: i.system }] : []), { role: 'user', content: i.prompt }] })
@@ -26,7 +26,7 @@ export function relaxSchema(x: unknown): unknown {
   return x
 }
 
-export const gemini = httpAdapter<LlmIn, LlmOut>({
+const GEMINI: HttpSpec<LlmIn, LlmOut> = {
   id: 'gemini', label: 'Gemini', capability: 'llm', envKeys: ['GEMINI_API_KEY'], timeoutMs: 100_000, retry: { perAttemptMs: 45_000, backoffMs: 2_000 },
   limitHint: { limit: 20, period: 'day', tz: 'pacific', note: 'free text limits are not published on the docs page; learn from 429s. Free-tier prompts may be used by Google: public content only' },
   build: (i, env) => {
@@ -36,7 +36,9 @@ export const gemini = httpAdapter<LlmIn, LlmOut>({
   // both limits say "exceeded your current quota"; only the quota id tells the minute from the day
   classify: (status, body) => (status === 429 ? (/PerDay/i.test(body) ? 'quota' : /PerMinute/i.test(body) ? 'rate_limit' : undefined) : undefined),
   parse: (j, _i, env) => ({ text: (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join(''), model: env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite' }),
-})
+}
+export const gemini = httpAdapter<LlmIn, LlmOut>(GEMINI)
+const thinker = httpAdapter<LlmIn, LlmOut>({ ...GEMINI, timeoutMs: 180_000, retry: undefined })
 /** Groq. Measured on a real free key 2026-12-22: EVERY chat model it lists has its OWN limit of 100 requests/day and 6-8K tokens/minute (gpt-oss-20b, gpt-oss-120b, qwen3.8-27b 8K TPM; allam-2-7b 6K). Llama models are not on the key. Each model is its own provider here, so rotating gives about 300 requests/day. Headers: x-ratelimit-*-requests = per DAY, *-tokens = per MINUTE. */
 const groqModel = (suffix: string, label: string, model: string, envOverride?: string) => httpAdapter<LlmIn, LlmOut>({
   id: suffix ? `groq_${suffix}` : 'groq', label: `Groq ${label}`, capability: 'llm', envKeys: ['GROQ_API_KEY'], timeoutMs: 45_000,
@@ -66,6 +68,9 @@ export const workersAi = httpAdapter<LlmIn, LlmOut>({
 })
 /** Bigger Gemini models for the film studio's writing. Often busy (503), so each is its own provider and the next one takes over. Not in the default chain. */
 export const geminiModel = (id: string, model: string): Adapter<LlmIn, LlmOut> => { const as = (env: Record<string, string | undefined>) => ({ ...env, GEMINI_MODEL: model }) as never; return { ...gemini, id, label: `Gemini ${model}`, call: (i, ctx, signal) => gemini.call(i, { ...ctx, env: as(ctx.env as never) }, signal) } }
+/** The writers that think before they answer. One patient request instead of two short ones: a request cut off while it thinks still counts against the day.
+ * Their thinking comes out of the same allowance as the answer, so they get extra room, or the answer comes back empty. */
+export const writerModel = (id: string, model: string): Adapter<LlmIn, LlmOut> => ({ ...thinker, id, label: `Gemini ${model}`, call: (i, ctx, signal) => thinker.call({ ...i, maxTokens: (i.maxTokens ?? 2048) + 24_000 }, { ...ctx, env: { ...ctx.env, GEMINI_MODEL: model } as never }, signal) })
 /** Groq's free models refill every minute: when it says "try again in N seconds" (up to 75), wait and ask the same model again instead of dropping to a weaker one. */
 export const patient = (a: Adapter<LlmIn, LlmOut>, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), maxMs = 75_000): Adapter<LlmIn, LlmOut> => ({ ...a, timeoutMs: (a.timeoutMs ?? 20_000) * 2 + maxMs, call: async (i, ctx, sig) => {
   try { return await a.call(i, ctx, sig) } catch (e) { const ms = e instanceof ProviderError && (e.kind === 'rate_limit' || e.kind === 'quota') ? e.opts.retryAfterMs : undefined; if (!ms || ms > maxMs) throw e; await wait(ms + 1500); return a.call(i, ctx, sig) }

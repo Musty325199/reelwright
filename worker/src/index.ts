@@ -194,9 +194,23 @@ async function play(req: Request, env: Env, ctx: Ctx, key: string, h: Record<str
   return new Response(req.method === 'HEAD' ? null : r.body, { status: r.status, headers: o })
 }
 /** Every 10 minutes: films parked until the best writers are free are started again when their time has come. */
+/** Stop and Delete show at once on the phone, before GitHub has written them down. */
+type Flags = { stop: Record<string, number>; gone: Record<string, number> }
+const readFlags = async (env: Env, now: number): Promise<Flags> => { let f: Partial<Flags> = {}; try { f = JSON.parse((await env.LOCK?.get('films:flags')) ?? '{}') as Partial<Flags> } catch { /* start clean */ } const keep = (o: Record<string, number> = {}, ms: number) => Object.fromEntries(Object.entries(o).filter(([, at]) => now - at < ms)); return { stop: keep(f.stop, 15 * 60_000), gone: keep(f.gone, 7 * 86_400_000) } }
+const writeFlags = async (env: Env, f: Flags) => { await env.LOCK?.put('films:flags', JSON.stringify(f), { expirationTtl: 8 * 86_400 }) }
+type Row = { id: string; state: string; stage?: string; waitingFor?: string; retryAt?: string; boardRev?: number }
+const halting = (f: Row, flags: Flags) => !!flags.stop[f.id] && (f.state === 'running' || f.state === 'failed' || (f.state === 'waiting' && f.waitingFor === 'writer'))
+const asStopping = <T extends Row>(f: T, flags: Flags): T => (halting(f, flags) ? { ...f, state: 'running', waitingFor: undefined, busyUntil: undefined, step: 'Stopping', stopping: true } : f)
+/** Cancels every run of this film that has not finished. The runs carry the film's id in their name. */
+async function cancelRuns(env: Env, ctx: Ctx, id: string): Promise<string | null> {
+  const r = await gh(env, ctx, `/actions/workflows/${WORKFLOWS.film}/runs?per_page=40`); if (!r.ok) return ghError(r)
+  const L = ((await readJson(r)).workflow_runs ?? []) as { id: number; status: string; display_title?: string }[]
+  for (const x of L) if (x.status !== 'completed' && (x.display_title ?? '').split(' ').includes(id)) { const c = await gh(env, ctx, `/actions/runs/${x.id}/cancel`, { method: 'POST' }); if (!c.ok && c.status !== 409) return ghError(c) }
+  return null
+}
 export async function wake(env: Env, ctx: Ctx): Promise<string[]> {
   if (!env.GITHUB_TOKEN || !env.LOCK) return []; const r = await gh(env, ctx, '/contents/films/index.json', { raw: true }); if (!r.ok) return []
-  const L = ((JSON.parse(await r.text()) as { films?: { id: string; state: string; waitingFor?: string; retryAt?: string }[] }).films ?? []).filter((f) => ID_RE.test(f.id) && f.state === 'waiting' && f.waitingFor === 'writer' && Date.parse(f.retryAt ?? '') <= ctx.now()), done: string[] = []
+  const flags = await readFlags(env, ctx.now()), L = ((JSON.parse(await r.text()) as { films?: Row[] }).films ?? []).filter((f) => ID_RE.test(f.id) && !flags.stop[f.id] && !flags.gone[f.id] && f.state === 'waiting' && f.waitingFor === 'writer' && Date.parse(f.retryAt ?? '') <= ctx.now()), done: string[] = []
   // one at a time: two films asking together only make the writers busier
   for (const f of L.reverse()) { const k = `wake:${f.id}:${f.retryAt}`; if (await env.LOCK.get(k)) continue; await env.LOCK.put(k, '1', { expirationTtl: 3600 }); const d = await dispatch(env, ctx, WORKFLOWS.film, { job_id: f.id, stage: 'resume', payload: '{}' }); if (d.status === 204) { done.push(f.id); break } }
   return done
@@ -240,7 +254,7 @@ export default {
         const id = newJobId(ctx.now()), skip = (Array.isArray(b.skip) ? b.skip : []).filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 120)).slice(0, 40), r = await dispatch(env, ctx, WORKFLOWS.topics, { job_id: id, payload: JSON.stringify({ niche, format: b.format === 'long' ? 'long' : 'short', skip }) }); return r.status === 204 ? out({ id }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
       }
       const tp = /^\/topics\/([^/]+)$/.exec(path); if (tp && req.method === 'GET') { if (!ID_RE.test(tp[1])) return out({ error: 'bad_request', message: 'Bad id.' }, 400); const r = await gh(env, ctx, `/contents/topics/${tp[1]}.json`, { raw: true }); if (r.status === 404) return out({ id: tp[1], state: 'queued' }); if (!r.ok) return out({ error: 'github', message: await ghError(r) }, 502); return out(JSON.parse(await r.text())) }
-      if (path === '/films' && req.method === 'GET') { const r = await gh(env, ctx, '/contents/films/index.json', { raw: true }); if (r.status === 404) return out({ films: [] }); if (!r.ok) return out({ error: 'github', message: await ghError(r) }, 502); return out(JSON.parse(await r.text())) }
+      if (path === '/films' && req.method === 'GET') { const r = await gh(env, ctx, '/contents/films/index.json', { raw: true }); if (r.status === 404) return out({ films: [] }); if (!r.ok) return out({ error: 'github', message: await ghError(r) }, 502); const flags = await readFlags(env, ctx.now()), x = JSON.parse(await r.text()) as { films?: Row[] }; return out({ ...x, films: (x.films ?? []).filter((f) => !flags.gone[f.id]).map((f) => asStopping(f, flags)) }) }
       if (path === '/films' && req.method === 'POST') {
         let body: unknown; try { body = await req.json() } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) }
         if (!body || typeof body !== 'object' || typeof (body as { idea?: unknown }).idea !== 'string' || (body as { idea: string }).idea.trim().length < 4) return out({ error: 'bad_request', message: 'Say what the video is about.' }, 400)
@@ -252,13 +266,27 @@ export default {
         const [, id, what, name] = fm; if (!ID_RE.test(id)) return out({ error: 'bad_request', message: 'Bad film id.' }, 400)
         if (what === 'step' && req.method === 'POST') {
           let body: unknown; try { body = await req.json() } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) }
+          const s = (body as { step?: unknown } | null)?.step, flags = await readFlags(env, ctx.now())
+          if (s === 'stop' || s === 'delete') {
+            const no = await cancelRuns(env, ctx, id); if (no) return out({ error: 'github', message: `GitHub did not stop it: ${no}` }, 502)
+            const r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: s, payload: '{}' }); if (r.status !== 204) return out({ error: 'github', message: await ghError(r) }, 502)
+            flags[s === 'stop' ? 'stop' : 'gone'][id] = ctx.now(); await writeFlags(env, flags); return out({ id, started: s }, 202)
+          }
+          if (flags.gone[id]) return out({ error: 'gone', message: 'That video was deleted.' }, 410)
+          if (s === 'continue') {
+            const r = await gh(env, ctx, `/contents/films/${id}/film.json`, { raw: true }); if (!r.ok) return out({ error: 'not_found', message: 'There is nothing to continue. Start it again.' }, 404); const f = JSON.parse(await r.text()) as Row; if (f.state !== 'paused') return out({ error: 'busy', message: 'It is not stopped yet. Wait a few seconds.' }, 409)
+            const [stage, payload] = f.stage === 'story' ? ['resume', {}] : f.stage === 'board' ? ['board', { continue: true }] : ['render', { boardRev: f.boardRev }], d = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: stage as string, payload: JSON.stringify(payload) }); if (d.status !== 204) return out({ error: 'github', message: await ghError(d) }, 502)
+            delete flags.stop[id]; await writeFlags(env, flags); return out({ id, started: 'continue' }, 202)
+          }
+          if (flags.stop[id]) { delete flags.stop[id]; await writeFlags(env, flags) }
           const v = validateFilmStep(body); if (!v.ok) return out({ error: 'bad_request', message: v.error }, 400)
           const r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: v.step, payload: JSON.stringify(v.payload) }); return r.status === 204 ? out({ id, started: v.step }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
         }
         if (req.method !== 'GET') return out({ error: 'method', message: 'Use GET.' }, 405)
         if (what === 'img') { if (!name || !FILM_IMG.test(name)) return out({ error: 'bad_request', message: 'Bad picture name.' }, 400); const r = await gh(env, ctx, `/contents/films/${id}/prev/${name}`, { raw: true }); if (!r.ok) return out({ error: 'not_found', message: 'No picture.' }, 404); return new Response(r.body, { status: 200, headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=600', ...h } }) }
-        const fr = await gh(env, ctx, `/contents/films/${id}/film.json`, { raw: true }); if (fr.status === 404) return out(what ? { error: 'not_found', message: 'No such film yet.' } : { id, state: 'queued', message: 'Waiting for GitHub to start. This can take a minute.' }, what ? 404 : 200); if (!fr.ok) return out({ error: 'github', message: await ghError(fr) }, 502)
-        const film = JSON.parse(await fr.text()) as { files?: Record<string, { assetId: number; name: string }> }; if (!what) return out(film)
+        const flags = await readFlags(env, ctx.now()); if (flags.gone[id]) return out({ error: 'gone', message: 'That video was deleted.' }, 410)
+        const fr = await gh(env, ctx, `/contents/films/${id}/film.json`, { raw: true }); if (fr.status === 404 && !what && flags.stop[id]) return out({ id, state: 'failed', message: 'You stopped it before it began.' }); if (fr.status === 404) return out(what ? { error: 'not_found', message: 'No such film yet.' } : { id, state: 'queued', message: 'Waiting for GitHub to start. This can take a minute.' }, what ? 404 : 200); if (!fr.ok) return out({ error: 'github', message: await ghError(fr) }, 502)
+        const film = JSON.parse(await fr.text()) as { files?: Record<string, { assetId: number; name: string }> }; if (!what) return out(asStopping(film as unknown as Row, flags))
         const f = what === 'link' && name ? film.files?.[name] : undefined; if (!f?.assetId || name === 'project') return out({ error: 'not_ready', message: 'That file is not ready.' }, 409)
         const r = await gh(env, ctx, `/releases/assets/${f.assetId}`, { headers: { accept: 'application/octet-stream' }, manual: true }); let u: URL | null = null; try { u = new URL(r.headers.get('location') ?? '') } catch { /* none */ }
         if (r.status !== 302 || !u || !/\.githubusercontent\.com$/.test(u.host)) return out({ error: 'github', message: `GitHub did not give a download link (HTTP ${r.status}).` }, 502)

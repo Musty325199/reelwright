@@ -1,7 +1,9 @@
 name: film
+run-name: film ${{ inputs.job_id }} ${{ inputs.stage }}
 # One film from idea to finished video. Started by the Worker. Stages:
 #   story | rewrite | resume write the script (then it waits for the owner; resume = the best writers were busy, try again)
 #   board | fix              needs the approved script: plan the scenes, record the voices, make the sound, draw one preview per scene (then it waits)
+#   stop | delete            the Worker has cancelled the run; this records it as paused, or removes the film and its files
 #   render                   needs the approved scenes: several machines each make a part, then the parts are joined
 # The film's record is films/<id>/film.json. Voice, pictures, video and thumbnails are files on the private release film-<id>.
 on:
@@ -24,7 +26,28 @@ env:
   FILM_MODELS: /home/runner/film-models
   ENGINE_REF: main
 jobs:
+  admin:
+    if: inputs.stage == 'stop' || inputs.stage == 'delete'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: '[[ "$JOB_ID" =~ ^[a-z0-9][a-z0-9-]{5,39}$ ]] || { echo "Bad id"; exit 2; }'
+      - uses: actions/checkout@v7
+        with: { ref: main }
+      - uses: actions/checkout@v7
+        with: { repository: Musty325199/reelwright, ref: '${{ env.ENGINE_REF }}', path: engine }
+      - run: cp engine/film/ci/save.sh /tmp/save.sh && chmod +x /tmp/save.sh
+      - if: env.STAGE == 'stop'
+        uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: engine/core/package-lock.json }
+      - if: env.STAGE == 'stop'
+        run: cd engine/core && npm ci --no-audit --no-fund && npx tsx scripts/film-runner.ts stop "$JOB_ID"
+      - run: /tmp/save.sh "$JOB_ID" "$STAGE"
+      - name: Remove its voice, pictures and video
+        if: env.STAGE == 'delete'
+        run: gh release delete "film-$JOB_ID" --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || echo "It had no files."
   think:
+    if: inputs.stage != 'stop' && inputs.stage != 'delete'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -137,7 +160,7 @@ jobs:
         with: { name: 'part-${{ matrix.n }}', path: part.mp4, retention-days: 1, compression-level: 0 }
   join:
     needs: [think, part]
-    if: always() && inputs.stage == 'render' && needs.think.outputs.ok == 'true'
+    if: "!cancelled() && inputs.stage == 'render' && needs.think.outputs.ok == 'true'"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

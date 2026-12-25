@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Check, Copy, Download, Loader2, Play, Volume2 } from 'lucide-react'
+import { Check, Copy, Download, Loader2, Play, Square, Trash2, Volume2 } from 'lucide-react'
 import { FILM_ROLES, checkFilmInput, type Captions, type FilmInput, type MusicPick, type TopicIdea, type Upload } from '@core'
 import { Header, Page } from '../components/Shell'
 import { EmptyState, ErrorState, SkeletonRows } from '../components/States'
@@ -19,7 +19,7 @@ export function Pic({ path, alt, tall, className = '' }: { path: string; alt: st
   const [u, setU] = useState<string | null>(null); useEffect(() => { let on = true; setU(null); void apiImage(path).then((x) => on && setU(x)); return () => { on = false } }, [path])
   return <span className={`block w-full overflow-hidden rounded-[10px] bg-surface2 ${tall ? 'aspect-[9/16]' : 'aspect-video'} ${className}`}>{u ? <img src={u} alt={alt} className="block w-full h-full object-cover" /> : <span className="skeleton block w-full h-full" />}</span>
 }
-const stateChip = (f: Pick<FilmRow, 'state' | 'waitingFor' | 'stage'>) => f.state === 'done' ? <Chip tone="ok">Ready</Chip> : f.state === 'failed' ? <Chip tone="bad">Stopped</Chip> : f.state === 'waiting' ? <Chip tone="warn">{f.waitingFor === 'writer' ? 'Waiting for the best writer' : f.waitingFor === 'script' ? 'Read the script' : 'Check the scenes'}</Chip> : <Chip tone="plain" icon={<Loader2 size={14} className="animate-spin" aria-hidden />}>Working</Chip>
+const stateChip = (f: Pick<FilmRow, 'state' | 'waitingFor' | 'stage'>) => f.state === 'done' ? <Chip tone="ok">Ready</Chip> : f.state === 'failed' ? <Chip tone="bad">Failed</Chip> : f.state === 'paused' ? <Chip tone="plain">Paused</Chip> : f.state === 'waiting' ? <Chip tone="warn">{f.waitingFor === 'writer' ? 'Waiting for the best writer' : f.waitingFor === 'script' ? 'Read the script' : 'Check the scenes'}</Chip> : <Chip tone="plain" icon={<Loader2 size={14} className="animate-spin" aria-hidden />}>Working</Chip>
 function Row({ f }: { f: FilmRow }) {
   return (
     <Link to={`/film?id=${f.id}`} className="card p-3 no-underline text-inherit flex gap-3 items-center active:translate-y-0.5">
@@ -85,8 +85,9 @@ function CopyBox({ label, text }: { label: string; text: string }) {
   return (<section className={`card p-3 ${G} gap-2`} aria-label={label}><div className="flex items-center justify-between gap-2"><h3 className="m-0 text-base">{label}</h3><button type="button" className="btn quiet !min-h-10" onClick={() => { void navigator.clipboard.writeText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1600) }) }}>{ok ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}{ok ? 'Copied' : 'Copy'}</button></div><p className="m-0 whitespace-pre-wrap break-words text-sm">{text}</p></section>)
 }
 function Working({ film, starting }: { film: Film; starting: boolean }) {
-  const long = film.input?.format === 'long', t = starting || film.state === 'queued' ? 'GitHub is starting. This takes up to a minute.' : film.stage === 'story' ? (film.input?.truth === 'true' ? 'Searching and checking facts takes about 3 to 6 minutes.' : 'Usually 1 to 3 minutes.') : film.stage === 'board' ? (long ? 'Planning, voices and previews. A long video takes about 10 to 20 minutes.' : 'Planning, voices and previews. About 4 to 6 minutes.') : long ? 'Several machines are drawing it. About 15 to 30 minutes.' : 'Several machines are drawing it. About 3 to 8 minutes.'
-  return (<section className={`card p-4 ${G} gap-2`} role="status"><p className="m-0 font-semibold flex items-center gap-2"><Loader2 size={18} className="animate-spin" aria-hidden />{starting ? 'Starting' : film.step ?? 'Waiting to start'}</p><p className="m-0 text-muted">{t} You can close the app.</p></section>)
+  const at = film.busyUntil && !starting ? new Date(film.busyUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''
+  const long = film.input?.format === 'long', t = film.stopping ? 'This takes up to a minute. What is already made is kept.' : at ? `The best writers are busy. Trying again at ${at}. If they are still busy after that, it waits and restarts by itself later.` : starting || film.state === 'queued' ? 'GitHub is starting. This takes up to a minute.' : film.stage === 'story' ? (film.input?.truth === 'true' ? 'Searching and checking facts takes about 3 to 6 minutes.' : 'Usually 2 to 8 minutes: it plans, writes, then a strict editor checks it.') : film.stage === 'board' ? (long ? 'Planning, voices and previews. A long video takes about 10 to 20 minutes.' : 'Planning, voices and previews. About 4 to 6 minutes.') : long ? 'Several machines are drawing it. About 15 to 30 minutes.' : 'Several machines are drawing it. About 3 to 8 minutes.'
+  return (<section className={`card p-4 ${G} gap-2`} role="status"><p className="m-0 font-semibold flex items-center gap-2"><Loader2 size={18} className="animate-spin" aria-hidden />{starting ? 'Starting' : at ? 'Waiting for the best writer' : film.step ?? 'Waiting to start'}</p><p className="m-0 text-muted">{t} You can close the app.</p></section>)
 }
 function Verdict({ v }: { v: NonNullable<NonNullable<Film['story']>['verdict']> }) {
   const list = <ul className="m-0 pl-5 grid gap-1">{v.notes.map((n) => <li key={n} className="text-sm break-words">{n}</li>)}</ul>
@@ -161,14 +162,26 @@ function DoneStep({ film, step }: { film: Film; step: (b: Record<string, unknown
     {p && <><h2 className="text-xl m-0">For YouTube</h2>{p.titles.map((t, i) => <CopyBox key={t} label={i ? `Title option ${i + 1}` : 'Title'} text={t} />)}<CopyBox label="Description" text={p.description} /><CopyBox label="Tags" text={p.tags.join(', ')} /><CopyBox label="Pinned comment" text={p.pinned} /></>}
   </section>)
 }
+/** Stop, continue and delete, on every video. */
+function Manage({ film, busy, starting, stop, step, remove }: { film: Film; busy: boolean; starting: boolean; stop: () => Promise<void>; step: (b: Record<string, unknown>) => Promise<boolean>; remove: () => Promise<boolean> }) {
+  const [ask, setAsk] = useState(false); const [wait, setWait] = useState(''); const nav = useNavigate(); const run = async (w: string, f: () => Promise<unknown>) => { setWait(w); await f(); setWait('') }
+  return (<div className="flex gap-2 flex-wrap" role="group" aria-label="Manage this video">
+    {(busy || film.waitingFor === 'writer') && !film.stopping && <button type="button" className="btn" disabled={!!wait} onClick={() => void run('stop', stop)}><Square size={16} aria-hidden />{wait === 'stop' ? 'Stopping...' : 'Stop'}</button>}
+    {film.state === 'paused' && !starting && <button type="button" className="btn accent" disabled={!!wait} onClick={() => void run('go', () => step({ step: 'continue' }))}><Play size={16} aria-hidden />{wait === 'go' ? 'Starting...' : 'Continue'}</button>}
+    <button type="button" className="btn quiet" onClick={() => setAsk(true)}><Trash2 size={16} aria-hidden />Delete</button>
+    <Sheet open={ask} onOpenChange={setAsk} title="Delete this video?"><div className={`${G} gap-4`}><p className="m-0">{film.title ? `"${film.title}"` : 'This video'} and everything made for it (script, scenes, voice, video, thumbnails) will be removed. You cannot get it back.{film.state === 'done' ? ' Download the video first if you want to keep it.' : ''}</p>
+      <button type="button" className="btn accent w-full" disabled={!!wait} onClick={() => void run('del', async () => { const ok = await remove(); setAsk(false); if (ok) nav('/') })}>{wait === 'del' ? 'Deleting...' : 'Yes, delete it'}</button><button type="button" className="btn quiet w-full" onClick={() => setAsk(false)}>Keep it</button></div></Sheet>
+  </div>)
+}
 export function FilmPage() {
-  const [params] = useSearchParams(); const id = params.get('id') ?? ''; const { film, error, step, busy, starting } = useFilm(id); const connected = isConfigured(useConfig())
+  const [params] = useSearchParams(); const id = params.get('id') ?? ''; const { film, error, step, stop, remove, busy, starting } = useFilm(id); const connected = isConfigured(useConfig())
   const at = useMemo(() => (!film || !film.stage || film.stage === 'story' ? 0 : film.stage === 'board' ? 1 : film.state === 'done' ? 3 : 2), [film]); const [show, setShow] = useState(false)
   return (<><Header kicker={film?.input ? `${STYLE_NAME[film.input.style]} · ${film.input.format === 'short' ? 'Short' : 'Long'}` : 'Video'} title={film?.title ?? 'Your video'} back="/" /><Page><div className={`${G} gap-5 max-w-2xl`}>
     {!connected ? <Connect /> : <>
       <ol className="m-0 p-0 list-none grid grid-cols-4 gap-1" aria-label="Steps">{['Script', 'Scenes', 'Making', 'Ready'].map((l, i) => <li key={l} aria-current={i === at ? 'step' : undefined} className="grid gap-1"><span aria-hidden className="h-1.5 rounded-full" style={{ background: i <= at ? 'var(--c-accent)' : 'var(--c-line)' }} /><span className={`text-sm ${i === at ? 'font-semibold' : 'text-muted'}`}>{l}</span></li>)}</ol>
       {error && <p role="alert" className="card m-0 p-3 text-error">{error}</p>}
-      {!film ? <SkeletonRows /> : busy ? <Working film={film} starting={starting} /> : film.state === 'failed' ? <ErrorState what="It stopped" why={film.message ?? 'Something went wrong.'} fix={film.waitingFor ? 'Your work is safe. Use the button below to try again.' : 'Start again with a clearer idea.'} /> : film.waitingFor === 'writer' ? <WriterWait film={film} step={step} busy={busy} /> : film.state === 'waiting' && film.message ? <p className="m-0">{film.message}</p> : null}
+      {!film ? <SkeletonRows /> : busy ? <Working film={film} starting={starting} /> : film.state === 'failed' ? <ErrorState what="It stopped" why={film.message ?? 'Something went wrong.'} fix={film.waitingFor ? 'Your work is safe. Use the button below to try again.' : 'Start again with a clearer idea.'} /> : film.waitingFor === 'writer' ? <WriterWait film={film} step={step} busy={busy} /> : (film.state === 'waiting' || film.state === 'paused') && film.message ? <p className="m-0">{film.message}</p> : null}
+      {film && <Manage film={film} busy={busy} starting={starting} stop={stop} step={step} remove={remove} />}
       {film && !busy && film.story && (film.waitingFor === 'script' || (film.state === 'failed' && film.stage === 'story')) && <ScriptStep film={film} step={step} busy={busy} />}
       {film && !busy && film.waitingFor === 'scenes' && <ScenesStep film={film} step={step} busy={busy} />}
       {film?.state === 'done' && !busy && <DoneStep film={film} step={step} />}
