@@ -39,7 +39,7 @@ const GENERIC = new Set('time night world office home house love star water deat
 /** `strict` is for words found in a sentence, where "watch" or "time" is usually not a thing */
 export function objectFor(v: unknown, strict = false): string | undefined {
   const n = String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); if (!n || n.length > 60) return; const one = (w: string): string | undefined => { if (w in OBJ_SYN) return OBJ_SYN[w] || undefined; if (OBJ.has(w)) return w; const s = w.replace(/ies$/, 'y').replace(/(ch|sh|x|ss)es$/, '$1').replace(/s$/, ''); return s in OBJ_SYN ? OBJ_SYN[s] || undefined : OBJ.has(s) ? s : undefined }
-  if (strict) return GENERIC.has(n) || GENERIC.has(n.replace(/s$/, '')) ? undefined : one(n); const hit = one(n); if (hit) return hit; const parts = n.split('-'); for (let i = parts.length - 1; i >= 0; i--) { const h = one(parts[i]); if (h) return h } return parts.length > 1 ? undefined : OBJECT_NAMES.find((o) => o.split('-').includes(n))
+  if (strict) return GENERIC.has(n) || GENERIC.has(n.replace(/s$/, '')) ? undefined : one(n); const hit = one(n); if (hit) return hit; const parts = n.split('-'); for (let i = parts.length - 1; i >= 0; i--) { const h = one(parts[i]); if (h) return h } return parts.length > 1 ? undefined : OBJECT_NAMES.find((o) => !/liberty|flag/.test(o) && o.split('-').includes(n))
 }
 export const wordsOf = (s: string) => s.trim().split(/\s+/).filter(Boolean)
 const norm = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
@@ -232,7 +232,13 @@ export function fallbackScenes(line: number, lines: StoryLine[], cast: CastMembe
 const idx0 = (s: FilmScene, W: string[]) => (s.word ? Math.max(0, W.findIndex((w) => w.toLowerCase().replace(/[^a-z0-9']/g, '').startsWith(s.word!))) : 0)
 const OTHER_CAM: Record<string, string> = { wide: 'close', medium: 'wide', close: 'wide' }
 /** Every line gets a scene, long lines get a change of picture every 6 or so words, cuts vary, the first scene is strong, and at most one siren or red alert runs at a time. */
-export function finishScenes(raw: FilmScene[], story: { lines: StoryLine[]; cast: CastMember[] }, style: FilmStyle): FilmScene[] {
+/** The money on screen must be the money in the sentence: "£23" spoken never shows as "$23". */
+export function rightMoney<T>(scene: T, line: string): T {
+  const sign = /£|\bpounds?\b/i.test(line) ? '£' : /€|\beuros?\b/i.test(line) ? '€' : /₦|\bnaira\b/i.test(line) ? '₦' : ''; if (!sign || /\$|\bdollars?\b/i.test(line)) return scene
+  return JSON.parse(JSON.stringify(scene), (_k, v) => (typeof v === 'string' ? v.replace(/\$(?=\s?\d)/g, sign) : v)) as T
+}
+export function finishScenes(raw: FilmScene[], story: { lines: StoryLine[]; cast: CastMember[] }, style: FilmStyle): FilmScene[] { return finishAll(raw, story, style).map((s) => rightMoney(s, story.lines[s.line]?.text ?? '')) }
+function finishAll(raw: FilmScene[], story: { lines: StoryLine[]; cast: CastMember[] }, style: FilmStyle): FilmScene[] {
   const { lines, cast } = story, out: FilmScene[] = []
   for (let i = 0; i < lines.length; i++) {
     const mine = raw.filter((s) => s.line === i); const words = wordsOf(lines[i].text), idx = (s: FilmScene) => (s.word ? words.findIndex((w) => w.toLowerCase().replace(/[^a-z0-9']/g, '').startsWith(s.word!)) : 0)

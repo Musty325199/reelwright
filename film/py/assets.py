@@ -58,7 +58,7 @@ def framing(F,w,h,text,q,top_touch):
     """The box that must stay in the picture, or an error when the photo itself cuts the head."""
     if F:
         big=max(F,key=lambda f:f[2]*f[3]); near=[f for f in F if f[2]*f[3]>big[2]*big[3]*.45]; x0=min(f[0] for f in near); y0=min(f[1] for f in near); x1=max(f[0]+f[2] for f in near); y1=max(f[1]+f[3] for f in near)
-        if y0-big[3]*.18<0: raise ValueError('the head is cut in the photo itself')
+        if y0-big[3]*.42<0: raise ValueError('the head is cut in the photo itself')
         ar=16/9 if WIDE else 9/16; cw=min(1,ar*h/w)
         if (x1-x0)*1.35>cw: x0,y0,x1,y1=big[0],big[1],big[0]+big[2],big[1]+big[3]      # a group too wide for the frame: keep the biggest face
         if (x1-x0)*1.35>cw or (y1-y0)*1.4>min(1,w/ar/h): raise ValueError('the face is too big for the frame')

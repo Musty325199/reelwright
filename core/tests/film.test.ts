@@ -51,4 +51,7 @@ describe('film studio', () => {
     await filmBoardReady(fs, now, 'jlook001', { seconds: 30 }); const rev = (await loadFilm(fs, 'jlook001'))!.boardRev!; expect((await filmRender(fs, now, 'jlook001', { boardRev: rev })).ok).toBe(true); expect((await filmDone(fs, now, 'jlook001', { files: {} })).state).toBe('done')
     expect((await filmRender(fs, now, 'jlook001', { boardRev: rev, look: { music: { track: 'hitman' } } })).ok).toBe(true); const e = await filmDone(fs, now, 'jlook001', { files: {} }); expect(e.input.captions!.style).toBe('one'); if (e.pack) expect(e.pack.description).toContain('Hitman')
   })
+  it('money on screen matches the money in the sentence, and a statue is not the Statue of Liberty', async () => { const { rightMoney, objectFor: o } = await import('../src')
+    expect(rightMoney({ card: { value: '$100,000' } }, 'It raised over one hundred thousand pounds.').card.value).toBe('£100,000'); expect(rightMoney({ t: '$5' }, 'He paid $5.').t).toBe('$5'); expect(o('statue') ?? '').not.toMatch(/liberty/)
+  })
 })
