@@ -28,6 +28,7 @@ cache/
 *.mov
 *.wav
 *.mp3
+!app/public/**/*.mp3
 *.onnx
 *.bin
 seg_*.mp4
