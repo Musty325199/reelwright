@@ -16,6 +16,6 @@ for mood,T in W.items():
         except Exception as e: print('failed',t,e); continue
         subprocess.run(['ffmpeg','-v','error','-y','-i','in.mp3','-t','200','-af','silenceremove=start_periods=1:start_threshold=-50dB,loudnorm=I=-20:TP=-2:LRA=9','-ar','44100','-b:a','112k',f'out/{i}.mp3'],check=True)
         s=float(subprocess.run(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',f'out/{i}.mp3'],capture_output=True,text=True).stdout)
-        a=min(12,max(0,s-16)); subprocess.run(['ffmpeg','-v','error','-y','-ss',str(a),'-t','14','-i',f'out/{i}.mp3','-af','afade=t=in:d=.3,afade=t=out:st=12.8:d=1.2,volume=5dB,alimiter=limit=.9','-ac','1','-ar','44100','-b:a','64k',f'out/samples/{i}.mp3'],check=True)
+        a=min(12,max(0,s-16)); subprocess.run(['ffmpeg','-v','error','-y','-ss',str(a),'-t','14','-i',f'out/{i}.mp3','-af','afade=t=in:st=0:d=0.3,afade=t=out:st=12.8:d=1.2,volume=5dB,alimiter=limit=0.9','-ac','1','-ar','44100','-b:a','64k',f'out/samples/{i}.mp3'],check=True)
         L.append(dict(id=i,title=p['title'],mood=mood,seconds=round(s),bpm=p.get('bpm'),feel=p.get('feel'))); k+=1
 json.dump(L,open('out/list.json','w'),indent=1); print(json.dumps(L))
