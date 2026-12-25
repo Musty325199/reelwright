@@ -1,6 +1,6 @@
 // Real-image player: photos with depth, real clips, cut-out objects and a film look. Same storyboard, cards, words and captions as the drawn styles.
 // Pictures come from project/assets.json, made by py/assets.py: one entry per scene, or null (then a designed background is used).
-import { ctx, W, H, WIDE, clamp, lerp, eo, eob, rnd } from './lib.js'; import { T } from './timing.js'; import { compile, chunks } from './compile.js'; import { CARD, rays, shows, titleCard, captions } from './cards.js'; import { post } from './stick.js';
+import { ctx, W, H, WIDE, clamp, lerp, eo, eob, rnd } from './lib.js'; import { T } from './timing.js'; import { compile, chunks } from './compile.js'; import { CARD, rays, shows, titleCard } from './cards.js'; import { makeCaptions } from './captions.js'; import { post } from './stick.js';
 const cvs = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const LOOK = { film: 'contrast(1.12) saturate(1.08) brightness(.97)', cold: 'contrast(1.12) saturate(.8) hue-rotate(8deg) brightness(.93)', warm: 'contrast(1.08) saturate(1.12) sepia(.22)', mono: 'grayscale(1) contrast(1.2) brightness(.95)', red: 'grayscale(1) contrast(1.25) brightness(.9)', dark: 'contrast(1.15) saturate(.85) brightness(.8)' };
 export async function start(J, MOUTH, IMG) {
@@ -26,6 +26,7 @@ export async function start(J, MOUTH, IMG) {
     ctx.save(); ctx.globalCompositeOperation = 'overlay'; const k = Math.floor(t * 24), gx = (k * 37) % 270, gy = (k * 53) % 270; const pt = ctx.createPattern(grain[k % 4], 'repeat'); ctx.translate(-gx, -gy); ctx.fillStyle = pt; ctx.fillRect(0, 0, W + 270, H + 270); ctx.restore();
   }
   for (const s of SH) s.show = s.show.map((q) => (q.type === 'thought' || q.type === 'speech' ? (q.text ? { ...q, type: 'label' } : null) : q)).filter(Boolean);
-  function draw(t, bare) { t = clamp(t, 0, T.dur - 1e-4); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none'; ctx.fillStyle = '#0b0d12'; ctx.fillRect(0, 0, W, H); const i = at(t), s = SH[i], lt = t - s.st; shot(s, t); post(s, lt, t, i, ctx.canvas, i % 2 ? 1 : -1); if (bare) return; const tb = titleCard(J, t, T.dur, false); if (!s.card || s.show.length) shows(s, lt, () => W / 2, false, tb); captions(CH, t, voiceOf, 'block'); }
+  const CAP = makeCaptions(J, CH, voiceOf, 'block');
+  function draw(t, bare) { t = clamp(t, 0, T.dur - 1e-4); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none'; ctx.fillStyle = '#0b0d12'; ctx.fillRect(0, 0, W, H); const i = at(t), s = SH[i], lt = t - s.st; shot(s, t); post(s, lt, t, i, ctx.canvas, i % 2 ? 1 : -1); if (bare) return; const tb = titleCard(J, t, T.dur, false); if (!s.card || s.show.length) shows(s, lt, () => W / 2, false, tb); CAP(t); }
   return { draw, prep, SH, CH };
 }

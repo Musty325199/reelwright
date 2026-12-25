@@ -79,13 +79,24 @@ def music(mood,L,lv):
 def verb(x,g=.18,L=.9): ir=rng.standard_normal((int(L*SR),2))*np.exp(-T(L)*6)[:,None]; ir/=np.sqrt((ir**2).sum(0)); w=np.stack([signal.fftconvolve(x[:,c],ir[:,c])[:len(x)] for c in(0,1)],1); return x+g*w
 v=wavfile.read(S/'vo.wav')[1].astype(float)/32768; v=np.pad(v,(0,max(0,N-len(v))))[:N]; v*=.11/np.sqrt((v[np.abs(v)>.02]**2).mean())
 env=signal.sosfiltfilt(signal.butter(1,5/(SR/2),output='sos'),np.abs(v)); duck=1-.45*np.clip(env/.05,0,1)
-MM=json.load(open(P/'storyboard.json')).get('music') or [{'line':0,'mood':'think'}]; M=[]
+J=json.load(open(P/'storyboard.json')); PICK=J.get('track') or {}; TR=PICK.get('track','auto'); LV={'soft':.55,'loud':1.7}.get(PICK.get('level'),1.); MM=J.get('music') or [{'line':0,'mood':'think'}]; M=[]
+def shelf(url,L):
+    # a real track: fetched once, looped with a two-second overlap, brought to the same level as the studio's own music
+    import hashlib; f=P/('track-'+hashlib.md5(url.encode()).hexdigest()[:10])
+    if not f.exists(): subprocess.run(['curl','-fsSL','--retry','4','-o',str(f)+'.t',url],check=True); Path(str(f)+'.t').rename(f)
+    r=subprocess.run(['ffmpeg','-v','error','-i',str(f),'-vn','-ac','1','-ar',str(SR),'-af','silenceremove=start_periods=1:start_threshold=-50dB','-f','f32le','-'],capture_output=True); a=np.frombuffer(r.stdout,np.float32).astype(float)
+    if len(a)<SR*3: raise SystemExit('Error: The music file could not be read. Choose another track or upload an MP3.')
+    n=int(L*SR); o=np.zeros(n+len(a)+SR*4); c=min(2*SR,len(a)//4); w=a.copy(); w[-c:]*=np.linspace(1,0,c)**.5; i=0
+    while i<n: b=w.copy(); b[:c]*=(np.linspace(0,1,c)**.5 if i else 1); o[i:i+len(b)]+=b; i+=len(w)-c
+    o=o[:n]; k=int(1.6*SR); o[-k:]*=np.linspace(1,0,k); return o/(np.sqrt((o**2).mean())+1e-9)*.052
 for m in sorted(MM,key=lambda m:m.get('line',0)):
     k=min(max(0,int(m.get('line',0))),len(LN['lines'])-1)
     if not M or M[-1]['mood']!=m['mood']: M.append(dict(at=max(0,LN['lines'][k]['start']-.05) if M else 0.,mood=m['mood']))
 st=[m['at'] for m in M]+[DUR]; mu=np.zeros(N)
 for m,a,b in zip(M,st,st[1:]):
-    x=music(m['mood'],b-a,m.get('level',1)); i=int(a*SR); mu[i:i+len(x)]+=x[:N-i]
+    if TR=='auto': x=music(m['mood'],b-a,m.get('level',1)); i=int(a*SR); mu[i:i+len(x)]+=x[:N-i]
+if TR not in('auto','none'): x=shelf(PICK['mine']['url'] if TR=='mine' else f'https://github.com/Musty325199/reelwright/releases/download/music-1/{TR}.mp3',DUR); mu[:min(N,len(x))]+=x[:N]
+mu*=LV
 E=np.zeros((N,2)); sil=[(a,b) for m,a,b in zip(M,st,st[1:]) if m['mood']=='silence']
 for c in cues:
     x=flt(fx(c['type'],c.get('dur')),9000)*c.get('gain',1); i=int(max(0,c['t'])*SR); q=(rng.random()-.5)*.5

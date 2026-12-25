@@ -3,6 +3,7 @@
  * Free models are unreliable, so nothing they return is trusted: every reply is normalised against fixed lists, holes are filled by plain rules, and a scene
  * plan always exists even when every model fails. The players in film/web read the result; film/web/src/places.js holds the same place and role names (a test compares them).
  */
+import type { Captions, MusicPick, Upload } from './look'
 import type { Ask } from './research'
 import { SCHEMAS } from './schemas'
 import { OBJECT_NAMES } from './objectnames'
@@ -21,7 +22,7 @@ const MOVES = ['push_in', 'pull_out', 'pan_left', 'pan_right', 'still', 'shake',
 
 export type FilmStyle = 'stick' | 'blocky' | 'real'
 export type FilmFormat = 'short' | 'long'
-export interface FilmInput { idea: string; format: FilmFormat; style: FilmStyle; minutes?: number; truth: 'true' | 'story' | 'advice'; channel?: string; tone?: string; voice?: string; hero?: { role?: string; skin?: string; hair?: string }; lines?: string }
+export interface FilmInput { idea: string; format: FilmFormat; style: FilmStyle; minutes?: number; truth: 'true' | 'story' | 'advice'; channel?: string; tone?: string; voice?: string; hero?: { role?: string; skin?: string; hair?: string }; lines?: string; captions?: Captions; music?: MusicPick; /** his own recording, used instead of the narrator */ recording?: Upload }
 export interface CastMember { id: string; role: string; skin: string; hair: string; voice: string; speed?: number; color?: string }
 export interface StoryLine { who: string; text: string }
 export interface FilmStory { titles: string[]; hooks: string[]; cast: CastMember[]; lines: StoryLine[] }
@@ -29,7 +30,7 @@ export interface FilmPerson { who: string; at: 'left' | 'center' | 'right'; pose
 export interface FilmShow { type: 'label' | 'big' | 'stamp' | 'thought' | 'speech' | 'object'; text?: string; name?: string; icon?: string; who?: string; word?: string }
 export type FilmCard = { type: string; [k: string]: unknown }
 export interface FilmScene { line: number; word?: string; place: string; time: string; light?: string; screen?: string; camera: string; move: string; focus?: string; people: FilmPerson[]; show: FilmShow[]; cut: string; sound: { word?: string; sound: string }[]; card?: FilmCard; image?: { search: string; alt?: string[]; kind: 'photo' | 'clip'; effect?: string; look?: string; pick?: number } }
-export interface Storyboard { title?: string; /** set before about 1930: no cars, computers or towers in the background */ old?: boolean; style: FilmStyle; format: '9:16' | '16:9'; cast: CastMember[]; title_card?: { top: string; main: string }; scenes: FilmScene[]; music: { line: number; mood: string }[] }
+export interface Storyboard { title?: string; /** set before about 1930: no cars, computers or towers in the background */ old?: boolean; style: FilmStyle; format: '9:16' | '16:9'; cast: CastMember[]; title_card?: { top: string; main: string }; scenes: FilmScene[]; music: { line: number; mood: string }[]; captions?: Captions; track?: MusicPick }
 export interface FilmPack { titles: string[]; description: string; tags: string[]; hashtags: string[]; pinned: string; thumbs: { text: string; scene: number }[]; title_card?: { top: string; main: string } }
 
 // ---------- objects: any noun the model names becomes one of about 900 drawings, or nothing
@@ -54,7 +55,7 @@ const SOUND_SYN: Record<string, string> = { explosion: 'boom', bang: 'boom', cra
 /** Voices, spread so two speakers never share one. All are Kokoro ids. */
 const VOICES = { m: ['am_fenrir', 'am_puck', 'bm_george', 'am_eric', 'bm_fable'], f: ['af_bella', 'af_kore', 'bf_emma', 'af_sarah', 'af_nicole'], old_m: ['bm_george', 'am_onyx'], old_f: ['bf_emma', 'bf_isabella'] }
 const FEMALE = new Set(['woman', 'girl', 'old_woman', 'businesswoman', 'queen'])
-export const NARRATORS = ['am_michael', 'af_heart', 'am_fenrir', 'af_bella', 'bm_george', 'bf_emma'] as const
+export const NARRATORS = ['am_michael', 'am_fenrir', 'am_puck', 'am_echo', 'am_onyx', 'bm_george', 'bm_fable', 'bm_lewis', 'af_heart', 'af_bella', 'af_nicole', 'af_sarah', 'af_aoede', 'bf_emma', 'bf_isabella'] as const
 
 export function normaliseCast(raw: unknown, input: FilmInput): CastMember[] {
   const skins = ['light', 'tan', 'brown', 'dark'], hairs = ['black', 'brown', 'blonde', 'red', 'grey', 'white'], used = new Set<string>([input.voice ?? 'am_michael']), out: CastMember[] = []

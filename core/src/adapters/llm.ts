@@ -68,4 +68,12 @@ export const geminiModel = (id: string, model: string): Adapter<LlmIn, LlmOut> =
 export const patient = (a: Adapter<LlmIn, LlmOut>, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), maxMs = 75_000): Adapter<LlmIn, LlmOut> => ({ ...a, timeoutMs: (a.timeoutMs ?? 20_000) * 2 + maxMs, call: async (i, ctx, sig) => {
   try { return await a.call(i, ctx, sig) } catch (e) { const ms = e instanceof ProviderError && (e.kind === 'rate_limit' || e.kind === 'quota') ? e.opts.retryAfterMs : undefined; if (!ms || ms > maxMs) throw e; await wait(ms + 1500); return a.call(i, ctx, sig) }
 } })
+/** The studio's own model on the same machine (film/ci/own-ai.sh). `start` downloads and starts it the first time it is needed. Streams, because it is slow and a silent connection would be dropped. */
+export const ownAi = (start: () => Promise<void>, base = 'http://127.0.0.1:8099'): Adapter<LlmIn, LlmOut> => { let up: Promise<void> | null = null; return { id: 'own_ai', label: 'Own AI', capability: 'llm', envKeys: [], localNoQuota: true, timeoutMs: 25 * 60_000, call: async (i, ctx, sig) => {
+  try { await (up ??= start()) } catch (e) { up = null; throw new ProviderError('unavailable', `Own AI did not start: ${(e as Error).message}`) }
+  const r = await ctx.fetch(`${base}/v1/chat/completions`, { method: 'POST', signal: sig, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ stream: true, temperature: 0.7, top_p: 0.9, max_tokens: i.maxTokens ?? 2048, chat_template_kwargs: { enable_thinking: false }, messages: [...(i.system ? [{ role: 'system', content: i.system }] : []), { role: 'user', content: i.prompt }], ...(i.jsonSchema ? { response_format: { type: 'json_schema', json_schema: { name: 'reply', schema: i.jsonSchema } } } : {}) }) })
+  if (!r.ok || !r.body) throw new ProviderError('server', `Own AI HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`)
+  let text = '', buf = ''; const dec = new TextDecoder(); for await (const c of r.body as unknown as AsyncIterable<Uint8Array>) { buf += dec.decode(c, { stream: true }); const L = buf.split('\n'); buf = L.pop() ?? ''; for (const l of L) if (l.startsWith('data: ') && !l.includes('[DONE]')) { try { text += JSON.parse(l.slice(6)).choices?.[0]?.delta?.content ?? '' } catch { /* a keep-alive */ } } }
+  return { output: { text, model: 'own' } }
+} } }
 export const LLM_CHAIN: Adapter[] = [gemini, groq, groq120, groqQwen, openrouter, workersAi]
