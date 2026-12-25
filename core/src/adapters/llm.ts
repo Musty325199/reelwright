@@ -34,7 +34,7 @@ const GEMINI: HttpSpec<LlmIn, LlmOut> = {
     return { url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, init: { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! }, body: JSON.stringify({ ...(i.system ? { systemInstruction: { parts: [{ text: i.system }] } } : {}), contents: [{ role: 'user', parts: [{ text: i.prompt }] }], generationConfig: { maxOutputTokens: i.maxTokens ?? 2048, ...(i.jsonSchema ? { responseMimeType: 'application/json', responseJsonSchema: relaxSchema(i.jsonSchema) } : {}) } }) } }
   },
   // both limits say "exceeded your current quota"; only the quota id tells the minute from the day
-  classify: (status, body) => (status === 429 ? (/PerDay/i.test(body) ? 'quota' : /PerMinute/i.test(body) ? 'rate_limit' : undefined) : undefined),
+  classify: (status, body) => (status === 429 ? (/PerDay/i.test(body) ? 'quota' : 'rate_limit') : undefined),
   parse: (j, _i, env) => ({ text: (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join(''), model: env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite' }),
 }
 export const gemini = httpAdapter<LlmIn, LlmOut>(GEMINI)

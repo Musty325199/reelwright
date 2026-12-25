@@ -66,7 +66,7 @@ export function httpAdapter<I, O>(s: HttpSpec<I, O>): Adapter<I, O> {
       if (!res.ok) {
         const full = await res.text().catch(() => ''), body = full.slice(0, 300)
         const kind = s.classify?.(res.status, full) ?? classifyStatus(res.status, body)
-        throw new ProviderError(kind, `${s.label} HTTP ${res.status}${body ? `: ${body}` : ''}`, { status: res.status, retryAfterMs: parseRetryAfter(res.headers, ctx.now()) ?? (kind === 'rate_limit' ? retryInBody(full) : undefined), ...(s.retry && res.status === 503 ? { cooldownMs: OVERLOAD_COOLDOWN_MS } : {}) })
+        throw new ProviderError(kind, `${s.label} HTTP ${res.status}${/"quotaId":\s*"([^"]+)"/.exec(full)?.[1] ? ` [${/"quotaId":\s*"([^"]+)"/.exec(full)![1]}]` : ''}${body ? `: ${body}` : ''}`, { status: res.status, retryAfterMs: parseRetryAfter(res.headers, ctx.now()) ?? (kind === 'rate_limit' ? retryInBody(full) : undefined), ...(s.retry && res.status === 503 ? { cooldownMs: OVERLOAD_COOLDOWN_MS } : {}) })
       }
       let json: any
       try { json = await res.json() } catch { throw new ProviderError('server', `${s.label} returned invalid JSON`) }
