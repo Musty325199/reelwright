@@ -37,10 +37,22 @@ def spell(w):
     t=w.lower().replace(',',''); m=re.fullmatch(r'[^a-z0-9]*(\$?)(\d{1,12})(%|s|st|nd|rd|th)?[^a-z0-9]*',t)
     if m: return say(int(m[2]))+(['dollars'] if m[1] else [])+(['percent'] if m[3]=='%' else [])
     return [q for q in(n(p) for p in re.split(r'[-–—/]',t)) if q]
+def short(t):
+    # one line is one picture: a long sentence is split at its commas, and a very long one at a joining word
+    O=[]
+    for s in re.findall(r'(?:[^.!?]|(?<=\d)\.(?=\d))+[.!?]*["\']?',t):
+        c=''
+        for p in re.findall(r'(?:[^,;]|(?<=\d),(?=\d))+[,;]?',s):
+            if len(c.split())>=5 and len((c+p).split())>13: O.append(c.strip()); c=''
+            c+=p
+        w=c.split()
+        while len(w)>20: k=next((i for i in range(9,17) if w[i].lower() in('and','but','because','so','when','while','which','that','until')),14); O.append(' '.join(w[:k])); w=w[k:]
+        O.append(' '.join(w))
+    return O
 if sys.argv[1]=='hear':
     H,_=hear(load(sys.argv[2],16000,'highpass=f=70')); t=' '.join(w for w,_ in H)
     if len(H)<8: stop('No clear speech was heard in that recording.')
-    open(sys.argv[3],'w').write('\n'.join('NARRATOR: '+s for s in re.findall(r'[^.!?]+[.!?]+["\']?|[^.!?]+$',t) if s.strip()).replace(':  ',': ')); print(len(H),'words heard'); sys.exit()
+    open(sys.argv[3],'w').write('\n'.join('NARRATOR: '+s for s in short(t) if s.strip()).replace(':  ',': ')); print(len(H),'words heard'); sys.exit()
 P=sys.argv[2]; C=json.load(open(P+'/script.json')); src=P+'/own.bin'; x=load(src,16000,'highpass=f=70'); H,e=hear(x)
 S=[(i,w,q) for i,l in enumerate(C['lines']) for w in l['text'].split() for q in [spell(w)]]; A=[(k,p) for k,(_,_,q) in enumerate(S) for p in q]; B=[(k,p) for k,(w,_) in enumerate(H) for p in spell(w)]
 sm=difflib.SequenceMatcher(None,[p for _,p in A],[p for _,p in B],autojunk=False); T={}; hit=0
