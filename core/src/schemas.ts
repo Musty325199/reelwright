@@ -59,6 +59,7 @@ export const SCHEMAS = {
   /** Film studio (src/film.ts). Loose on purpose: normaliseStory / normaliseScenes check every value and repair what a free model gets wrong. */
   filmPick: { type: 'object', required: ['truth', 'style', 'voice', 'captions', 'music'], properties: { truth: { type: 'string' }, style: { type: 'string' }, voice: { type: 'string' }, captions: { type: 'string' }, color: { type: 'string' }, music: { type: 'string' }, why: { type: 'string' } } },
   topicQueries: { type: 'object', required: ['queries'], properties: { queries: { type: 'array', minItems: 1, items: { type: 'string' } } } },
+  topicCases: { type: 'object', required: ['topics'], properties: { topics: { type: 'array', minItems: 1, items: { type: 'object', required: ['about', 'from'], properties: { about: { type: 'string' }, from: { type: 'array', items: { type: 'integer' } } } } } } },
   topicFit: { type: 'object', required: ['videos'], properties: { videos: { type: 'array', minItems: 1, items: { type: 'object', required: ['i', 'fits'], properties: { i: { type: 'integer' }, fits: { type: 'boolean' }, about: { type: 'string' } } } } } },
   nicheTopics: { type: 'object', required: ['topics'], properties: { topics: { type: 'array', minItems: 1, items: { type: 'object', required: ['idea', 'title', 'from'], properties: { idea: { type: 'string' }, title: { type: 'string' }, why: { type: 'string' }, truth: { type: 'string' }, about: { type: 'string' }, from: { type: 'array', items: { type: 'integer' } } } } } } },
   filmStory: { type: 'object', required: ['cast', 'lines'], properties: { titles: { type: 'array', items: { type: 'string' } }, hooks: { type: 'array', items: { type: 'string' } }, cast: { type: 'array', items: { type: 'object', required: ['id', 'role'], properties: { id: { type: 'string' }, gender: { type: 'string' }, role: { type: 'string' }, skin: { type: 'string' }, hair: { type: 'string' } } } }, lines: { type: 'array', minItems: 3, items: { type: 'object', required: ['who', 'text'], properties: { who: { type: 'string' }, text: { type: 'string' } } } } } },
@@ -105,7 +106,7 @@ export function mendJson(t: string): string {
 }
 /** Extracts JSON from a model reply (plain, fenced ```json, or surrounded by prose) and validates it. */
 /** Topic lists come back with the right content in the wrong wrapper: a bare list, another name for it, "3" for 3. The content is judged afterwards either way. */
-const LISTS: Partial<Record<SchemaName, string>> = { topicQueries: 'queries', topicFit: 'videos', nicheTopics: 'topics' }
+const LISTS: Partial<Record<SchemaName, string>> = { topicQueries: 'queries', topicFit: 'videos', nicheTopics: 'topics', topicCases: 'topics' }
 function reshape(v: any, key: string): any {
   let L = Array.isArray(v) ? v : v?.[key]; if (!Array.isArray(L) && v && typeof v === 'object') { const A = Object.values(v).filter(Array.isArray); if (A.length === 1) L = A[0] } if (!Array.isArray(L)) return v
   const int = (x: any) => (typeof x === 'string' && /^\s*#?\d+\s*$/.test(x) ? Number(x.replace(/\D/g, '')) : x)
