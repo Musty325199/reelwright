@@ -4,6 +4,7 @@ const POSE = { stand: 'stand', think: 'think', point: 'point', shrug: 'shrug', c
 const MOVE = { push_in: [1.0, 1.10, 0, 0], pull_out: [1.12, 1.0, 0, 0], pan_left: [1.10, 1.10, 60, -60], pan_right: [1.10, 1.10, -60, 60], still: [1.02, 1.05, 0, 0], shake: [1.04, 1.10, 0, 0], rise: [1.06, 1.06, 0, 0] };
 const tidy = (w) => String(w || '').split(/\s+/)[0];
 export function compile(J) {
+  for (const s of J.scenes) if (s.camera === 'close' && (s.people || []).some((p) => ['shock', 'cheer', 'collapse'].includes(p.pose) || ['shock', 'cheer', 'collapse'].includes(p.then?.pose))) s.camera = 'medium'; // a jump or a fall leaves a close-up
   const S = J.scenes.map((s, i) => { let st = 0; if (i) { try { st = s.word ? Wd(tidy(s.word), s.line) : L(s.line); } catch { st = L(s.line); } } return { ...s, i, st: i ? Math.max(0, st - 0.08) : 0 }; });
   for (let i = 1; i < S.length; i++) if (S[i].st <= S[i - 1].st + 0.25) S[i].st = S[i - 1].st + 0.25;
   const out = S.map((s, i) => {

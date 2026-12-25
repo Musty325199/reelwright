@@ -52,6 +52,8 @@ def photo(i,data,want,commons_=False):
     if commons_ and has_face(a): raise ValueError('shows a real person')
     h,w=a.shape[:2]; T=1500 if WIDE else 2100; k=T/h if not WIDE else 2100/w; k=min(k,2.4)
     if abs(k-1)>.05: a=cv2.resize(a,None,fx=k,fy=k,interpolation=cv2.INTER_AREA if k<1 else cv2.INTER_CUBIC)
+    g=float(cv2.cvtColor(a,cv2.COLOR_BGR2GRAY).mean())      # lift pictures that would be too dark to read on a phone
+    if g<82: e=max(.5,np.log(92/255)/np.log(max(g,12)/255)); a=cv2.LUT(a,(255*(np.arange(256)/255.)**e).clip(0,255).astype(np.uint8))
     a=cv2.addWeighted(a,1.35,cv2.GaussianBlur(a,(0,0),1.4),-.35,0); h,w=a.shape[:2]; d=f'{P}/a/{i}'; O=dict(type='photo',file=f'a/{i}/p.jpg',cx=.5,cy=.5); cv2.imwrite(d+'/p.jpg',a,[1,90])
     try: m=mask(a[...,::-1].copy())
     except Exception as x: print('no cut-out:',type(x).__name__); return O
