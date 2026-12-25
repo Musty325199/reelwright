@@ -20,13 +20,10 @@ for (const [name, route] of [['research', '/#/project/research?n=crime'], ['scri
   })
 }
 
-test('when the visible area shrinks or grows (Safari toolbar), the bar follows it', async ({ page }) => {
+test('an old screen height from the browser never moves the bar (Chrome on iPhone after the keyboard closes)', async ({ page }) => {
   await page.goto('/#/project/research?n=crime'); await page.waitForSelector('h1'); await page.waitForTimeout(600)
-  // WebKit headless has no collapsing toolbar, so the visual viewport is faked to be 84 px shorter and then restored: this tests our wiring and arithmetic, not Safari itself.
-  for (const h of [760, 844, 700, 844]) {
-    await page.evaluate((hh) => { Object.defineProperty(window.visualViewport!, 'height', { configurable: true, get: () => hh }); window.visualViewport!.dispatchEvent(new Event('resize')) }, h)
-    await page.waitForTimeout(100)
-    const { bar, visible } = await barBottom(page); expect(Math.abs(bar - h), `bar bottom ${bar} for visible height ${h} (reported ${visible})`).toBeLessThanOrEqual(1)
-    if (h === 760) await page.screenshot({ path: 'shots/tabbar-shrunk-760.png' })
+  for (const h of [330, 760, 844]) {
+    await page.evaluate((hh) => { Object.defineProperty(window.visualViewport!, 'height', { configurable: true, get: () => hh }); window.visualViewport!.dispatchEvent(new Event('resize')); window.scrollBy(0, 120) }, h); await page.waitForTimeout(100)
+    expect(await page.evaluate(() => innerHeight - document.querySelector('[data-testid="tabbar"]')!.getBoundingClientRect().bottom)).toBeLessThanOrEqual(1)
   }
 })
