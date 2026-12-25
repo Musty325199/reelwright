@@ -44,6 +44,12 @@ jobs:
           out="$RUNNER_TEMP/out.json"
           case "$CALL" in
             health)   CODE=$(curl -sS -o "$out" -w '%{http_code}' "$URL/health") ;;
+            voicetest)
+              # uploads one of the public voice samples as if it were his recording, then starts a film from it
+              curl -fsSL -o "$RUNNER_TEMP/v.mp3" "https://musty325199.github.io/reelwright/voices/am_puck.mp3"
+              U=$(curl -sS -H "X-Passphrase: $APP_PASSPHRASE" -H "Content-Type: audio/mpeg" --data-binary @"$RUNNER_TEMP/v.mp3" "$URL/upload?kind=voice&name=test.mp3"); L=$(jq -r '.url // empty' <<<"$U"); [ -n "$L" ] || { echo "upload failed: $(jq -r '.message // .error' <<<"$U")"; exit 1; }; echo "::add-mask::$L"
+              echo "stored file answers: $(curl -sS -o "$RUNNER_TEMP/b" -w '%{http_code} %{size_download} bytes' "$L"), same file: $(cmp -s "$RUNNER_TEMP/b" "$RUNNER_TEMP/v.mp3" && echo yes || echo no); music list: $(curl -sS -o /dev/null -w '%{http_code}' "${H[@]}" "$URL/music")"
+              CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" -X POST --data "$(jq -c --arg u "$L" '. + {recording:{url:$u,name:"test.mp3"}}' <<<"$BODY")" "$URL/films") ;;
             selftest) CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/selftest") ;;
             start)    CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" -X POST --data "$BODY" "$URL/jobs") ;;
             status)   CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/jobs/$JOB_ID/status") ;;
