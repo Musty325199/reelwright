@@ -40,7 +40,7 @@ const OBJ = new Set(OBJECT_NAMES), OBJ_SYN: Record<string, string> = { mask: '',
 const GENERIC = new Set('time night world office home house love star water death sleep building store factory secret tool tools loss bank bill ring watch bat seal pick label record light court hole track'.split(' '))
 /** `strict` is for words found in a sentence, where "watch" or "time" is usually not a thing */
 export function objectFor(v: unknown, strict = false): string | undefined {
-  const n = String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); if (!n || n.length > 60) return; const one = (w: string): string | undefined => { if (w in OBJ_SYN) return OBJ_SYN[w] || undefined; if (OBJ.has(w)) return w; const s = w.replace(/ies$/, 'y').replace(/(ch|sh|x|ss)es$/, '$1').replace(/s$/, ''); return s in OBJ_SYN ? OBJ_SYN[s] || undefined : OBJ.has(s) ? s : undefined }
+  const n = String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); if (!n || n.length > 60 || OBJ_SYN[n] === '') return; const one = (w: string): string | undefined => { if (w in OBJ_SYN) return OBJ_SYN[w] || undefined; if (OBJ.has(w)) return w; const s = w.replace(/ies$/, 'y').replace(/(ch|sh|x|ss)es$/, '$1').replace(/s$/, ''); return s in OBJ_SYN ? OBJ_SYN[s] || undefined : OBJ.has(s) ? s : undefined }
   if (strict) return GENERIC.has(n) || GENERIC.has(n.replace(/s$/, '')) ? undefined : one(n); const hit = one(n); if (hit) return hit; const parts = n.split('-'); for (let i = parts.length - 1; i >= 0; i--) { const h = one(parts[i]); if (h) return h } return parts.length > 1 ? undefined : OBJECT_NAMES.find((o) => !/liberty|flag/.test(o) && o.split('-').includes(n))
 }
 export const wordsOf = (s: string) => s.trim().split(/\s+/).filter(Boolean)
