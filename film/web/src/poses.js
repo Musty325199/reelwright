@@ -33,6 +33,9 @@ export const ACT = {
   cover: { R: [70, -412, 'flat', -152], L: [-60, -236, 'rest', 98], head: [0, 2, 0, 0] },
   heart: { R: [58, -318, 'flat', -160], L: [-64, -230, 'rest', 98], head: [0, -2, -3, 0.08] },
 };
+/** the same gestures while sitting: 'sit_think', 'sit_heart' and so on. Only the hips and feet change, the arms stay as they are. */
+export const seatAll = (A) => { for (const n of Object.keys(ACT)) if (!/^(sit|slump|stand|jump|recoil|sag|pockets|hips|stare)/.test(n)) A[`sit_${n}`] = { ...A[n], hy: -138, hx: -8, lean: (A[n].lean || 0) * 0.5, fR: [112, 0], fL: [70, 0], head: A[n].head || [4, 0, 1, 0] }; return A; };
+seatAll(ACT);
 /** where the wrists, elbows and thumbs settle in a pose; found once per pose so nothing flips while it moves */
 const SET = new Map();
 export function settle(name, turn, side, sh = 42, own = null) { const key = `${name}|${Math.round(turn * 8)}|${side}|${sh}|${own ? 'own' : ''}`; if (SET.has(key)) return SET.get(key); const p = { ...P0, ...(ACT[name] || {}) }, T = own || (side > 0 ? p.R : p.L), ln = p.lean * D, shx = p.hx + Math.sin(ln) * 170, shy = p.hy - Math.cos(ln) * 170 - (p.up || 0), ax = shx + side * lerp(sh, 5, clamp(turn)), ay = shy + 14, tx = T[0] + shx, ty = T[1] + shy + 376, low = own && Math.abs(T[0]) > 90 && ty > ay + 24 && turn < 0.5, el = low ? (reach(ax, ay, tx, ty, 86, 84, 1)[1] > reach(ax, ay, tx, ty, 86, 84, -1)[1] ? 1 : -1) : elbow(ax, ay, tx, ty, 86, 84, side, turn), k = reach(ax, ay, tx, ty, 86, 84, el), fore = Math.atan2(k[3] - k[1], k[2] - k[0]), an = wrist(fore, T[3] == null ? null : T[3] * D); const v = { el, bend: ((an - fore + PI) % TAU + TAU) % TAU - PI, flip: thumbSide(an, side, turn) }; SET.set(key, v); return v; }

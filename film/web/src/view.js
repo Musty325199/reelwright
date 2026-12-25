@@ -1,0 +1,28 @@
+// Where the camera stands (a new angle for every shot, never flat from the front) and who else is around. Measured on the block-story Shorts people actually watch: wide lens, moving camera, big people, a lived-in place.
+import { rnd } from './lib.js';
+const say = (s) => `${s.line}`;
+/** one camera set-up per shot; the framing itself is worked out in block.js */
+export function rigFor(s, prev, i, inside) {
+  void say; const n = s.people.length, f = s.people.find((q) => q.who === s.focus) || s.people[0], side = !f || Math.abs(f.off) < 30 ? (i % 2 ? 1 : -1) : f.off > 0 ? -1 : 1, thru = s.people.find((q) => q.walk?.through), sit = s.people.some((q) => q.sit), m = s.move;
+  const O = s.camera === 'close' ? [{ id: 'c1', yaw: 0.34, pitch: 0.02, fov: 40 }, { id: 'c2', yaw: 0.5, pitch: -0.12, fov: 44 }, { id: 'c3', yaw: 0.2, pitch: 0.16, fov: 40 }]
+    : s.camera === 'medium' ? (n > 1 ? [{ id: 'over', yaw: 0.86, pitch: 0.13, fov: 50, turn: 0.8 }, { id: 'two', yaw: 0.46, pitch: 0.04, fov: 52, turn: 0.55 }, { id: 'down', yaw: 0.62, pitch: 0.36, fov: 54, turn: 0.6 }, { id: 'hero', yaw: 0.5, pitch: -0.09, fov: 56, turn: 0.6 }] : [{ id: 'm1', yaw: 0.52, pitch: 0.06, fov: 50 }, { id: 'm2', yaw: 0.36, pitch: -0.14, fov: 58 }, { id: 'm3', yaw: 0.66, pitch: 0.3, fov: 54 }])
+      : n > 1 ? [{ id: 'w1', yaw: 0.6, pitch: 0.16, fov: 58, turn: 0.62 }, { id: 'w2', yaw: 0.5, pitch: 0.46, fov: 60, turn: 0.55 }, { id: 'w3', yaw: 0.72, pitch: -0.04, fov: 62, turn: 0.7 }] : [{ id: 's1', yaw: 0.6, pitch: 0.24, fov: 60 }, { id: 's2', yaw: 0.45, pitch: -0.07, fov: 64 }, { id: 's3', yaw: 0.75, pitch: 0.48, fov: 60 }];
+  let k = i % O.length; if (prev?.rig?.id === O[k].id) k = (k + 1) % O.length; if (i === 0) k = 0; const R = { turn: 0.5, ...O[k] }; let yaw = R.yaw * side; if (thru) { yaw = -thru.walk.through * -0.75; R.pitch = 0.1; } if (n === 1 && prev?.rig && Math.sign(prev.rig.yaw) === Math.sign(yaw) && prev.place === s.place) yaw = -yaw; if (sit) { yaw *= 0.8; R.pitch = Math.max(R.pitch, 0.02); } if (inside) yaw = Math.max(-0.55, Math.min(0.55, yaw * 0.75));
+  if (n > 1 && s.people.every((q) => q.front)) yaw *= 0.5; // side by side, both faces to us
+  const drift = m === 'pan_left' ? 0.34 : m === 'pan_right' ? -0.34 : (rnd(i + 3) > 0.5 ? 1 : -1) * (s.camera === 'close' ? 0.1 : 0.16);
+  return { ...R, yaw, drift, rise: m === 'rise' ? 0.24 : (rnd(i + 8) - 0.5) * 0.08, dolly: m === 'pull_out' ? [0.98, 1.14] : m === 'still' ? [1.04, 1] : [1.13, 0.99], swoop: i === 0 }; }
+/** who else is there: [role, skin, hair, colour, x, z, walk, yaw, pose, mood] */
+const C = {
+  park: [['woman', 'brown', 'black', '#c94f6a', -40, -27.5, 0.7], ['girl', 'tan', 'brown', '#8f6cc2', 5, -20.9, 0, 0, 'sit', 'happy', 0], ['boy', 'light', 'red', '#2f8f9a', 11.6, -16.5, 0, -0.5, 'hips', 'happy'], ['old_woman', 'light', 'white', '#a07a4a', 31, -15, 0, -0.7, 'mug', 'calm']],
+  street: [['man', 'light', 'grey', '#5f7d5a', 13.4, -12.4, 0, -0.4, 'hips', 'calm'], ['girl', 'light', 'blonde', '#d46a8a', -21, -13, 0, 0.5, 'count5', 'happy']],
+  city: [['businesswoman', 'tan', 'black', '#50506a', -28, -4.4, 1], ['man', 'brown', 'black', '#b5483a', 22, -5.6, -0.85], ['woman', 'light', 'red', '#3f7d86', 40, -4, -1.05], ['worker', 'tan', 'brown', '', 13, -7.6, 0, -0.4, 'phone', 'calm'], ['man', 'dark', 'black', '#d9b04a', -13, -7.6, 0, 0.5, 'stand', 'calm']],
+  farm: [['worker', 'tan', 'brown', '', 24, -10.4, 0, -0.5, 'hips', 'calm'], ['man', 'light', 'grey', '#8a4a3a', -20, -10.8, 0.5]],
+  beach: [['woman', 'tan', 'black', '#e0b23f', -26, -20, 0.7], ['man', 'light', 'blonde', '#3f8fc0', 24, -18, -0.7], ['boy', 'brown', 'black', '#d2553f', 15, -17, 0, -0.4, 'cheer', 'happy'], ['girl', 'light', 'brown', '#66b0a0', 18.5, -18.5, 0, 0.5, 'hips', 'happy']],
+  ancient_town: [['villager', 'tan', 'brown', '', -30, -6.4, 0.75], ['villager', 'light', 'grey', '#6b7a5a', 14, -11, 0, 0, 'hips', 'calm'], ['monk', 'light', 'brown', '', 32, -8, -0.6], ['villager', 'brown', 'black', '#7a4a5a', -15.5, -11, 0, 0.2, 'stand', 'calm']],
+  war_camp: [['soldier', 'light', 'brown', '', -24, -8.4, 0.7], ['soldier', 'tan', 'black', '', 14, -10, 0, -0.6, 'stand', 'calm'], ['soldier', 'light', 'blonde', '', -12, -12, 0, 0.4, 'mug', 'calm']],
+  ship: [['worker', 'tan', 'brown', '', -15, -9, 0, 0.7, 'hips', 'calm'], ['man', 'light', 'grey', '#3a4a63', 17, -8, 0, -0.6, 'stand', 'calm']],
+  office: [['businesswoman', 'tan', 'black', '#5a4a6e', -11, -7.4, 0, 0.5, 'phone', 'calm']], shop: [['woman', 'light', 'red', '#3f7d56', 5.7, -8.6, 0, -0.2, 'stand', 'happy']],
+  hospital: [['doctor', 'tan', 'black', '', -10.6, -7.4, 0, 0.5, 'mug', 'calm']], restaurant: [['woman', 'tan', 'black', '#b5563c', -15, -6, 0, 0.6, 'stand', 'happy'], ['man', 'light', 'brown', '#4a6b8a', 15.4, -6.2, 0, -0.6, 'stand', 'happy']], museum: [['man', 'light', 'grey', '#5a6b4a', -9, -7.6, 0, 2.8, 'think', 'calm'], ['woman', 'brown', 'black', '#c98f4a', 10, -7.4, 0, -2.8, 'stand', 'calm']],
+  courtroom: [['police', 'light', 'brown', '', -11, -6.8, 0, 0.4, 'stand', 'calm'], ['police', 'brown', 'black', '', 11, -6.8, 0, -0.4, 'stand', 'calm']], lab: [['scientist', 'brown', 'black', '', 10, -5.2, 0, -0.5, 'think', 'calm']], control_room: [['scientist', 'light', 'brown', '', -9.6, -2.4, 0, 2.6, 'stand', 'calm']],
+};
+export function crowd(place, cast, time) { const used = new Set(cast.map((c) => `${c.role}|${c.skin}`)); return (C[place] || []).filter((_, i) => time !== 'night' || i < 2).map(([role, skin, hair, color, x, z, walk, yaw, pose, mood, swing]) => ({ swing, role, skin: used.has(`${role}|${skin}`) ? { light: 'brown', tan: 'light', brown: 'tan', dark: 'tan' }[skin] : skin, hair, color: color || undefined, x, z, walk, yaw, pose, mood })); }

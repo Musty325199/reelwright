@@ -45,7 +45,7 @@ export function checkFilmInput(raw: unknown): { ok: true; input: FilmInput } | {
 }
 export interface FilmDeps { fs: JobFs; now: () => string; ask: Ask; research?: (topic: string) => Promise<FactsTable>; mask?: (s: string) => string; log?: (s: string) => void }
 const usable = (f: Fact) => !f.metadata && ['confirmed', 'primary_document', 'single_source'].includes(f.status)
-const storyOf = async (story: FilmStory, input: FilmInput, facts: string[], problems = storyProblems(story.lines, input)) => ({ ...story, text: linesText(story.lines), seconds: storySeconds(story.lines), hash: await storyHash(story), problems, unsourced: input.truth === 'true' ? unsourced(story.lines, facts) : [] })
+const storyOf = async (story: FilmStory, input: FilmInput, facts: string[], problems = storyProblems(story.lines, input)) => ({ ...story, text: linesText(story.lines), seconds: storySeconds(story.lines, input.style === 'blocky' && input.format === 'short'), hash: await storyHash(story), problems, unsourced: input.truth === 'true' ? unsourced(story.lines, facts) : [] })
 /** The one failure he can do nothing about: say what it is and when it ends. Google's day turns at midnight Pacific. */
 export const plainError = (e: unknown, mask: (s: string) => string = String): string => { const x = e as { name?: string; message?: string; attempts?: { reason: string }[]; cause?: unknown }, all = `${x?.message ?? e} ${(x?.attempts ?? []).map((a) => a.reason).join(' ')}`; return (/All llm providers failed/.test(all) || x?.name === 'AllProvidersExhausted') && (!x?.attempts || /rate|quota|limit/i.test(all)) ? "Today's free AI allowance is used up. It refills at 9 AM Lagos time. Try again after that." : mask(String(x?.message ?? e)) }
 const fail = (d: FilmDeps, r: FilmRecord, e: unknown) => saveFilm(d.fs, d.now, r, { state: 'failed', step: undefined, waitingFor: undefined, message: plainError(e, d.mask).slice(0, 300) })
@@ -111,7 +111,7 @@ export async function filmApproveScript(d: FilmDeps, id: string, a: { hash?: str
 }
 const describe = (b: Storyboard, s: FilmStory) => b.scenes.map((x) => ({ line: x.line, text: s.lines[x.line].text, what: x.card ? `${x.card.type} card` : x.image ? `picture: ${x.image.search}` : `${x.people.map((p) => p.who.toLowerCase()).join(' and ') || 'empty'} in ${x.place.replace(/_/g, ' ')}` }))
 async function writeBoard(fs: JobFs, id: string, board: Storyboard, story: FilmStory, input: FilmInput) {
-  const voices: Record<string, { voice: string; speed: number }> = { N: { voice: input.voice ?? 'am_michael', speed: input.format === 'short' ? 1.08 : 1.03 } }; for (const c of story.cast as CastMember[]) voices[c.id] = { voice: c.voice, speed: c.speed ?? 1.03 }
+  const voices: Record<string, { voice: string; speed: number }> = { N: { voice: input.voice ?? 'am_michael', speed: input.format === 'short' ? (input.style === 'blocky' ? 1.2 : 1.08) : 1.03 } }; for (const c of story.cast as CastMember[]) voices[c.id] = { voice: c.voice, speed: c.speed ?? 1.03 }
   await fs.write(F.board(id), JSON.stringify({ ...board, ...(input.captions ? { captions: input.captions } : {}), ...(input.music ? { track: input.music } : {}) }) + '\n'); await fs.write(F.voice(id), JSON.stringify({ ...(input.recording ? { own: input.recording.url } : {}), voices, lines: story.lines.map((l, i) => ({ who: l.who, text: l.text, say: speakable(l.text), gap: i < story.lines.length - 1 && story.lines[i + 1].who !== l.who ? 0.2 : 0.12 })) }) + '\n')
 }
 /** Text for the voice: years and money said the way people say them. The captions keep the written form. */
@@ -129,7 +129,7 @@ export async function filmFix(d: FilmDeps, id: string, fixes: { scene: number; n
   return { changed: x.changed, film: await saveFilm(d.fs, d.now, r, { step: 'Drawing the new scenes', fixing: undefined, scenes: describe(x.board, r.story!), boardRev: (r.boardRev ?? 1) + 1 }) }
 }
 /** The render gate, and how many machines share the work. Factors are minutes of work per minute of video on one GitHub machine. */
-export const RENDER_FACTOR: Record<FilmInput['style'], { short: number; long: number }> = { stick: { short: 4, long: 4 }, blocky: { short: 15, long: 12 }, real: { short: 9, long: 9 } }
+export const RENDER_FACTOR: Record<FilmInput['style'], { short: number; long: number }> = { stick: { short: 4, long: 4 }, blocky: { short: 24, long: 20 }, real: { short: 9, long: 9 } }
 export async function filmRender(fs: JobFs, now: () => string, id: string, a: { boardRev?: number; title?: string; look?: unknown }): Promise<{ ok: boolean; parts: number; seconds: number; message?: string }> {
   const r = await loadFilm(fs, id); const no = (message: string) => ({ ok: false, parts: 0, seconds: 0, message }); if (!r?.story || !r.seconds) return no('The scenes are not ready.')
   if (r.approved?.script !== r.story.hash) return no('The script on file is not the one that was approved.'); if (r.state === 'running' || !r.boardRev || r.stage === 'story') return no('This film is not waiting for a render.')

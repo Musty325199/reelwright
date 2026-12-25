@@ -25,6 +25,8 @@ const mix = (a, b, k) => a + (b - a) * k;
 function pose(a, b, k) { const X = { ...P0, ...POSES[a], ...BA[a] }, Y = { ...P0, ...POSES[b], ...BA[b] }, o = {}; for (const q of ['y', 'tx', 'hx', 'hy', 'hz']) o[q] = mix(X[q], Y[q], k); for (const q of ['R', 'L']) o[q] = { f: mix(X[q].f, Y[q].f, k), o: mix(X[q].o, Y[q].o, k), e: Math.max(0, mix(X[q].e, Y[q].e, k)), w: mix(X[q].w, Y[q].w, k), i: mix(X[q].i, Y[q].i, k), h: k > 0.4 ? Y[q].h : X[q].h }; for (const q of ['lR', 'lL']) o[q] = X[q].map((v, i) => mix(v, Y[q][i], k)); return o; }
 /** block arms are wide and hang straight; bent ones come further in so the hands still meet the face or the chest */
 const BA = { crossed: { R: A(0.62, -0.02, 1.5, 'fist', 0, 1.18), L: A(0.5, -0.02, 1.35, 'fist', 0, 1.2) }, think: { R: A(0.98, -0.05, 2.05, 'fist', 0, 0.62), L: A(0.5, 0, 1.45, 'fist', 0, 1.15) }, hope: { R: A(0.55, 0, 1.55, 'fist', 0, 0.86), L: A(0.55, 0, 1.55, 'fist', 0, 0.86) }, facepalm: { R: A(1.25, 0, 1.95, 'open', 0, 0.66) }, hips: { R: A(0.05, 0.62, 0.1, 'fist', 0, 1.35), L: A(0.05, 0.62, 0.1, 'fist', 0, 1.35) } };
+/** sitting while gesturing: the arms of the pose, the seat of 'sit' */
+for (const n of Object.keys(POSES)) if (!/^(sit|slump|stand|jump|recoil|sag|hips|stare)/.test(n)) { POSES[`sit_${n}`] = { ...POSES[n], y: -1.38, tx: (POSES[n].tx || 0) * 0.5, lR: [1.5, 1.5], lL: [1.5, 1.5] }; if (BA[n]) BA[`sit_${n}`] = BA[n]; }
 const blockArm = (q) => (q.h === 'rest' && Math.abs(q.f) < 0.2 && q.o < 0.3 ? { ...q, o: 0.035, e: 0.06, w: 0 } : { ...q, w: 0 });
 /** a = { keys: [[sec, pose, mood]], x, y, z, yaw, look, lip, tremble, walk } evaluated at shot time lt, film time t */
 export function act(c, a, lt, t) {
