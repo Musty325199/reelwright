@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tools for the board stage: ffmpeg, the voice (Kokoro), the word timer (Parakeet) and the picture cut-out model. Models are cached between runs.
 set -euo pipefail
-which ffmpeg >/dev/null && which espeak-ng >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg espeak-ng; }
+bash "$(dirname "$0")/tools.sh"
 pip install -q kokoro-onnx sherpa-onnx scipy numpy opencv-python-headless onnxruntime
 M="$FILM_MODELS"; mkdir -p "$M/kokoro"; get(){ [ -s "$2" ] || { curl -fsSL --retry 4 -o "$2.tmp" "$1" && mv "$2.tmp" "$2"; }; }
 get https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx "$M/kokoro/kokoro-v1.0.onnx"
