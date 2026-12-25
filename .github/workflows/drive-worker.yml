@@ -77,9 +77,10 @@ jobs:
             filmstep)  CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" -X POST --data "$BODY" "$URL/films/$JOB_ID/step") ;;
             filmimg)   CODE=$(curl -sS -o "$out.jpg" -w '%{http_code}' "${H[@]}" "$URL/films/$JOB_ID/img/s0.jpg"); echo "{\"picture_bytes\":$(stat -c %s "$out.jpg")}" > "$out" ;;
             filmlink)  CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/films/$JOB_ID/link/video"); LINK=$(jq -r '.url // empty' "$out"); [ -z "$LINK" ] || { echo "::add-mask::$LINK"; curl -sS -o /dev/null -D "$RUNNER_TEMP/h.txt" -r 0-99 "$LINK" || true; echo "Link answered: $(head -n 1 "$RUNNER_TEMP/h.txt" | tr -d '\r') $(grep -i '^content-range' "$RUNNER_TEMP/h.txt" | tr -d '\r')"; echo '{"worker":"gave a link"}' > "$out"; } ;;
+            filmplay)  for F in voice video; do CODE=$(curl -sS -o "$out" -w '%{http_code}' "${H[@]}" "$URL/films/$JOB_ID/link/$F"); P=$(jq -r '.play // empty' "$out"); echo "::add-mask::$P"; [ -n "$P" ] || { echo "$F: no player link"; continue; }; curl -sS -o "$RUNNER_TEMP/part" -D "$RUNNER_TEMP/h.txt" -r 0-1 "$P"; echo "$F: $(tr -d '\r' < "$RUNNER_TEMP/h.txt" | grep -iE '^(HTTP|content-type|content-range|content-disposition)' | tr '\n' ' ')"; curl -sS -o "$RUNNER_TEMP/full" "$P"; echo "$F whole file: $(stat -c %s "$RUNNER_TEMP/full") bytes, $(file -b "$RUNNER_TEMP/full")"; done ;;
             *) echo "::error::Unknown call."; exit 1 ;;
           esac
           echo "HTTP $CODE from the Worker ($CALL)"
           # Safe fields only. The status of a job: state, step, message (never the research content).
-          jq -c 'del(.url) | if has("checks") then {ok, checks: [.checks[] | {name, ok, note}]} else . end' "$out" | head -c 3000
+          jq -c 'del(.url, .play) | if has("checks") then {ok, checks: [.checks[] | {name, ok, note}]} else . end' "$out" | head -c 3000
           [[ "$CODE" =~ ^2 ]] || exit 1
