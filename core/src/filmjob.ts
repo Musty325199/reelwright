@@ -105,7 +105,7 @@ export async function filmApproveScript(d: FilmDeps, id: string, a: { hash?: str
   r = { ...r, input: { ...r.input, ...checkLook(a.look), ...(['stick', 'blocky', 'real'].includes(a.style as string) ? { style: a.style as FilmInput['style'] } : {}), ...(isDrawn(a.drawn) ? { drawn: a.drawn } : {}), ...((NARRATORS as readonly string[]).includes(a.voice as string) ? { voice: a.voice as string } : {}) } }
   r = await saveFilm(d.fs, d.now, r, { state: 'running', stage: 'board', waitingFor: undefined, step: 'Planning the scenes', message: undefined, story, planned: false, fixing: undefined, approved: { script: story.hash } })
   try {
-    const { board, report } = await planBoard(d.ask, story, r.input, { log: d.log }); const pack = await writePack(d.ask, story, r.input, board.scenes, r.facts); if (pack.title_card) board.title_card = pack.title_card
+    const { board, report } = await planBoard(d.ask, story, r.input, { log: d.log }); const pack = await writePack(d.ask, story, r.input, board.scenes, r.facts); if (pack.title_card) board.title_card = pack.title_card; board.thumbs = pack.thumbs
     await writeBoard(d.fs, id, board, story, r.input); return { ok: true, film: await saveFilm(d.fs, d.now, r, { step: r.input.recording ? 'Matching your recording to the script' : 'Recording the voices', planned: true, scenes: describe(board, story), boardRev: (r.boardRev ?? 0) + 1, pack, title: pack.titles[0] ?? r.title, boardNote: report.failedBatches ? `The free AI was busy for ${report.failedBatches} of ${report.batches} parts, so simple scenes were used there. Check them.` : undefined }) }
   } catch (e) { return { ok: false, film: await fail(d, r, e), message: 'failed' } }
 }

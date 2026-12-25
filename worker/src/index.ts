@@ -136,7 +136,7 @@ export function validateFilmStep(b: unknown): { ok: true; step: (typeof FILM_STE
   if (step === 'fix') { const f = (Array.isArray(o.fixes) ? o.fixes : []).filter((x): x is { scene: number; note?: unknown } => Number.isInteger(x?.scene) && x.scene >= 0 && x.scene < 1000).slice(0, 12).map((x) => ({ scene: x.scene, note: typeof x.note === 'string' ? x.note.slice(0, 300) : '' })); return f.length ? { ok: true, step, payload: { fixes: f } } : { ok: false, error: 'Choose at least one scene to change.' } }
   return Number.isInteger(o.boardRev) ? { ok: true, step, payload: { boardRev: o.boardRev, ...(typeof o.title === 'string' ? { title: o.title.slice(0, 100) } : {}), ...look(o.look) } } : { ok: false, error: 'Approving the scenes needs their version number.' }
 }
-const FILM_IMG = /^(s\d{1,3}|thumb[1-3])\.jpg$/
+const FILM_IMG = /^(s\d{1,3}|thumb[1-4])\.jpg$/
 
 async function readJson(res: Response) { try { return await res.json() as Record<string, unknown> } catch { return {} } }
 const ghError = async (res: Response) => { const j = await readJson(res); return typeof j.message === 'string' ? j.message.slice(0, 160) : `HTTP ${res.status}` }

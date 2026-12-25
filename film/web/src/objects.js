@@ -3,6 +3,7 @@ import { ctx } from './lib.js'; const RAW = {}, ST = {};
 const S = 420, P = 26;
 export async function loadObjects(J) {
   const names = new Set(); for (const s of J.scenes) { if (s.card?.type === 'object') names.add(s.card.name); for (const f of s.show || []) if (f.type === 'object') names.add(f.name); for (const p of s.people || []) if (p.hold) names.add(p.hold); for (const q of s.things || []) names.add(q.name); }
+  for (const t of J.thumbs || []) for (const n of [t.object, t.object2, ...(t.objects || [])]) if (n) names.add(n);
   if (!names.size) return; const O = await (await fetch('objects.json')).json();
   for (const n of names) { if (!O[n]) continue; const im = new Image(); im.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${S}" height="${S}" viewBox="0 0 32 32">${O[n]}</svg>`); await im.decode(); const c = document.createElement('canvas'); c.width = c.height = S; c.getContext('2d').drawImage(im, 0, 0, S, S); RAW[n] = c;
     const m = document.createElement('canvas'); m.width = m.height = S; const g = m.getContext('2d'); g.drawImage(c, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#fff'; g.fillRect(0, 0, S, S); const t = document.createElement('canvas'); t.width = t.height = S + 2 * P; const h = t.getContext('2d'); for (let k = 0; k < 24; k++) h.drawImage(m, P + Math.cos(k * Math.PI / 12) * 17, P + Math.sin(k * Math.PI / 12) * 17); h.drawImage(c, P, P); ST[n] = t; }

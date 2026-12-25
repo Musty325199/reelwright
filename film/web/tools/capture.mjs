@@ -98,6 +98,9 @@ else {
       const dir = path.resolve(ROOT, rest[0]); fs.mkdirSync(dir, { recursive: true }); const only = rest[1] ? new Set(rest[1].split(',').map(Number)) : null, SH = await P.ev('OP.shots()'); let bad = 0;
       for (const [i, s] of SH.entries()) { if (only && !only.has(i)) continue; try { const b = jpg(await P.ev(FRAME(s.at + (s.end - s.at) * 0.7, 0.9))); const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-i', '-', '-vf', 'scale=300:300:force_original_aspect_ratio=decrease:force_divisible_by=2', '-q:v', '5', path.join(dir, `s${i}.jpg`)], { input: b }); if (r.status) throw new Error(String(r.stderr)); } catch (e) { bad++; console.log(`scene ${i + 1}: ${e.message.split('\n')[0]}`); } }
       console.log(`${SH.length} scenes, ${bad} with a problem`); if (P.logs.length) console.log(P.logs.slice(0, 5).join('\n')); if (bad) process.exitCode = 1;
+    } else if (mode === 'posters') { // posters <dir>: every thumbnail the storyboard asks for (storyboard.thumbs), one jpg each
+      const dir = path.resolve(ROOT, rest[0]); fs.mkdirSync(dir, { recursive: true }); const L = JSON.parse(fs.readFileSync(path.join(ROOT, 'project/storyboard.json'), 'utf8')).thumbs || [];
+      for (const [k, t] of L.entries()) fs.writeFileSync(path.join(dir, `thumb${k + 1}.jpg`), jpg(await P.ev(`OP.poster(${JSON.stringify(t)})`))); if (P.logs.length) console.log(P.logs.slice(0, 5).join('\n')); console.log(`${L.length} thumbnails`);
     } else if (mode === 'thumbs') { // thumbs <dir> '<[{text,scene}] json file>'
       const dir = path.resolve(ROOT, rest[0]); fs.mkdirSync(dir, { recursive: true }); const L = JSON.parse(fs.readFileSync(path.resolve(rest[1]), 'utf8'));
       for (const [k, t] of L.entries()) fs.writeFileSync(path.join(dir, `thumb${k + 1}.jpg`), jpg(await P.ev(`OP.thumb(${+t.scene}, ${JSON.stringify(t.text)}, ${k})`))); console.log(`${L.length} thumbnails`);

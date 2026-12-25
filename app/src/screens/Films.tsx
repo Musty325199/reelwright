@@ -169,7 +169,8 @@ function DoneStep({ film, step }: { film: Film; step: (b: Record<string, unknown
     {film.tookMinutes != null && <p className="m-0 text-sm text-muted">Made in {film.tookMinutes} minute{film.tookMinutes === 1 ? '' : 's'}.</p>}
     <Redo film={film} step={step} />
     <h2 className="text-xl m-0">Thumbnails</h2>
-    <ul className={`m-0 p-0 list-none grid gap-3 ${tall ? 'grid-cols-3' : 'grid-cols-1 md:grid-cols-3'}`}>{[1, 2, 3].map((n) => <li key={n} className="grid gap-2"><Pic path={`/films/${film.id}/img/thumb${n}.jpg?r=${film.rev}`} alt={`Thumbnail ${n}: ${p?.thumbs[n - 1]?.text ?? ''}`} tall={tall} /><button type="button" className="btn quiet !min-h-10" onClick={() => void save(`thumb${n}`)}><Download size={16} aria-hidden />Save</button></li>)}</ul>
+    <p className="m-0 text-muted">Four different ideas. Pick the one you would stop for.</p>
+    <ul className={`m-0 p-0 list-none grid gap-3 ${tall ? (film.files?.thumb4 ? 'grid-cols-2' : 'grid-cols-3') : 'grid-cols-1 md:grid-cols-2'}`}>{(film.files?.thumb4 ? [1, 2, 3, 4] : [1, 2, 3]).map((n) => <li key={n} className="grid gap-2"><Pic path={`/films/${film.id}/img/thumb${n}.jpg?r=${film.rev}`} alt={`Thumbnail ${n}: ${p?.thumbs[n - 1]?.text ?? ''}`} tall={tall} /><button type="button" className="btn quiet !min-h-10" onClick={() => void save(`thumb${n}`)}><Download size={16} aria-hidden />Save</button></li>)}</ul>
     {p && <><h2 className="text-xl m-0">For YouTube</h2>{p.titles.map((t, i) => <CopyBox key={t} label={i ? `Title option ${i + 1}` : 'Title'} text={t} />)}<CopyBox label="Description" text={p.description} /><CopyBox label="Tags" text={p.tags.join(', ')} /><CopyBox label="Pinned comment" text={p.pinned} /></>}
   </section>)
 }

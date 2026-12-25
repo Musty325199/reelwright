@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # store.sh <film id> <what...>: puts files on the film's private release and prints {"name":{"assetId":..,"name":..,"bytes":..}}
 set -euo pipefail
-HERE="$(cd "$(dirname "$0")/.." && pwd)"; W="$HERE/web/project"; ID="$1"; shift; TAG="film-$ID"; OUT="{}"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"; W="$HERE/web/project"; ID="$1"; shift; case " $* " in *" thumb3 "*) [ -f /tmp/thumbs/thumb4.jpg ] && set -- "$@" thumb4 ;; esac; TAG="film-$ID"; OUT="{}"
 gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "Film $ID" --notes "Files for film $ID. Private." >&2
 for x in "$@"; do case "$x" in
   project) F=/tmp/project.tar; tar -cf "$F" -C "$W" --exclude=vc . ;; voice) F=/tmp/voice.m4a; cp "$W/sound.m4a" "$F" ;; video) F=/tmp/video.mp4 ;; thumb*) F="/tmp/thumbs/$x.jpg" ;; esac
