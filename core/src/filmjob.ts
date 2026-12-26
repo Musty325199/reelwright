@@ -8,6 +8,7 @@ import type { JobFs } from './jobs'
 import { ID_RE } from './jobs'
 import { AUTO_FIELDS, pickFor, rulePicks, type AutoField, type Picks } from './pick'
 import { checkLook, checkUpload, withCredit, type Upload } from './look'
+import { checkFind, type FindInput, type FoundSet } from './clipfind'
 import { checkRank, rankFiles, rankFilmInput, rankPack, rankStory, type RankInput } from './rank'
 import { WaitForBest } from './strong'
 import { picturesIn, scriptIn } from './doc'
@@ -19,6 +20,7 @@ export type FilmStage = 'story' | 'board' | 'render'
 export interface FilmFile { assetId: number; name: string; bytes?: number }
 export interface FilmRecord {
   /** a ranking Short made from his own clips */ rank?: RankInput
+  /** a search for clips, not a video: it never shows in the list */ find?: FindInput; found?: FoundSet
   id: string; rev: number; state: FilmState; stage: FilmStage; waitingFor?: 'script' | 'scenes' | 'writer'; step?: string; message?: string; createdAt: string; updatedAt: string; title: string; input: FilmInput
   /** parked until the best writers are free again: when to try, how often it was tried, and what to do then */
   retryAt?: string; tries?: number; todo?: { note?: string; key: string }
@@ -156,7 +158,7 @@ export async function filmDone(fs: JobFs, now: () => string, id: string, x: { fi
   if (pack) pack.description = withCredit(pack.description, r.input.music)
   return saveFilm(fs, now, r, { state: 'done', stage: 'render', waitingFor: undefined, step: undefined, message: x.problem ?? 'Your video is ready.', files: { ...r.files, ...x.files }, credits: x.credits, pack, tookMinutes: x.tookMinutes })
 }
-export async function filmFail(fs: JobFs, now: () => string, id: string, message: string): Promise<void> { const r = await loadFilm(fs, id); if (!r || r.state !== 'running') return; const back = r.stage === 'render' || (r.stage === 'board' && r.seconds) ? 'scenes' : r.stage === 'board' ? 'script' : undefined; await saveFilm(fs, now, r, { state: 'failed', step: undefined, waitingFor: back, message: message.slice(0, 300) }) }
+export async function filmFail(fs: JobFs, now: () => string, id: string, message: string): Promise<void> { const r = await loadFilm(fs, id); if (!r || r.state !== 'running') return; if (r.find) { const m = /Error: ([^{}]{12,220})$/.exec(message)?.[1]; await saveFilm(fs, now, r, { state: 'failed', step: undefined, message: m ?? 'The search stopped. Try again in a few minutes.' }); return } const back = r.stage === 'render' || (r.stage === 'board' && r.seconds) ? 'scenes' : r.stage === 'board' ? 'script' : undefined; await saveFilm(fs, now, r, { state: 'failed', step: undefined, waitingFor: back, message: message.slice(0, 300) }) }
 /** Stop: whatever was being made is parked where it is. Nothing already finished is lost. A film that finished in the same moment stays finished. */
 export async function filmStop(fs: JobFs, now: () => string, id: string): Promise<FilmRecord | null> {
   const r = await loadFilm(fs, id); if (!r || !(r.state === 'running' || r.state === 'failed' || (r.state === 'waiting' && r.waitingFor === 'writer'))) return r
@@ -173,7 +175,7 @@ export async function filmContinueBoard(d: FilmDeps, id: string): Promise<{ ok: 
 /** Shown while it waits for a busy writer. Written beside the running job's own copy, so the next real step replaces it. */
 export async function filmBusy(fs: JobFs, now: () => string, id: string, at: number | null): Promise<void> { const r = await loadFilm(fs, id); if (r?.state === 'running') await fs.write(F.film(id), JSON.stringify({ ...r, busyUntil: at == null ? undefined : new Date(at).toISOString(), updatedAt: now() }, null, 1) + '\n') }
 /** The list on the Projects screen, newest first. */
-export const filmIndex = (all: FilmRecord[]) => all.map((r) => ({ id: r.id, title: r.title, state: r.state, stage: r.stage, waitingFor: r.waitingFor, retryAt: r.retryAt, step: r.step, message: r.message, style: r.input.style, ...(r.rank ? { rank: true } : {}), format: r.input.format, seconds: r.seconds ?? r.story?.seconds, channel: r.input.channel, updatedAt: r.updatedAt, thumb: !!r.files?.thumb1 })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 100)
+export const filmIndex = (all: FilmRecord[]) => all.filter((r) => !r.find).map((r) => ({ id: r.id, title: r.title, state: r.state, stage: r.stage, waitingFor: r.waitingFor, retryAt: r.retryAt, step: r.step, message: r.message, style: r.input.style, ...(r.rank ? { rank: true } : {}), format: r.input.format, seconds: r.seconds ?? r.story?.seconds, channel: r.input.channel, updatedAt: r.updatedAt, thumb: !!r.files?.thumb1 })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 100)
 
 
 // ---------- ranking Shorts
@@ -190,4 +192,16 @@ export async function rankStart(d: Pick<FilmDeps, 'fs' | 'now'>, id: string, raw
 export async function rankReady(fs: JobFs, now: () => string, id: string, x: { seconds: number; files?: Record<string, FilmFile> }): Promise<FilmRecord> {
   const r = await loadFilm(fs, id); if (!r?.rank) throw new Error('No such ranking Short.'); const story = r.story && { ...r.story, seconds: Math.round(x.seconds) }
   return saveFilm(fs, now, r, { state: 'done', stage: 'render', waitingFor: undefined, step: undefined, story, seconds: Math.round(x.seconds), files: { ...r.files, ...x.files }, message: 'Your video is ready.' })
+}
+
+// ---------- finding clips for a ranking title
+export async function findStart(d: Pick<FilmDeps, 'fs' | 'now'>, id: string, raw: unknown): Promise<{ ok: boolean; film: FilmRecord }> {
+  const t = d.now(), c = checkFind(raw), old = await loadFilm(d.fs, id); if (old) throw new Error('That id is taken.'); const find = c.ok ? c.input : { title: '' }
+  const f: FilmRecord = { id, rev: 0, state: 'running', stage: 'board', createdAt: t, updatedAt: t, title: find.title, input: rankFilmInput({ title: find.title, clips: [], voice: 'am_puck' } as never), find }
+  if (!c.ok) return { ok: false, film: await saveFilm(d.fs, d.now, f, { state: 'failed', message: c.message }) }
+  await d.fs.write(`${F.dir(id)}/find.json`, JSON.stringify(find) + '\n'); return { ok: true, film: await saveFilm(d.fs, d.now, f, { step: 'Looking for clips, watching them and picking the funniest' }) }
+}
+export async function findReady(fs: JobFs, now: () => string, id: string, found: FoundSet, files: Record<string, FilmFile>): Promise<FilmRecord> {
+  const r = await loadFilm(fs, id); if (!r?.find) throw new Error('No such search.'); const clips = found.clips.filter((c) => files[`c${c.n}`]); if (!clips.length) return saveFilm(fs, now, r, { state: 'failed', step: undefined, message: 'The clips could not be stored. Try again.' })
+  return saveFilm(fs, now, r, { state: 'done', step: undefined, message: undefined, files, found: { ...found, clips } })
 }

@@ -188,6 +188,7 @@ export async function selfTest(env: Env, ctx: Ctx): Promise<{ ok: boolean; check
   return { ok: checks.every((c) => c.ok !== false), checks }
 }
 
+const isClip = (n: string) => /^c\d{1,2}$/.test(n)
 const PLAY: Record<string, string> = { voice: 'audio/mp4', video: 'video/mp4', kit: 'application/json' }
 /** Voice and video for the player. GitHub hands files over as a download with no real type, which iPhones refuse to play, so they pass through here with the right type and with seeking. */
 async function play(req: Request, env: Env, ctx: Ctx, key: string, h: Record<string, string>): Promise<Response> {
@@ -263,11 +264,12 @@ export default {
       if (path === '/films' && req.method === 'POST') {
         let body: unknown; try { body = await req.json() } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) }
         if (rankShape((body as { rank?: unknown } | null)?.rank)) { const id = newJobId(ctx.now()), r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: 'board', payload: JSON.stringify({ rank: (body as { rank: unknown }).rank }) }); return r.status === 204 ? out({ id }, 202) : out({ error: 'github', message: await ghError(r) }, 502) }
+        const fd = (body as { find?: { title?: unknown } } | null)?.find; if (fd && typeof fd === 'object') { if (typeof fd.title !== 'string' || fd.title.trim().length < 4 || JSON.stringify(fd).length > 30_000) return out({ error: 'bad_request', message: 'Type the title first.' }, 400); const id = newJobId(ctx.now()), r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: 'board', payload: JSON.stringify({ find: fd }) }); return r.status === 204 ? out({ id }, 202) : out({ error: 'github', message: await ghError(r) }, 502) }
         if (!body || typeof body !== 'object' || typeof (body as { idea?: unknown }).idea !== 'string' || (body as { idea: string }).idea.trim().length < 4) return out({ error: 'bad_request', message: 'Say what the video is about.' }, 400)
         const p = JSON.stringify(body); if (p.length > 24_000) return out({ error: 'bad_request', message: 'That is too long.' }, 400)
         const id = newJobId(ctx.now()); const r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: 'story', payload: p }); return r.status === 204 ? out({ id }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
       }
-      const fm = /^\/films\/([^/]+)(?:\/(step|img|link)(?:\/([A-Za-z0-9.]{1,20}))?)?$/.exec(path)
+      const fm = /^\/films\/([^/]+)(?:\/(step|img|link|keep)(?:\/([A-Za-z0-9.]{1,20}))?)?$/.exec(path)
       if (fm) {
         const [, id, what, name] = fm; if (!ID_RE.test(id)) return out({ error: 'bad_request', message: 'Bad film id.' }, 400)
         if (what === 'step' && req.method === 'POST') {
@@ -288,15 +290,19 @@ export default {
           const v = validateFilmStep(body); if (!v.ok) return out({ error: 'bad_request', message: v.error }, 400)
           const r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: v.step === 'made' || v.step === 'script' ? 'resume' : v.step === 'rank' ? ((body as { again?: unknown }).again === true ? 'fix' : 'board') : v.step, payload: JSON.stringify(v.payload) }); return r.status === 204 ? out({ id, started: v.step }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
         }
-        if (req.method !== 'GET') return out({ error: 'method', message: 'Use GET.' }, 405)
+        if (req.method !== (what === 'keep' ? 'POST' : 'GET')) return out({ error: 'method', message: 'Use GET.' }, 405)
         if (what === 'img') { if (!name || !FILM_IMG.test(name)) return out({ error: 'bad_request', message: 'Bad picture name.' }, 400); const r = await gh(env, ctx, `/contents/films/${id}/prev/${name}`, { raw: true }); if (!r.ok) return out({ error: 'not_found', message: 'No picture.' }, 404); return new Response(r.body, { status: 200, headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=600', ...h } }) }
         const flags = await readFlags(env, ctx.now()); if (flags.gone[id]) return out({ error: 'gone', message: 'That video was deleted.' }, 410)
         const fr = await gh(env, ctx, `/contents/films/${id}/film.json`, { raw: true }); if (fr.status === 404 && !what && flags.stop[id]) return out({ id, state: 'failed', message: 'You stopped it before it began.' }); if (fr.status === 404) return out(what ? { error: 'not_found', message: 'No such film yet.' } : { id, state: 'queued', message: 'Waiting for GitHub to start. This can take a minute.' }, what ? 404 : 200); if (!fr.ok) return out({ error: 'github', message: await ghError(fr) }, 502)
         const film = JSON.parse(await fr.text()) as { files?: Record<string, { assetId: number; name: string }> }; if (!what) return out(asStopping(film as unknown as Row, flags))
-        const f = what === 'link' && name ? film.files?.[name] : undefined; if (!f?.assetId || name === 'project') return out({ error: 'not_ready', message: 'That file is not ready.' }, 409)
+        const f = (what === 'link' || (what === 'keep' && isClip(name ?? ''))) && name ? film.files?.[name] : undefined; if (!f?.assetId || name === 'project') return out({ error: 'not_ready', message: 'That file is not ready.' }, 409)
         const r = await gh(env, ctx, `/releases/assets/${f.assetId}`, { headers: { accept: 'application/octet-stream' }, manual: true }); let u: URL | null = null; try { u = new URL(r.headers.get('location') ?? '') } catch { /* none */ }
         if (r.status !== 302 || !u || !/\.githubusercontent\.com$/.test(u.host)) return out({ error: 'github', message: `GitHub did not give a download link (HTTP ${r.status}).` }, 502)
-        let at: string | undefined; if (PLAY[name as string]) { const key = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join(''), se = Date.parse(u.searchParams.get('se') ?? ''), ttl = Number.isFinite(se) ? Math.floor((se - ctx.now()) / 1000) : 300; await (env.LOCK as KV).put(`play:${key}`, JSON.stringify({ url: u.href, type: PLAY[name as string] }), { expirationTtl: Math.max(60, Math.min(3600, ttl)) }); at = `${url.origin}/p/${key}` }
+        if (what === 'keep') {      // a found clip he wants: from now on it is a clip like one he uploaded
+          const c = await ctx.fetch(u.href), n = Number(c.headers.get('content-length') ?? 0); if (!c.ok || !c.body) return out({ error: 'github', message: 'The clip could not be read. Try again.' }, 502); if (n > FILES.max) return out({ error: 'too_big', message: 'That clip is too big.' }, 413)
+          const key = newKey(); try { await (env.LOCK as KV).put(`file:${key}`, c.body, { expirationTtl: FILES.clipDays * 86_400 }) } catch { return out({ error: 'store', message: 'The clip could not be stored right now. Try again later.' }, 503) } return out({ url: `${url.origin}/f/${key}`, key }, 201)
+        }
+        const type = PLAY[name as string] ?? (isClip(name as string) ? 'video/mp4' : ''); let at: string | undefined; if (type) { const key = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join(''), se = Date.parse(u.searchParams.get('se') ?? ''), ttl = Number.isFinite(se) ? Math.floor((se - ctx.now()) / 1000) : 300; await (env.LOCK as KV).put(`play:${key}`, JSON.stringify({ url: u.href, type }), { expirationTtl: Math.max(60, Math.min(3600, ttl)) }); at = `${url.origin}/p/${key}` }
         return out({ url: u.href, name: f.name, ...(at ? { play: at } : {}) })
       }
       const th = /^\/jobs\/([^/]+)\/thumb\/([A-Za-z0-9_-]{1,100}\.jpg)$/.exec(path)

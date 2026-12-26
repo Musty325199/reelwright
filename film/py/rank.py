@@ -57,11 +57,14 @@ def trimmed(c):
     if sound: z=np.frombuffer(subprocess.run(['ffmpeg','-v','error','-ss',str(pre),'-i',f,'-t',str(post-pre),'-vn','-ac','2','-ar',str(SR),'-f','f32le','-'],capture_output=True).stdout,np.float32).reshape(-1,2); A[:len(z)]=z[:len(A)]
     loud=float(np.sqrt((A**2).mean())); A*=min(4,.085/loud) if loud>.002 else 0
     fx,fy=c.get('x'),c.get('y')
-    if fx is not None and fy is not None: fx=(fx-x0)/(x1-x0); fy=(fy-y0)/(y1-y0); told=True
+    if fx is not None and fy is not None: fx=(fx-x0)/(x1-x0); fy=(fy-y0)/(y1-y0); told=True; zone=True
     else:      # where it moves most around the funny moment
-        told=False; k=int((m-pre)*FPS); Z=[cv2.GaussianBlur(cv2.cvtColor(cv2.resize(x,(90,int(90*x.shape[0]/x.shape[1]))),cv2.COLOR_BGR2GRAY),(0,0),2).astype(np.float32) for x in F[max(0,k-8):k+12]]; d=sum(np.abs(b-a) for a,b in zip(Z,Z[1:])) if len(Z)>1 else np.ones((9,9)); d=np.maximum(0,d-np.percentile(d,86)); t=d.sum() or 1; fx=float((d.sum(0)*np.arange(d.shape[1])).sum()/t/d.shape[1]) if t>1 else .5; fy=float((d.sum(1)*np.arange(d.shape[0])).sum()/t/d.shape[0]) if t>1 else .5; fx=.5+(fx-.5)*.7; fy=.5+(fy-.5)*.7
-    luma=float(np.mean([cv2.resize(x,(32,32)).mean() for x in F[::max(1,len(F)//6)]])); h,w=F[0].shape[:2]; print(f"clip {c['rank']}: {w}x{h}, {len(F)} frames, moment {m-pre:.2f}, look {fx:.2f} {fy:.2f}{' (he tapped)' if told else ''}, light {luma:.0f}")
-    return dict(F=F,A=A,m=m-pre,end=len(F)/FPS,x=min(1,max(0,fx)),y=min(1,max(0,fy)),told=told,box=w/h>.8,luma=luma,lut=np.clip(255*(np.arange(256)/255)**(np.clip(np.log(108/255)/np.log(max(luma,18)/255),.62,1.02))*1.03,0,255).astype(np.uint8))
+        told=False; k=int((m-pre)*FPS); Z=[cv2.GaussianBlur(cv2.cvtColor(cv2.resize(x,(90,int(90*x.shape[0]/x.shape[1]))),cv2.COLOR_BGR2GRAY),(0,0),2).astype(np.float32) for x in F[max(0,k-8):k+12]]; d=sum(np.abs(b-a) for a,b in zip(Z,Z[1:])) if len(Z)>1 else np.ones((9,9)); d=np.maximum(0,d-np.percentile(d,86)); zone=c.get('wx') is not None and c.get('wy') is not None
+        if zone: zx=(c['wx']-x0)/(x1-x0); zy=(c['wy']-y0)/(y1-y0); yy,xx=np.mgrid[0:d.shape[0],0:d.shape[1]]; d=(d+d.max()*.02+.01)*np.exp(-(((xx/d.shape[1]-zx)/.24)**2+((yy/d.shape[0]-zy)/.24)**2))      # it was said where to look
+        t=d.sum() or 1; fx=float((d.sum(0)*np.arange(d.shape[1])).sum()/t/d.shape[1]) if t>1 else .5; fy=float((d.sum(1)*np.arange(d.shape[0])).sum()/t/d.shape[0]) if t>1 else .5; 
+        if not zone: fx=.5+(fx-.5)*.7; fy=.5+(fy-.5)*.7
+    luma=float(np.mean([cv2.resize(x,(32,32)).mean() for x in F[::max(1,len(F)//6)]])); h,w=F[0].shape[:2]; print(f"clip {c['rank']}: {w}x{h}, {len(F)} frames, moment {m-pre:.2f}, look {fx:.2f} {fy:.2f}{' (he tapped)' if told else ' (named)' if zone else ''}, light {luma:.0f}")
+    return dict(F=F,A=A,m=m-pre,end=len(F)/FPS,x=min(1,max(0,fx)),y=min(1,max(0,fy)),told=told,sure=told or zone,box=w/h>.8,luma=luma,lut=np.clip(255*(np.arange(256)/255)**(np.clip(np.log(108/255)/np.log(max(luma,18)/255),.62,1.02))*1.03,0,255).astype(np.uint8))
 C={r:trimmed(CL[r]) for r in ORDER}
 # ---------- the voice, cut into its parts
 from scipy.io import wavfile
@@ -193,7 +196,7 @@ def picture(s,lt,n):
     if c['box']:      # a wide clip: big in the middle, itself blurred behind
         z=1+(z-1)*.7; ar=min(w/h,1.25); bh=W/ar; cw=min(w,h*ar)/z; ch=cw/ar; X=min(max(c['x']*w,cw/2),w-cw/2); Y=min(max(c['y']*h,ch/2),h-ch/2); k=W/cw; b=cv2.warpAffine(f,np.float32([[k,0,W/2-X*k+dx],[0,k,bh/2-Y*k+dy]]),(W,int(bh)),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE); q=h*9/16; sm=cv2.GaussianBlur(cv2.resize(f[:,int(max(0,w/2-q/2)):int(w/2+q/2)],(54,96),interpolation=cv2.INTER_AREA),(0,0),5); g=cv2.convertScaleAbs(cv2.resize(sm,(W,H),interpolation=cv2.INTER_CUBIC),alpha=.7); y={'talk':612,'number':548,'list':600}[TPL]; e=min(H,y+int(bh)); g[y:e]=b[:e-y]; cv2.rectangle(g,(0,y-6),(W,y),(255,255,255),-1); cv2.rectangle(g,(0,e),(W,e+6),(255,255,255),-1); at=(W/2-X*k+dx+c['x']*w*k,y+bh/2-Y*k+dy+c['y']*h*k,k)
     else:
-        high=c['told'] and c['y']*h*max(W/w,H/h)<600      # what he tapped is near the top, where the title is: zoom less and bring the picture down
+        high=c['sure'] and c['y']*h*max(W/w,H/h)<600      # what he tapped is near the top, where the title is: zoom less and bring the picture down
         if high: z=1+(z-1)*.4
         k=max(W/w,H/h)*z; ww,hh=W/k,H/k; ty=c['y']*h+(.04*h if z>1.05 else 0); X=min(max(c['x']*w,ww/2),w-ww/2); Y=min(max(ty,hh/2),h-hh/2); sh=min(420,max(0,790-(H/2-Y*k+c['y']*h*k))) if high else 0; oy=H/2-Y*k+sh; g=cv2.warpAffine(f,np.float32([[k,0,W/2-X*k+dx],[0,k,oy+dy]]),(W,H),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REFLECT_101 if sh else cv2.BORDER_REPLICATE); at=(W/2-X*k+dx+c['x']*w*k,oy+dy+c['y']*h*k,k)
         if sh and oy>1: e=min(H,int(oy)+60); q=g[:e]; bl=cv2.resize(cv2.GaussianBlur(cv2.resize(q,(108,max(4,e//10)),interpolation=cv2.INTER_AREA),(0,0),3),(W,e),interpolation=cv2.INTER_CUBIC); a=np.clip((oy+30-np.arange(e))/60,0,1).astype(np.float32)[:,None,None]; g[:e]=(bl*a+q*(1-a)).astype(np.uint8)
