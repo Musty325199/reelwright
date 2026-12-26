@@ -29,7 +29,7 @@ describe('inside the body', () => {
   })
   it('plans the approved heart script by rules alone, and the pictures follow the words', () => {
     const S = finishBody([], story), at = (i: number) => S.filter((s) => s.line === i), acts = (i: number) => at(i).flatMap((s) => (s.acts ?? []).map((a) => a.do))
-    expect(new Set(S.map((s) => s.line)).size).toBe(lines.length); expect(at(0)[0]).toMatchObject({ place: 'person', focus: 'arm' }); expect(at(3).some((s) => s.place === 'artery')).toBe(true); expect(acts(3)).toContain('fat'); expect(acts(5)).toContain('crack'); expect(at(7)[0].place).toBe('artery'); expect(acts(12)).toContain('scar')
+    expect(new Set(S.map((s) => s.line)).size).toBe(lines.length); expect(at(0)[0]).toMatchObject({ place: 'person', focus: 'arm' }); expect(at(3).some((s) => s.place === 'artery')).toBe(true); expect(acts(3)).toContain('fat'); expect(acts(5)).toContain('crack'); expect(at(7)[0].place).toBe('artery'); expect(acts(12)).toContain('scar'); expect(acts(9)).toContain('signal_up'); expect(at(9)[0]).toMatchObject({ place: 'person', focus: 'heart' }); expect(at(6)[0].place).toBe('artery')
     for (let i = 1; i < S.length; i++) { const a = S[i - 1], b = S[i]; if (!a.card && !b.card && a.place === b.place && a.focus === b.focus) expect(`${a.camera}`).not.toBe(b.camera) }
     for (const s of S) { const P = BODY_PLACES.find((p) => p.id === s.place)!; expect(P, s.place).toBeTruthy(); expect(BODY_CAMS).toContain(s.camera); for (const a of s.acts ?? []) if (a.do !== 'healthy') expect(P.acts, `${s.place} ${a.do}`).toContain(a.do); expect(bodyWords(s).length).toBeGreaterThan(3) }
   })
