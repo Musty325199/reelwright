@@ -75,10 +75,10 @@ def snd(q):
     if not os.path.exists(f): print('sound is missing',q); return None
     a=np.frombuffer(subprocess.run(['ffmpeg','-v','error','-i',f,'-ac','2','-ar',str(SR),'-t','6','-f','f32le','-'],capture_output=True).stdout,np.float32).reshape(-1,2).copy()
     if len(a)<200: return None
-    e=np.abs(a).max(1); a=a[max(0,int(np.argmax(e>e.max()*.04))-120):]; w=int(.35*SR); r=max(np.sqrt((a[i:i+w]**2).mean()) for i in range(0,max(1,len(a)-w+1),w//4)); return a*min(.2/max(r,1e-4),1/np.abs(a).max()*1.25)
+    e=np.sqrt(np.convolve((a**2).mean(1),np.ones(960)/960,'same')); a=a[max(0,int(np.argmax(e>e.max()*.12))-480):]; e=np.sqrt(np.convolve((a**2).mean(1),np.ones(960)/960,'same')); a=a[:len(e)-int(np.argmax(e[::-1]>e.max()*.06))]; w=int(.35*SR); r=max(np.sqrt((a[i:i+w]**2).mean()) for i in range(0,max(1,len(a)-w+1),w//4)); return a*min(.2/max(r,1e-4),1/np.abs(a).max()*1.25)
 SN={r:snd(CL[r].get('sound')) for r in ORDER}; LEAD=snd(R.get('lead'))
 # ---------- the plan: what is on screen, when
-SG=[]; CP=[]; VT=[]; FX=[]; NOMUSIC=[]; T=0.; TIMES={}
+SG=[]; CP=[]; VT=[]; FX=[]; NOMUSIC=[]; ALONE=[]; T=0.; TIMES={}
 def seg(rank,s0,s1,D,z0=1.,z1=1.,**o): global T; D=round(max(D,1/FPS)*FPS)/FPS; SG.append(dict(rank=rank,t=T,D=D,s0=s0,s1=s1,z0=z0,z1=z1,**o)); T+=D; return SG[-1]
 def words(k,t0,until,y=None):
     """The caption: two or three words at a time, on their own time, the last ones in yellow."""
@@ -103,8 +103,10 @@ for n,r in enumerate(ORDER):
     if not follows:
         q=min(m,2.3 if one else 1.9); t0=T; seg(r,m-q,m,q,1.02,1.16 if not c['told'] else 1.22,punch=1,secret=one)
         if one: NOMUSIC.append((t0-.05,T)); LEAD is not None and FX.append((LEAD,t0+.02,min(1.,q)*.8,q+.15))
-    s=SN[r]; sl=0 if s is None else len(s)/SR; E=min(max(.75,min(sl,1.25)+.12),max(.75,1.45)); av=c['end']-m-.04; t0=T
-    seg(r,m,m+min(E,av),E,1.16,1.3,hit=1,secret=one); fx('impact',t0,.75); fx('boom',t0,.45); NOMUSIC.append((t0-.18,t0+E)); s is not None and FX.append((s,t0+.09,1.05,E+.55))
+    s=SN[r]; sl=0 if s is None else len(s)/SR; E=.75 if s is None else min(max(.85,sl+.22),2.15); av=c['end']-m-.04; t0=T
+    seg(r,m,m+min(E,av),E,1.16,1.3,hit=1,secret=one); NOMUSIC.append((t0-.18,t0+E))
+    if s is None: fx('impact',t0,.75); fx('boom',t0,.45)
+    else: FX.append((s,t0+.14,1.5,E+.1)); ALONE.append((t0+.1,t0+E))
     D=v['d']+.28; t0=T; more=c['end']-(m+E); how=CL[r].get('show') or ('replay' if n%2==0 or more<D*.75 else 'on')
     if how=='replay' or more<.5: b=min(c['end']-.05,m+.7); a=max(0,m-.5,b-D*.72); seg(r,a,b,D,1.3,1.5,slow=1,replay=1); fx('rewind',t0-.1,.4)
     else: seg(r,m+E,min(c['end']-.05,m+E+D),D,1.08,1.2,punch=1)
@@ -170,10 +172,10 @@ def hookimg():
     return im
 CY={'list':935,'number':1300,'talk':1300}[TPL]
 for q in CP:
-    s=next((s for s in SG[::-1] if s['t']<=q['a']+1e-6),SG[0]); bx=C[s['rank']]['box']; q['im']=capt(q['t'],q['z'],q['c']); q['y']=(505 if TPL=='list' and bx else 1500 if bx else CY) if not s.get('cta') else 1000
+    s=next((s for s in SG[::-1] if s['t']<=q['a']+1e-6),SG[0]); bx=C[s['rank']]['box']; q['im']=capt(q['t'],q['z'],q['c']); q['y']=(505 if TPL=='list' and bx else 1565 if bx and TPL=='talk' else 1500 if bx else CY) if not s.get('cta') else 1000
 hi=hookimg(); CP.insert(0,dict(a=0,b=SG[0]['D'],im=hi,y=1330 if TPL!='talk' else 1350,still=1))
 for s in SG:
-    if s.get('replay') and not (TPL=='list' and C[s['rank']]['box']): CP.append(dict(a=s['t'],b=s['t']+s['D'],im=capt('INSTANT REPLAY',46,WHITE,(220,20,50)),y=500 if TPL!='number' else 720,still=1))
+    if s.get('replay') and not (TPL=='list' and C[s['rank']]['box']): CP.append(dict(a=s['t'],b=s['t']+s['D'],im=capt('INSTANT REPLAY',46,WHITE,(220,20,50)),y={'talk':552,'list':500,'number':720}[TPL],still=1))
 btnimg=None
 def button(lt):
     p=lt>1.15; s=.9 if 1.08<lt<1.2 else 1; im=Image.new('RGBA',(640,170)); d=ImageDraw.Draw(im); d.rounded_rectangle([8,8,631,161],radius=76,fill=(120,120,120) if p else (255,0,0),outline=WHITE,width=7); d.text((320,84),'SUBSCRIBED' if p else 'SUBSCRIBE',font=font(70),fill='white',anchor='mm'); return im.resize((int(640*s),int(170*s)),Image.LANCZOS)
@@ -189,11 +191,11 @@ def picture(s,lt,n):
     if s.get('hook') and s['D']-lt<.12: z*=1.1
     h,w=f.shape[:2]
     if c['box']:      # a wide clip: big in the middle, itself blurred behind
-        z=1+(z-1)*.7; ar=min(w/h,1.25); bh=W/ar; cw=min(w,h*ar)/z; ch=cw/ar; X=min(max(c['x']*w,cw/2),w-cw/2); Y=min(max(c['y']*h,ch/2),h-ch/2); k=W/cw; b=cv2.warpAffine(f,np.float32([[k,0,W/2-X*k+dx],[0,k,bh/2-Y*k+dy]]),(W,int(bh)),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE); q=h*9/16; sm=cv2.GaussianBlur(cv2.resize(f[:,int(max(0,w/2-q/2)):int(w/2+q/2)],(54,96),interpolation=cv2.INTER_AREA),(0,0),5); g=cv2.convertScaleAbs(cv2.resize(sm,(W,H),interpolation=cv2.INTER_CUBIC),alpha=.7); y={'talk':548,'number':548,'list':600}[TPL]; e=min(H,y+int(bh)); g[y:e]=b[:e-y]; cv2.rectangle(g,(0,y-6),(W,y),(255,255,255),-1); cv2.rectangle(g,(0,e),(W,e+6),(255,255,255),-1); at=(W/2-X*k+dx+c['x']*w*k,y+bh/2-Y*k+dy+c['y']*h*k,k)
+        z=1+(z-1)*.7; ar=min(w/h,1.25); bh=W/ar; cw=min(w,h*ar)/z; ch=cw/ar; X=min(max(c['x']*w,cw/2),w-cw/2); Y=min(max(c['y']*h,ch/2),h-ch/2); k=W/cw; b=cv2.warpAffine(f,np.float32([[k,0,W/2-X*k+dx],[0,k,bh/2-Y*k+dy]]),(W,int(bh)),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE); q=h*9/16; sm=cv2.GaussianBlur(cv2.resize(f[:,int(max(0,w/2-q/2)):int(w/2+q/2)],(54,96),interpolation=cv2.INTER_AREA),(0,0),5); g=cv2.convertScaleAbs(cv2.resize(sm,(W,H),interpolation=cv2.INTER_CUBIC),alpha=.7); y={'talk':612,'number':548,'list':600}[TPL]; e=min(H,y+int(bh)); g[y:e]=b[:e-y]; cv2.rectangle(g,(0,y-6),(W,y),(255,255,255),-1); cv2.rectangle(g,(0,e),(W,e+6),(255,255,255),-1); at=(W/2-X*k+dx+c['x']*w*k,y+bh/2-Y*k+dy+c['y']*h*k,k)
     else:
         high=c['told'] and c['y']*h*max(W/w,H/h)<600      # what he tapped is near the top, where the title is: zoom less and bring the picture down
         if high: z=1+(z-1)*.4
-        k=max(W/w,H/h)*z; ww,hh=W/k,H/k; ty=c['y']*h+(.04*h if z>1.05 else 0); X=min(max(c['x']*w,ww/2),w-ww/2); Y=min(max(ty,hh/2),h-hh/2); sh=min(380,max(0,735-(H/2-Y*k+c['y']*h*k))) if high else 0; oy=H/2-Y*k+sh; g=cv2.warpAffine(f,np.float32([[k,0,W/2-X*k+dx],[0,k,oy+dy]]),(W,H),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REFLECT_101 if sh else cv2.BORDER_REPLICATE); at=(W/2-X*k+dx+c['x']*w*k,oy+dy+c['y']*h*k,k)
+        k=max(W/w,H/h)*z; ww,hh=W/k,H/k; ty=c['y']*h+(.04*h if z>1.05 else 0); X=min(max(c['x']*w,ww/2),w-ww/2); Y=min(max(ty,hh/2),h-hh/2); sh=min(420,max(0,790-(H/2-Y*k+c['y']*h*k))) if high else 0; oy=H/2-Y*k+sh; g=cv2.warpAffine(f,np.float32([[k,0,W/2-X*k+dx],[0,k,oy+dy]]),(W,H),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REFLECT_101 if sh else cv2.BORDER_REPLICATE); at=(W/2-X*k+dx+c['x']*w*k,oy+dy+c['y']*h*k,k)
         if sh and oy>1: e=min(H,int(oy)+60); q=g[:e]; bl=cv2.resize(cv2.GaussianBlur(cv2.resize(q,(108,max(4,e//10)),interpolation=cv2.INTER_AREA),(0,0),3),(W,e),interpolation=cv2.INTER_CUBIC); a=np.clip((oy+30-np.arange(e))/60,0,1).astype(np.float32)[:,None,None]; g[:e]=(bl*a+q*(1-a)).astype(np.uint8)
     g=cv2.LUT(g,c['lut']); hv=cv2.cvtColor(g,cv2.COLOR_BGR2HSV); hv[...,1]=cv2.convertScaleAbs(hv[...,1],alpha=1.16); g=cv2.cvtColor(hv,cv2.COLOR_HSV2BGR); b=cv2.GaussianBlur(g,(0,0),3); return cv2.addWeighted(g,1.4,b,-.4,0),at
 def frame(n):
@@ -241,7 +243,9 @@ def audio():
         if len(a)>SR: a=a/np.sqrt((a[:60*SR]**2).mean()+1e-9)*.05*{'soft':.6,'loud':1.6}.get((R.get('music') or {}).get('level'),1.); mu=np.tile(a,(M//len(a)+1,1))[:M]
     t=np.arange(M)/SR; g=np.ones(M,np.float32)
     for a,b in NOMUSIC: g[(t>=a)&(t<b)]=0
-    talk=np.convolve((np.abs(v[:,0])>.02).astype(np.float32),np.ones(7000)/7000,'same')>.05; g[talk]*=.5; bg=np.where(talk,.32,1).astype(np.float32); jg=np.where(talk,.38,1).astype(np.float32); k=np.ones(1400)/1400; g=np.convolve(g,k,'same'); bg=np.convolve(bg,k,'same'); jg=np.convolve(jg,k,'same')
+    solo=np.ones(M,np.float32)
+    for a,b in ALONE: solo[(t>=a)&(t<b)]=.16      # the clip itself goes down while the funny sound plays
+    talk=np.convolve((np.abs(v[:,0])>.02).astype(np.float32),np.ones(7000)/7000,'same')>.05; g[talk]*=.5; bg=np.where(talk,.32,1).astype(np.float32)*solo; jg=np.where(talk,.38,1).astype(np.float32); k=np.ones(1400)/1400; g=np.convolve(g,k,'same'); bg=np.convolve(bg,k,'same'); jg=np.convolve(jg,k,'same')
     vr=np.sqrt((v[np.abs(v[:,0])>.02]**2).mean()) if talk.any() else 1; x=np.tanh((bed*bg[:,None]*.8+ef*.5+jk*jg[:,None]*.95+v*(.17/max(vr,1e-3))+mu*g[:,None])*.95); x[-300:]*=np.linspace(1,0,300)[:,None]; (x/max(1,np.abs(x).max()/.95)).astype(np.float32).tofile('/tmp/rank.f32')
 if len(sys.argv)>2 and sys.argv[2]=='frames':
     L=[cv2.resize(frame(min(N-1,int(float(q)*FPS))),(360,640),interpolation=cv2.INTER_AREA) for q in sys.argv[3].split(',')]
