@@ -48,7 +48,7 @@ export function Header({ title, kicker, back }: { title: string; kicker?: string
 }
 
 export function Page({ children }: { children: ReactNode }) {
-  return <main className="px-4 md:px-8 pb-8 max-w-[1120px]">{children}</main>
+  return <main className="px-4 md:px-8 pb-8 max-w-[1120px] lg:max-w-[1360px]">{children}</main>
 }
 
 /** On a phone the page itself never scrolls: only .rw-scroll does, and the tab bar is a plain row under it. So nothing the browser does while scrolling can move the bar.

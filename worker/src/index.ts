@@ -124,14 +124,15 @@ export function validateRequest(b: unknown): { ok: true; req: JobRequest } | { o
 }
 
 /** The film studio: one id from idea to finished video. Each step is a workflow stage; the workflow checks every gate again. */
-export const FILM_STEPS = ['rewrite', 'resume', 'board', 'fix', 'render', 'made'] as const
+export const FILM_STEPS = ['rewrite', 'resume', 'board', 'fix', 'render', 'made', 'script'] as const
 /** only the shape is checked here; the studio checks every value again */
 const upload = (v: unknown) => !!v && typeof v === 'object' && typeof (v as { url?: unknown }).url === 'string' && JSON.stringify(v).length < 400
 const look = (v: unknown) => (v && typeof v === 'object' && JSON.stringify(v).length < 1200 ? { look: v } : {})
 export function validateFilmStep(b: unknown): { ok: true; step: (typeof FILM_STEPS)[number]; payload: Record<string, unknown> } | { ok: false; error: string } {
   const o = (b ?? {}) as Record<string, unknown>; const step = o.step as (typeof FILM_STEPS)[number]; if (!FILM_STEPS.includes(step)) return { ok: false, error: `step must be one of: ${FILM_STEPS.join(', ')}.` }
   if (step === 'resume') return { ok: true, step, payload: {} }
-  if (step === 'made') { const m = Number(o.minutes); return Number.isInteger(o.boardRev) ? { ok: true, step, payload: { boardRev: o.boardRev, minutes: Number.isFinite(m) ? Math.max(1, Math.min(600, Math.round(m))) : 1 } } : { ok: false, error: 'Say which scenes the video was made from.' } }
+  if (step === 'script') { const t = typeof o.text === 'string' ? o.text.trim() : ''; return t.length > 16_000 ? { ok: false, error: 'The script is too long.' } : t.split(/\s+/).filter(Boolean).length < 20 ? { ok: false, error: 'Paste the whole script. It needs at least 20 words.' } : { ok: true, step, payload: { script: t } } }
+  if (step === 'made') { const m = Number(o.minutes); return Number.isInteger(o.boardRev) ? { ok: true, step, payload: { made: { boardRev: o.boardRev, minutes: Number.isFinite(m) ? Math.max(1, Math.min(600, Math.round(m))) : 1 } } } : { ok: false, error: 'Say which scenes the video was made from.' } }
   if (step === 'rewrite') { const n = typeof o.note === 'string' ? o.note.trim().slice(0, 500) : ''; return n ? { ok: true, step, payload: { note: n } } : { ok: false, error: 'Say what to change.' } }
   if (step === 'board') { if (typeof o.hash !== 'string' || !/^[0-9a-f]{64}$/.test(o.hash)) return { ok: false, error: 'Approving a script needs its hash, so you approve exactly the script you saw.' }; const t = typeof o.text === 'string' ? o.text : undefined; return t && t.length > 24_000 ? { ok: false, error: 'The script is too long.' } : { ok: true, step, payload: { hash: o.hash, ...(t ? { text: t } : {}), ...(o.recording === null || upload(o.recording) ? { recording: o.recording } : {}), ...look(o.look), ...(typeof o.style === 'string' ? { style: o.style.slice(0, 10) } : {}), ...(typeof o.drawn === 'string' ? { drawn: o.drawn.slice(0, 10) } : {}), ...(typeof o.voice === 'string' ? { voice: o.voice.slice(0, 20) } : {}) } } }
   if (step === 'fix') { const f = (Array.isArray(o.fixes) ? o.fixes : []).filter((x): x is { scene: number; note?: unknown } => Number.isInteger(x?.scene) && x.scene >= 0 && x.scene < 1000).slice(0, 12).map((x) => ({ scene: x.scene, note: typeof x.note === 'string' ? x.note.slice(0, 300) : '' })); return f.length ? { ok: true, step, payload: { fixes: f } } : { ok: false, error: 'Choose at least one scene to change.' } }
@@ -281,7 +282,7 @@ export default {
           }
           if (flags.stop[id]) { delete flags.stop[id]; await writeFlags(env, flags) }
           const v = validateFilmStep(body); if (!v.ok) return out({ error: 'bad_request', message: v.error }, 400)
-          const r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: v.step, payload: JSON.stringify(v.payload) }); return r.status === 204 ? out({ id, started: v.step }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
+          const r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: v.step === 'made' || v.step === 'script' ? 'resume' : v.step, payload: JSON.stringify(v.payload) }); return r.status === 204 ? out({ id, started: v.step }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
         }
         if (req.method !== 'GET') return out({ error: 'method', message: 'Use GET.' }, 405)
         if (what === 'img') { if (!name || !FILM_IMG.test(name)) return out({ error: 'bad_request', message: 'Bad picture name.' }, 400); const r = await gh(env, ctx, `/contents/films/${id}/prev/${name}`, { raw: true }); if (!r.ok) return out({ error: 'not_found', message: 'No picture.' }, 404); return new Response(r.body, { status: 200, headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=600', ...h } }) }

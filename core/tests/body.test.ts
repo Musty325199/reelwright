@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { BODY_ACTS, BODY_CAMS, BODY_PLACES, BODY_STORY, bodyWords, checkFilmInput, fallbackBody, finishBody, normaliseBody, planBoard, rulePicks, storyProblems, writeStory, type FilmScene, type FilmStory, type StoryLine } from '../src'
+import { bodyTopics, BODY_ACTS, BODY_CAMS, BODY_PLACES, BODY_STORY, bodyWords, checkFilmInput, fallbackBody, finishBody, normaliseBody, planBoard, rulePicks, storyProblems, writeStory, type FilmScene, type FilmStory, type StoryLine } from '../src'
 const HEART = `Your left arm hurts. Your chest feels tight.
 But nothing is wrong with your arm.
 It's your heart. And it's starving.
@@ -52,4 +52,10 @@ describe('inside the body', () => {
   })
   it('is recommended for journeys inside the body and not for habits', () => { expect(rulePicks('What happens inside your body during a heart attack').style).toBe('body'); expect(rulePicks('Why people say sorry when it is not their fault').style).toBe('stick') })
   it('finds a place for every line on its own', () => { expect(fallbackBody(5, lines)[0].place).toBeTruthy(); expect(fallbackBody(10, lines)[0].place).toBe('brain') })
+})
+describe('search words without any AI', () => {
+  it('names the illness and the organs, never "your"', () => { const t = bodyTopics("Your left arm hurts. It's your heart. Fat blocks one artery. A clot. Heart muscle starts to die. Call an ambulance."); expect(t.slice(0, 2)).toEqual(['heart attack', 'blood clot']); expect(t).toContain('heart'); expect(t).not.toContain('your') })
+})
+describe('the engine that runs on his phone', () => {
+  it('loads nothing that is not shipped beside it', () => { const at = new URL('../../film/web/', import.meta.url), look = (f: string, seen = new Set<string>()): Set<string> => { if (seen.has(f)) return seen; seen.add(f); const t = readFileSync(new URL(f, at), 'utf8'); for (const m of t.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) { const s = m[1]; if (f.startsWith('vendor/')) continue; expect(s, `${f} loads ${s}`).toMatch(/^(\.{1,2}\/|three$)/); if (s.startsWith('.')) look(new URL(s, new URL(f, at)).href.slice(at.href.length), seen) } return seen }; expect(look('src/maker.js').size).toBeGreaterThan(5); expect(look('src/body.js').size).toBeGreaterThan(8) })
 })

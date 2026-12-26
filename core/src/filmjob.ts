@@ -76,6 +76,12 @@ export async function filmResume(d: FilmDeps, id: string): Promise<FilmRecord> {
   let r = await loadFilm(d.fs, id); if (!r) throw new Error('No such film.'); if (!(r.state === 'waiting' && r.waitingFor === 'writer' && r.todo) && !(r.state === 'paused' && r.stage === 'story')) return r
   r = await saveFilm(d.fs, d.now, r, { state: 'running', waitingFor: undefined, message: undefined, step: r.todo?.note ? 'Rewriting the script' : 'Writing the script' }); return r.todo ? write(d, r, r.todo) : begin(d, r)
 }
+/** His own script for a film whose script is not there yet. It is used word for word, in the same film, so nothing keeps waiting or asking. The facts stay as a list to check against. */
+export async function filmUseScript(d: FilmDeps, id: string, text: string): Promise<FilmRecord> {
+  let r = await loadFilm(d.fs, id); if (!r) throw new Error('No such film.'); if (!((r.state === 'waiting' && r.waitingFor === 'writer') || ((r.state === 'paused' || r.state === 'failed') && r.stage === 'story'))) return r
+  const lines = text.trim().slice(0, 16_000); if (lines.split(/\s+/).filter(Boolean).length < 20) return saveFilm(d.fs, d.now, r, { message: 'That script is too short, so it was not used. It needs at least 20 words.' })
+  const { voices: _, ...input } = r.input; r = await saveFilm(d.fs, d.now, r, { state: 'running', waitingFor: undefined, message: undefined, retryAt: undefined, tries: undefined, busyUntil: undefined, story: undefined, step: 'Reading your script', input: { ...input, lines, format: input.format } }); return r.picks ? write(d, r, { key: `own${r.rev}` }) : begin(d, { ...r, todo: undefined })
+}
 /** How often a parked script is tried by itself, and the minutes between tries. Each try asks every writer once, so a whole day of trying still leaves room in Google's 20 answers a day for the script itself. */
 export const WRITER_TRIES = 9
 const GAPS = [30, 30, 45, 60, 60, 90, 90, 120]

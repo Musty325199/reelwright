@@ -9,7 +9,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, appendFileSync, rmSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { spawn } from 'node:child_process'
-import { Router, DEFAULT_CHAINS, geminiModel, patient, ownAi, MemoryStore, makeAsk, newCache, runResearch, filmStory, filmRewrite, filmResume, filmStop, filmContinueBoard, filmBusy, writerModel, strongAsk, filmApproveScript, filmFix, filmRender, filmMade, filmBoardReady, filmDone, filmFail, filmIndex, ID_RE, runTopicSearch, realArticle, youtube } from '../src'
+import { Router, DEFAULT_CHAINS, geminiModel, patient, ownAi, MemoryStore, makeAsk, newCache, runResearch, filmStory, filmRewrite, filmResume, filmUseScript, filmStop, filmContinueBoard, filmBusy, writerModel, strongAsk, filmApproveScript, filmFix, filmRender, filmMade, filmBoardReady, filmDone, filmFail, filmIndex, ID_RE, runTopicSearch, realArticle, youtube } from '../src'
 const ROOT = resolve(process.env.JOBS_ROOT ?? '.'), now = () => new Date().toISOString()
 const fs = { read: async (p) => { const f = resolve(ROOT, p); return existsSync(f) ? readFileSync(f, 'utf8') : null }, write: async (p, t) => { const f = resolve(ROOT, p); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, t) } }
 const env = {}; for (const k of ['TAVILY_API_KEY', 'GEMINI_API_KEY', 'GROQ_API_KEY', 'PIXABAY_API_KEY', 'YOUTUBE_API_KEY']) if (process.env[k]) env[k] = process.env[k]
@@ -36,13 +36,14 @@ const deps = { fs, now, ask: strong, research, mask, log: (s) => console.log(mas
 if (cmd === 'topics') { const inp = J(a), P = `topics/${id}.json`; try { inp.skip = [...(inp.skip ?? []), ...JSON.parse(await fs.read('films/index.json')).films.map((f) => f.title)] } catch { /* no films yet */ } const t = await runTopicSearch({ ask, check: realArticle(fetch), get: youtube(env.YOUTUBE_API_KEY, fetch), now: () => new Date(), write: (t) => fs.write(P, JSON.stringify(t, null, 1) + '\n'), mask }, id, inp); console.log(`topics ${t.state} ${t.message ?? ''} ${JSON.stringify(t.looked ?? {})} ideas=${t.ideas?.length ?? 0}`) }
 else if (cmd === 'story') { const inp = J(a), H = process.env.HEARD; if (inp.recording && !inp.lines && H && existsSync(H)) { const t = readFileSync(H, 'utf8').trim(); if (t.startsWith('Error:')) inp.heardError = t.slice(6).trim(); else inp.lines = t } const f = await filmStory(deps, id, inp); await keep(f); say(f); out({ ok: f.state === 'waiting' }) }
 else if (cmd === 'rewrite') { const f = await filmRewrite(deps, id, String(J(a).note ?? '')); await keep(f); say(f); out({ ok: true }) }
+else if (cmd === 'resume' && J(a).made) { const r = await filmMade(fs, now, id, J(a).made); say(r.film); out({ ok: r.ok }) }
+else if (cmd === 'resume' && typeof J(a).script === 'string') { const f = await filmUseScript(deps, id, J(a).script); await keep(f); say(f); out({ ok: true }) }
 else if (cmd === 'resume') { const f = await filmResume(deps, id); await keep(f); say(f); out({ ok: true }) }
 else if (cmd === 'stop') { say(await filmStop(fs, now, id)) }
 else if (cmd === 'board' && J(a).continue) { const r = await filmContinueBoard(deps, id); say(r.film); out({ ok: r.ok, scenes: '' }) }
 else if (cmd === 'board') { const r = await filmApproveScript(deps, id, J(a)); say(r.film); out({ ok: r.ok, scenes: '' }) }
 else if (cmd === 'fix') { const r = await filmFix(deps, id, J(a).fixes ?? []); say(r.film); out({ ok: true, scenes: r.changed.join(',') || 'none' }) }
 else if (cmd === 'render') { const r = await filmRender(fs, now, id, J(a)); if (!r.ok) console.log(r.message); out({ ok: r.ok, parts: r.parts, list: JSON.stringify(Array.from({ length: r.parts }, (_, i) => i)), seconds: r.seconds }) }
-else if (cmd === 'made') { const r = await filmMade(fs, now, id, J(a)); say(r.film); out({ ok: r.ok }) }
 else if (cmd === 'board-ready') { const L = JSON.parse(readFileSync(resolve(a, 'lines.json'), 'utf8')); say(await filmBoardReady(fs, now, id, { seconds: L.duration, files: b ? J(b) : {} })) }
 else if (cmd === 'done') { say(await filmDone(fs, now, id, { files: J(a), credits: b && existsSync(b) ? readFileSync(b, 'utf8').trim() : undefined, tookMinutes: c ? Number(c) : undefined })) }
 else if (cmd === 'fail') { await filmFail(fs, now, id, a ?? 'It stopped unexpectedly.') }

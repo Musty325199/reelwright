@@ -21,12 +21,13 @@ export function FindTopic({ format, onFormat, onPick, onStart, starting }: { for
   // bring what is happening into view: once when the search starts, once when the topics are there
   const tapped = useRef(false); useEffect(() => { if (tapped.current && res?.state) document.getElementById('topic-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [res?.state])
   const key = res?.state === 'failed' && /\bkey\b/i.test(res.message ?? ''), off = busy || sending || !isConfigured(cfg), mine = nicheById(asked?.nicheId), style = mine?.style, again = () => asked && void go(asked.niche, asked.nicheId, (res?.ideas ?? []).map((i) => i.title))
-  return (<div className={`${G} gap-5`}>
+  return (<div className={`${G} gap-5 lg:grid-cols-[minmax(300px,360px)_minmax(0,1fr)] lg:gap-x-8 lg:items-start`}><div className={`${G} gap-5 lg:sticky lg:top-24`}>
     <div className="grid gap-2"><span className="font-semibold">Length</span><Segmented label="Length" value={format} onChange={onFormat} options={[{ value: 'short', label: 'Short' }, { value: 'long', label: 'Long video' }]} /></div>
     <div className="grid gap-2"><Picker label="Niche" empty="Choose a niche" value={asked?.nicheId ?? ''} disabled={off} options={OPTIONS} onChange={(id) => { const x = nicheById(id); if (x) void go(x.label, x.id) }} />
       <p className="m-0 text-sm text-muted">{mine ? <>Best look for this niche: <span className="font-semibold">{STYLE_NAME[mine.style]}</span>. You can change it on any topic.</> : 'Choose one and it finds topics that already worked there. You do not have to type anything.'}</p>
       {mine && !off && res?.state === 'done' && (res.format ?? asked?.format) !== format && <button type="button" className="btn w-full" onClick={() => void go(mine.label, mine.id)}><Search size={18} aria-hidden />{`Find ${format === 'short' ? 'Short' : 'long video'} topics`}</button>}</div>
-    <Disclosure label="Type another niche"><div className={`${G} gap-3 pt-3`}><TextField label="Your niche" value={niche} onChange={setNiche} placeholder="football legends" maxLength={80} /><button type="button" className="btn w-full" disabled={niche.trim().length < 3 || off} onClick={() => void go(niche.trim())}><Search size={18} aria-hidden />Find proven topics</button></div></Disclosure>
+    <Disclosure label="Type another niche"><div className={`${G} gap-3 pt-3`}><TextField label="Your niche" value={niche} onChange={setNiche} placeholder="football legends" maxLength={80} /><button type="button" className="btn w-full" disabled={niche.trim().length < 3 || off} onClick={() => void go(niche.trim())}><Search size={18} aria-hidden />Find proven topics</button></div></Disclosure></div>
+    <div className={`${G} gap-5`}>
     <span id="topic-results" className="scroll-mt-24" />
     {error && <p role="alert" className="card m-0 p-3 text-error">{error}</p>}
     {busy && <section className={`card p-4 ${G} gap-2`} role="status"><p className="m-0 font-semibold flex items-center gap-2"><Loader2 size={18} className="animate-spin" aria-hidden />{res?.step ?? 'Starting'}</p><p className="m-0 text-muted">About 2 minutes. You can close the app.</p></section>}
@@ -43,7 +44,7 @@ export function FindTopic({ format, onFormat, onPick, onStart, starting }: { for
         <button type="button" className="btn quiet w-full" disabled={starting} onClick={() => onPick(t, res.format ?? format, style)}>Change the look or voice first</button>
       </article>)}
       <button type="button" className="btn quiet w-full" disabled={off} onClick={again}>Give me different topics</button>
-    </section>}
+    </section>}</div>
   </div>)
 }
 function KeySteps({ why }: { why: string }) {
