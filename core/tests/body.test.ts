@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { bodyTopics, BODY_ACTS, BODY_CAMS, BODY_PLACES, BODY_STORY, bodyWords, checkFilmInput, fallbackBody, finishBody, normaliseBody, planBoard, rulePicks, storyProblems, writeStory, type FilmScene, type FilmStory, type StoryLine } from '../src'
+import { normalisePack, bodyTopics, BODY_ACTS, BODY_CAMS, BODY_PLACES, BODY_STORY, bodyWords, checkFilmInput, fallbackBody, finishBody, normaliseBody, planBoard, rulePicks, storyProblems, writeStory, type FilmScene, type FilmStory, type StoryLine } from '../src'
 const HEART = `Your left arm hurts. Your chest feels tight.
 But nothing is wrong with your arm.
 It's your heart. And it's starving.
@@ -34,10 +34,14 @@ describe('inside the body', () => {
     for (const s of S) { const P = BODY_PLACES.find((p) => p.id === s.place)!; expect(P, s.place).toBeTruthy(); expect(BODY_CAMS).toContain(s.camera); for (const a of s.acts ?? []) if (a.do !== 'healthy') expect(P.acts, `${s.place} ${a.do}`).toContain(a.do); expect(bodyWords(s).length).toBeGreaterThan(3) }
   })
   it('repairs what a model gets wrong', () => {
-    const q = normaliseBody({ line: 3, place: 'Blood vessel', focus: 'x', camera: 'drone', move: 'zoom', acts: [{ do: 'fat', word: 'fat' }, { do: 'explode' }, 'clot'], show: [{ type: 'label', text: 'heart artery', word: 'artery' }, { type: 'big', text: '99%' }], cut: 'whip', sound: [{ sound: 'thud', word: 'fat' }] }, lines)!
-    expect(q).toMatchObject({ place: 'artery', camera: 'wide', move: 'push_in', cut: 'whip', acts: [{ do: 'fat', word: 'fat' }, { do: 'clot' }], show: [{ type: 'label', text: 'HEART ARTERY', word: 'artery' }] }); expect(q.sound[0].sound).toBe('slam')
+    const q = normaliseBody({ line: 3, place: 'Blood vessel', focus: 'x', camera: 'drone', move: 'zoom', acts: [{ do: 'fat', word: 'fat' }, { do: 'explode' }, 'clot'], show: [{ type: 'label', text: 'coronary artery', word: 'artery' }, { type: 'label', text: 'time ticks' }, { type: 'stamp', text: 'BAD' }], card: { type: 'clock', minutes: 5 }, cut: 'whip', sound: [{ sound: 'thud', word: 'fat' }] }, lines)!
+    expect(q).toMatchObject({ place: 'artery', camera: 'wide', move: 'push_in', cut: 'whip', acts: [{ do: 'fat', word: 'fat' }, { do: 'clot' }], show: [{ type: 'label', text: 'CORONARY ARTERY', word: 'artery' }] }); expect(q.show).toHaveLength(1); expect(q.card).toBeUndefined(); expect(q.sound[0].sound).toBe('slam')
     expect(normaliseBody({ line: 99 }, lines)).toBeNull(); expect(normaliseBody({ line: 10, place: 'brain', focus: 'amygdala' }, lines)).toMatchObject({ place: 'brain', focus: 'fear' })
   })
+  it('shows the event a line names even when the planner forgot it, and no invented speed', () => {
+    const plan = [[0, 'person', 'arm'], [0, 'person', 'chest', 'chest'], [1, 'person', 'arm'], [3, 'artery'], [5, 'artery'], [6, 'artery'], [6, 'artery', undefined, 'seal'], [8, 'artery'], [9, 'person', 'heart'], [9, 'person', 'heart', 'heart'], [12, 'heart'], [13, 'artery']] as [number, string, string?, string?][]
+    const S = finishBody(plan.map(([line, place, focus, word]) => ({ line, place, time: 'day', camera: 'wide', move: 'push_in', people: [], show: [], cut: 'cut', sound: [], acts: line === 13 ? [{ do: 'slow' }] : [], ...(focus ? { focus } : {}), ...(word ? { word } : {}) }) as FilmScene), story), of = (l: number) => S.filter((s) => s.line === l).flatMap((s) => s.acts!.filter((a) => !a.now).map((a) => a.do))
+    expect(of(0).filter((a) => a === 'pain')).toHaveLength(2); expect(of(1)).not.toContain('pain'); expect(of(3)).toContain('fat'); expect(of(5)).toContain('crack'); expect(of(6)).toContain('clot'); expect(of(8)).toContain('blocked'); expect(of(9)).toEqual(expect.arrayContaining(['signal_up', 'pain_arm'])); expect(of(12)).toContain('scar'); expect(of(13)).not.toContain('slow') })
   it('gives an action the ones that must come before it, already done', () => {
     const one = (o: Partial<FilmScene>): FilmScene => ({ line: 0, place: 'artery', time: 'day', camera: 'wide', move: 'push_in', people: [], show: [], cut: 'cut', sound: [], ...o })
     const S = finishBody([one({ line: 0, acts: [{ do: 'clot' }] })], { ...story, lines: [{ who: 'N', text: 'A clot forms.' }] }); expect(S[0].acts).toEqual([{ do: 'clot' }, { do: 'fat', now: true }])
@@ -58,4 +62,7 @@ describe('search words without any AI', () => {
 })
 describe('the engine that runs on his phone', () => {
   it('loads nothing that is not shipped beside it', () => { const at = new URL('../../film/web/', import.meta.url), look = (f: string, seen = new Set<string>()): Set<string> => { if (seen.has(f)) return seen; seen.add(f); const t = readFileSync(new URL(f, at), 'utf8'); for (const m of t.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) { const s = m[1]; if (f.startsWith('vendor/')) continue; expect(s, `${f} loads ${s}`).toMatch(/^(\.{1,2}\/|three$)/); if (s.startsWith('.')) look(new URL(s, new URL(f, at)).href.slice(at.href.length), seen) } return seen }; expect(look('src/maker.js').size).toBeGreaterThan(5); expect(look('src/body.js').size).toBeGreaterThan(8) })
+})
+describe('the opening title', () => {
+  it('keeps the big words big', () => { const p = normalisePack({ title_card: { top: 'YOUR BRAIN IS', main: 'BLAMING THE WRONG PLACE' } }, story, input(), [], []); expect(p.title_card).toEqual({ top: 'YOUR BRAIN IS BLAMING THE', main: 'WRONG PLACE' }) })
 })

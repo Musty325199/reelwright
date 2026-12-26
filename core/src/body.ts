@@ -110,13 +110,17 @@ export const placeFor = (t: string): string | undefined => TRAVELS.test(t) ? 'pe
 /** some states only make sense after others */
 const NEEDS: Record<string, string[]> = { crack: ['fat'], clot: ['fat'], open: ['fat', 'clot'], scar: ['blocked', 'dying'], dying: ['blocked'], heal: ['damaged'] }
 
+/** a label may only name a thing in the picture that most people have never seen */
+const NAMES = /\b(platelets?|fibrin|coronary|aorta|valve|ventricle|atrium|plaque|red (blood )?cells?|white (blood )?cells?|alveol\w*|air sacs?|windpipe|trachea|bronch\w*|diaphragm|amygdala|hippocampus|cortex|frontal lobe|cerebellum|brain ?stem|neurons?|synapse|axon|spinal cord|vagus|nerve|villi|small intestine|large intestine|colon|bile|gallbladder|pancreas|insulin|nephrons?|ureter|cartilage|ligament|kneecap|meniscus|vertebra\w*|disc|retina|cornea|lens|iris|optic nerve|spikes?|bacteria|virus|antibod\w*|stomach acid|esophagus|oesophagus|spleen)\b/i
+/** speed changes the whole picture, so the line has to talk about speed */
+const TEMPO = ['fast', 'slow', 'stop']
 /** One model scene, checked against what exists. */
 export function normaliseBody(raw: Record<string, any>, lines: StoryLine[], prev?: FilmScene): FilmScene | null {
   const line = Math.round(Number(raw.line)), L = lines[line]; if (!L) return null; const t = L.text, n = norm(raw.place), place = PLACE.has(n) ? n : PLACE_SYN[n] ?? IDS.find((x) => n.split('_').includes(x)) ?? placeFor(t) ?? prev?.place ?? 'person', P = PLACE.get(place)!
   const base = normalisePlain(raw, t); const f0 = norm(raw.focus), focus = P.focus ? (P.focus.includes(f0) ? f0 : P.focus.includes(FOCUS_SYN[f0] ?? '') ? FOCUS_SYN[f0] : focusFor(place, t) ?? (place === 'person' ? (prev?.place === 'person' ? prev.focus : undefined) ?? 'chest' : 'all')) : undefined
   const acts: NonNullable<FilmScene['acts']> = []; for (const a of (Array.isArray(raw.acts) ? raw.acts : []).slice(0, 4)) { const d = norm(typeof a === 'string' ? a : a?.do); if ((d === 'healthy' || P.acts.includes(d)) && !acts.some((x) => x.do === d)) { const w = wordIn(a?.word, t); acts.push({ do: d, ...(w ? { word: w } : {}), ...(a?.now === true ? { now: true } : {}) }) } }
   const cam = norm(raw.camera), mv = norm(raw.move); const out: FilmScene = { ...base, line, place, time: 'day', camera: (BODY_CAMS as readonly string[]).includes(cam) ? cam : 'wide', move: (BODY_MOVES as readonly string[]).includes(mv) ? mv : 'push_in', ...(focus ? { focus } : {}), people: [], acts }
-  const card = normCard(raw.card); if (card && card.type !== 'map' && card.type !== 'object') { out.card = card; out.show = []; delete out.acts } return out
+  out.show = out.show.filter((q) => (q.type === 'big' && /\d/.test(q.text ?? '')) || (q.type === 'label' && NAMES.test(q.text ?? ''))); return out
 }
 /** A scene for a line with no model at all. */
 export function fallbackBody(line: number, lines: StoryLine[], prev?: FilmScene): FilmScene[] {
@@ -140,6 +144,14 @@ export function finishBody(got: FilmScene[], story: FilmStory): FilmScene[] {
       const s = S[k].card ? fallbackBody(i, lines, out[out.length - 1])[0] : S[k], moved = (s.acts ?? []).filter((a) => { const at = a.word ? W.findIndex((x) => x.toLowerCase().replace(/[^a-z0-9']/g, '').startsWith(a.word!)) : -1; return at >= mid }); if (!S[k].card) s.acts = (s.acts ?? []).filter((a) => !moved.includes(a)); S.splice(k + 1, 0, { ...s, word: w, card: undefined, camera: OTHER[s.camera] ?? 'close', move: s.move === 'push_in' ? 'pull_out' : 'push_in', cut: 'cut', acts: moved, show: [], sound: [] }) }
     out.push(...S)
   })
+  // the event a line names is always shown, on the word that names it, even when the planner left it out
+  lines.forEach((L, i) => { const S = out.filter((s) => s.line === i && !s.card), W = wordsOf(L.text), st = S.map(idx), clean = (x: string) => x.toLowerCase().replace(/[^a-z0-9']/g, ''), at = (w?: string) => (w ? W.findIndex((x) => clean(x).startsWith(w)) : 0), own = (n: number) => { let k = 0; st.forEach((v, q) => { if (v <= n) k = q }); return S[k] }
+    if (!S.length) return; for (const s of S) s.acts = (s.acts ?? []).filter((a) => !TEMPO.includes(a.do) || actsFor(s.place, L.text).some((x) => x.do === a.do))
+    const add = (s: FilmScene, a: { do: string; word?: string }) => { if (!s.acts!.some((x) => x.do === a.do) && !(a.do === 'pain' && s.acts!.some((x) => x.do === 'pain_arm')) && s.acts!.length < 4) s.acts!.push({ ...a }) }
+    const HEALTHY = /\b(nothing (is )?wrong|never felt|no pain|painless|perfectly fine)\b/i.test(L.text); if (HEALTHY) return
+    for (const place of new Set(S.map((s) => s.place))) for (const a of actsFor(place, L.text)) { const s = own(at(a.word)); if (s.place === place && !S.some((x) => x.place === place && x.acts!.some((y) => y.do === a.do))) add(s, a) }
+    S.forEach((s, k) => { for (const a of actsFor(s.place, W.slice(st[k], st[k + 1] ?? W.length).join(' '))) if (!TRAVELS.test(L.text) || a.do !== 'pain') add(s, a) })
+    if (S.every((s) => !s.acts!.some((a) => a.do !== 'healthy'))) { const f = fallbackBody(i, lines, out[out.indexOf(S[0]) - 1])[0], a = f.acts?.[0]; if (a && f.place !== S[0].place) { const s = own(at(a.word)); s.place = f.place; if (f.focus) s.focus = f.focus; else delete s.focus; s.acts = f.acts!.filter((x) => own(at(x.word)) === s); s.show = [] } } })
   // what a place has been through: an action that needs an earlier one gets it, already done
   const been: Record<string, Set<string>> = {}; for (const s of out) { if (s.card) continue; const B = (been[s.place] ??= new Set()); s.acts ??= []; for (const a of [...s.acts]) { if (a.do === 'healthy') { B.clear(); continue } const add = (NEEDS[a.do] ?? []).filter((n) => PLACE.get(s.place)!.acts.includes(n) && !B.has(n) && !s.acts!.some((x) => x.do === n)); for (const n of add) { s.acts.push({ do: n, now: true }); B.add(n) } B.add(a.do) }
     // a person: every new part starts healthy, or the pain of the last one stays on
@@ -152,12 +164,12 @@ export function finishBody(got: FilmScene[], story: FilmStory): FilmScene[] {
   if (out[0] && !out[0].sound.length) out[0].sound = [{ sound: 'boom' }]; return out
 }
 export const BODY_DIRECTOR = 'You are the director of a 3D video that flies inside the human body. You turn each script line into moving pictures. Reply with ONE JSON object only. Show the exact event of the line in the place where it happens, and start its action on the word that names it. Go close for an event, wide for a new place, side for a change. Go back to the see-through person when the line is about what the viewer feels. The picture changes every 5 to 8 words. Things stay as they are: fat stays, a clot stays, a scar stays, until you use "healthy". Copy values exactly from the lists.'
-export const bodyHelp = () => `Each scene: {"line":<line number>,"word":"<the exact word in that line where this picture starts; leave out for the line's first scene>","place":"<one place>","focus":"<only for person and brain>","camera":"${BODY_CAMS.join('|')}","move":"${BODY_MOVES.join('|')}","acts":[{"do":"<action>","word":"<the word it happens on>","now":true (only when it already happened before this picture)}],"show":[{"type":"label (what the viewer is looking at, 1 to 3 words)|big (a number the line says)|stamp (a verdict)","text":"...","word":"..."}],"cut":"cut|whip|flash|zoom","sound":[{"word":"...","sound":"${FILM_SOUNDS.join('|')}"}]}
+export const bodyHelp = () => `Each scene: {"line":<line number>,"word":"<the exact word in that line where this picture starts; leave out for the line's first scene>","place":"<one place>","focus":"<only for person and brain>","camera":"${BODY_CAMS.join('|')}","move":"${BODY_MOVES.join('|')}","acts":[{"do":"<action>","word":"<the word it happens on>","now":true (only when it already happened before this picture)}],"show":[{"type":"label (the name of the part, 1 or 2 words)|big (a number the line says)","text":"...","word":"..."}],"cut":"cut|whip|flash|zoom","sound":[{"word":"...","sound":"${FILM_SOUNDS.join('|')}"}]}
 PLACES (id: what it shows. focus. actions):
 ${BODY_PLACES.map((p) => `- ${p.id}: ${p.shows}.${p.focus ? ` focus: ${p.focus.join(', ')}.` : ''} actions: ${p.acts.join(', ')}`).join('\n')}
 WHAT THE ACTIONS DO:
 ${Object.entries(BODY_ACTS).map(([a, w]) => `- ${a}: ${w}`).join('\n')}
-Labels: about 1 scene in 4, only to name a thing the viewer has never seen, never a repeat of the spoken words. Instead of a place a scene may be a full-screen card, at most 1 in 8: "card":{"type":"number","value":"60%","label":"OF YOUR BODY"} or {"type":"versus","left":{"big":"72","label":"calm"},"right":{"big":"140","label":"scared"}} or {"type":"clock","minutes":20,"label":"20 MINUTES"}. Card numbers must come from the line.`
+Every line that names an event (hurts, builds up, cracks, seals, blocks, dies, swells, attacks) must have the matching action, on that word. Labels: at most 1 scene in 6, only the real name of a thing in the picture that most people have never seen, like PLATELETS or AMYGDALA. Never a comment, a feeling or a repeat of the spoken words.`
 export const bodyMoods = (a: number) => `Also "music": where the mood changes in these lines, [{"line":${a},"mood":"${FILM_MOODS.join('|')}"}] (0 to 2 entries).`
 /** what a scene shows, for the list on the phone */
 export const bodyWords = (s: FilmScene) => { const P = PLACE.get(s.place), f = s.focus && s.focus !== 'all' ? s.focus : ''; const act = s.acts?.filter((a) => !a.now && a.do !== 'healthy').map((a) => a.do.replace(/_/g, ' ')).join(', '); return `${s.place === 'person' ? `see-through person${f ? `, ${f}` : ''}` : `${s.place}${f ? ` (${f})` : ''}`}${act ? `: ${act}` : ''}`.slice(0, 120) || P?.shows || s.place }

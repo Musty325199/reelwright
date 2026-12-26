@@ -14,7 +14,7 @@ export const THUMBS_PER_FILM = 4
 /** the layouts that fit a kind of video, strongest first */
 const BEST: Record<NicheKind, ThumbStyle[]> = { story: ['moment', 'trouble', 'versus', 'number', 'face', 'glow'], advice: ['statement', 'label', 'face', 'versus', 'glow'], case: ['evidence', 'wanted', 'trouble', 'glow', 'number', 'moment'], facts: ['glow', 'statement', 'moment', 'versus', 'number', 'evidence'] }
 export function kindOfFilm(i: Pick<FilmInput, 'truth' | 'idea' | 'style'>): NicheKind { if (i.truth === 'story') return 'story'; const k = kindOf(i.idea); if (i.truth === 'advice') return k === 'facts' ? 'facts' : 'advice'; return k === 'facts' || k === 'case' ? k : 'case' }
-export const bestThumbs = (i: Pick<FilmInput, 'truth' | 'idea' | 'style'>): ThumbStyle[] => { const l = BEST[kindOfFilm(i)]; return i.style === 'real' || i.style === 'body' ? [...l.filter((s) => s !== 'label' && s !== 'face'), ...(['moment', 'evidence', 'trouble', 'versus'] as ThumbStyle[]).filter((s) => !l.includes(s))] : l }
+export const bestThumbs = (i: Pick<FilmInput, 'truth' | 'idea' | 'style'>): ThumbStyle[] => { const l = BEST[kindOfFilm(i)]; return i.style === 'real' || i.style === 'body' ? [...l.filter((s) => s !== 'label' && s !== 'face' && !(i.style === 'body' && s === 'versus')), ...(['moment', 'evidence', 'trouble', ...(i.style === 'body' ? ['glow'] : ['versus'])] as ThumbStyle[]).filter((s) => !l.includes(s))] : l }
 
 const WHAT: Record<ThumbStyle, string> = {
   moment: 'the hero huge in front feeling it, the event happening behind. words: none, or 2 to 5',
@@ -61,7 +61,7 @@ export function normaliseThumbs(raw: unknown, story: Pick<FilmStory, 'lines' | '
   const strongest = [...any].sort((a, b) => score(b.s) - score(a.s)); const out: FilmThumb[] = [], used = new Set<ThumbStyle>()
   function score(s: FilmScene) { return s.people.reduce((n, p) => n + ({ crying: 5, shock: 5, scared: 5, angry: 4, sad: 3, laughing: 3, worried: 2 }[p.then?.feel ?? p.feel] ?? 0), 0) + (s.camera === 'close' ? 1 : 0) + (s.place === 'stage' ? -4 : 0) }
   const add = (o: Record<string, any>, strict: boolean) => {
-    const style = THUMB_STYLES.find((s) => s === String(o.style ?? '').toLowerCase()); if (!style || used.has(style) || out.length >= THUMBS_PER_FILM) return
+    const style = THUMB_STYLES.find((s) => s === String(o.style ?? '').toLowerCase()); if (!style || used.has(style) || out.length >= THUMBS_PER_FILM || (input.style === 'body' && style === 'versus')) return
     let words = clean(o.words ?? o.text, 60).replace(/[.,;:]+$/, '').toUpperCase(); if (wordsOf(words).length > MAXW[style] || VAGUE.test(words) || !honest(words) || titles.some((t) => sameAs(t, words))) { if (strict) return; words = '' }
     const labels = (Array.isArray(o.labels) ? o.labels : []).map((x: unknown) => clean(x, 14).toUpperCase()).filter((x: string) => x && honest(x)).slice(0, 2); if (style === 'versus' && labels.length < 2) return; if (style !== 'versus' && style !== 'moment' && !words) return; if (style === 'number' && !/\d/.test(words)) return
     const i = Number.isInteger(o.scene) && scenes[o.scene] && !scenes[o.scene].card ? o.scene : strongest[out.length % Math.max(1, strongest.length)]?.i ?? 0, s = scenes[i]; const who = real ? undefined : id(o.who) ?? s?.people.find((p) => p.who === hero)?.who ?? s?.people[0]?.who ?? hero, who2 = real ? undefined : id(o.who2)
