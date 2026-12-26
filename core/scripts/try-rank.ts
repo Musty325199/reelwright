@@ -1,0 +1,6 @@
+// a ranking project from an answer and clip times, for trying film/rank.sh here: tsx scripts/try-rank.ts <answer.txt> <clips.json> <out dir> [template]
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { checkRank, giveSounds, pickSound, rankFiles, readJokes, SOUNDS } from '../src'
+const [ans, clips, out, template] = process.argv.slice(2), C = JSON.parse(readFileSync(clips, 'utf8')), j = readJokes(readFileSync(ans, 'utf8'), C.clips.length); if (j.missing.length) console.log('missing', j.missing)
+const S = giveSounds(C.clips.map((c: any) => j.ranks[c.rank]?.sound)), r = checkRank({ title: C.title, template: template ?? 'talk', voice: C.voice, music: C.music ?? {}, hook: { say: j.hook, rank: j.hookRank }, end: { say: j.end }, lead: pickSound(SOUNDS.find((s) => s.id === 'prowler')), clips: C.clips.map((c: any, i: number) => ({ ...c, label: j.ranks[c.rank]?.label, joke: j.ranks[c.rank]?.joke, sound: pickSound(S[i]) })) })
+if (!r.ok) { console.log(r.message); process.exit(1) } const f = rankFiles(r.input); mkdirSync(out, { recursive: true }); writeFileSync(`${out}/rank.json`, JSON.stringify(f.rank)); writeFileSync(`${out}/parts.json`, JSON.stringify(f.parts)); writeFileSync(`${out}/script.json`, JSON.stringify(f.script)); console.log('ok', r.input.clips.map((c) => `${c.rank} ${c.sound?.name}`).join(', '))

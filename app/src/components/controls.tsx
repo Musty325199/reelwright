@@ -143,10 +143,10 @@ export function Sheet({ open, onOpenChange, title, description, children }: { op
 }
 
 /** File picker: real input kept hidden (so the OS picker works), custom button on top. */
-export function FileButton({ label, accept, onFile }: { label: string; accept?: string; onFile: (f: File) => void }) {
+export function FileButton({ label, accept, onFile, onFiles, className = 'btn quiet' }: { label: string; accept?: string; onFile?: (f: File) => void; /** several at once */ onFiles?: (f: File[]) => void; className?: string }) {
   const ref = useRef<HTMLInputElement>(null)
   return (<>
-    <input ref={ref} type="file" accept={accept} className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = '' }} />
-    <button type="button" className="btn quiet" onClick={() => ref.current?.click()}><Upload size={18} aria-hidden />{label}</button>
+    <input ref={ref} type="file" accept={accept} multiple={!!onFiles} className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => { const L = [...(e.target.files ?? [])]; if (L.length) { if (onFiles) onFiles(L); else onFile?.(L[0]) } e.target.value = '' }} />
+    <button type="button" className={className} onClick={() => ref.current?.click()}><Upload size={18} aria-hidden />{label}</button>
   </>)
 }

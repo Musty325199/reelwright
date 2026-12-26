@@ -54,9 +54,9 @@ export function missingParts(env: Env) { return PARTS.filter(p => !p.test(env)) 
 export function configMessage(gone: readonly { key: string; fix: string }[]) { return `The Worker is not ready. Missing: ${gone.map(m => m.key).join(', ')}. ${gone.map(m => m.fix.charAt(0).toUpperCase() + m.fix.slice(1)).join('. ')}.` }
 
 /** Files he sends from his phone: a voice recording (kept 14 days, long enough to finish the film) or his own music (kept until he removes it). They live in the same store as the lock. */
-export const FILES = { max: 25 * 1024 * 1024, tracks: 20, voiceDays: 14 }
+export const FILES = { max: 25 * 1024 * 1024, tracks: 20, sounds: 40, voiceDays: 14, clipDays: 14 }
 export interface MyTrack { key: string; name: string; at: string }
-const tracks = async (kv: KV): Promise<MyTrack[]> => { try { return JSON.parse((await kv.get('music:index')) ?? '[]') as MyTrack[] } catch { return [] } }
+const tracks = async (kv: KV, shelf: 'music' | 'sound' = 'music'): Promise<MyTrack[]> => { try { return JSON.parse((await kv.get(`${shelf}:index`)) ?? '[]') as MyTrack[] } catch { return [] } }
 const newKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join('')
 
 export type Gate = { ok: true } | { ok: false; res: Response }
@@ -124,13 +124,15 @@ export function validateRequest(b: unknown): { ok: true; req: JobRequest } | { o
 }
 
 /** The film studio: one id from idea to finished video. Each step is a workflow stage; the workflow checks every gate again. */
-export const FILM_STEPS = ['rewrite', 'resume', 'board', 'fix', 'render', 'made', 'script'] as const
+export const FILM_STEPS = ['rewrite', 'resume', 'board', 'fix', 'render', 'made', 'script', 'rank'] as const
+const rankShape = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && Array.isArray((v as { clips?: unknown }).clips) && JSON.stringify(v).length < 20_000
 /** only the shape is checked here; the studio checks every value again */
 const upload = (v: unknown) => !!v && typeof v === 'object' && typeof (v as { url?: unknown }).url === 'string' && JSON.stringify(v).length < 400
 const look = (v: unknown) => (v && typeof v === 'object' && JSON.stringify(v).length < 1200 ? { look: v } : {})
 export function validateFilmStep(b: unknown): { ok: true; step: (typeof FILM_STEPS)[number]; payload: Record<string, unknown> } | { ok: false; error: string } {
   const o = (b ?? {}) as Record<string, unknown>; const step = o.step as (typeof FILM_STEPS)[number]; if (!FILM_STEPS.includes(step)) return { ok: false, error: `step must be one of: ${FILM_STEPS.join(', ')}.` }
   if (step === 'resume') return { ok: true, step, payload: {} }
+  if (step === 'rank') return rankShape(o.rank) ? { ok: true, step, payload: { rank: o.rank } } : { ok: false, error: 'The clips are missing.' }
   if (step === 'script') { const t = typeof o.text === 'string' ? o.text.trim() : ''; return t.length > 40_000 ? { ok: false, error: 'The script is too long.' } : t.split(/\s+/).filter(Boolean).length < 20 ? { ok: false, error: 'Paste the whole script. It needs at least 20 words.' } : { ok: true, step, payload: { script: t } } }
   if (step === 'made') { const m = Number(o.minutes); return Number.isInteger(o.boardRev) ? { ok: true, step, payload: { made: { boardRev: o.boardRev, minutes: Number.isFinite(m) ? Math.max(1, Math.min(600, Math.round(m))) : 1 } } } : { ok: false, error: 'Say which scenes the video was made from.' } }
   if (step === 'rewrite') { const n = typeof o.note === 'string' ? o.note.trim().slice(0, 500) : ''; return n ? { ok: true, step, payload: { note: n } } : { ok: false, error: 'Say what to change.' } }
@@ -243,14 +245,15 @@ export default {
         return r.status === 204 ? out({ id, kind: v.req.kind }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
       }
       if (path === '/upload' && req.method === 'POST') {
-        const kv = env.LOCK as KV, kind = url.searchParams.get('kind') === 'music' ? 'music' : 'voice', n = Number(req.headers.get('content-length') ?? 0), name = (url.searchParams.get('name') ?? kind).replace(/[^\p{L}\p{N} ._()-]/gu, '').trim().slice(0, 80) || kind
-        if (!req.body || n < 2000) return out({ error: 'bad_request', message: 'That file is empty.' }, 400); if (n > FILES.max) return out({ error: 'too_big', message: 'That file is over 25 MB. Send it as an MP3 or M4A.' }, 413)
-        const list = kind === 'music' ? await tracks(kv) : []; if (list.length >= FILES.tracks) return out({ error: 'full', message: `You have ${FILES.tracks} tracks. Remove one first.` }, 409)
-        const key = newKey(); try { await kv.put(`file:${key}`, req.body, kind === 'voice' ? { expirationTtl: FILES.voiceDays * 86_400 } : undefined); if (kind === 'music') await kv.put('music:index', JSON.stringify([{ key, name, at: new Date(ctx.now()).toISOString() }, ...list])) } catch { return out({ error: 'store', message: 'The file could not be stored right now. Try again later.' }, 503) }
+        const kv = env.LOCK as KV, kind = (['music', 'clip', 'sound'] as const).find((k) => k === url.searchParams.get('kind')) ?? 'voice', n = Number(req.headers.get('content-length') ?? 0), name = (url.searchParams.get('name') ?? kind).replace(/[^\p{L}\p{N} ._()-]/gu, '').trim().slice(0, 80) || kind
+        if (!req.body || n < 2000) return out({ error: 'bad_request', message: 'That file is empty.' }, 400); if (n > FILES.max) return out({ error: 'too_big', message: kind === 'clip' ? 'That clip is over 25 MB. Cut it shorter in Photos first, or save it in a lower quality.' : 'That file is over 25 MB. Send it as an MP3 or M4A.' }, 413)
+        const kept = kind === 'music' || kind === 'sound', list = kept ? await tracks(kv, kind) : [], max = kind === 'sound' ? FILES.sounds : FILES.tracks; if (kept && list.length >= max) return out({ error: 'full', message: kind === 'sound' ? `You have ${max} sounds. Remove one first.` : `You have ${max} tracks. Remove one first.` }, 409)
+        const feel = kind === 'sound' ? ['fail', 'shock', 'awkward', 'laugh', 'win', 'lead'].find((f) => f === url.searchParams.get('feel')) ?? 'fail' : undefined
+        const key = newKey(); try { await kv.put(`file:${key}`, req.body, kept ? undefined : { expirationTtl: (kind === 'clip' ? FILES.clipDays : FILES.voiceDays) * 86_400 }); if (kept) await kv.put(`${kind}:index`, JSON.stringify([{ key, name, ...(feel ? { feel } : {}), at: new Date(ctx.now()).toISOString() }, ...list])) } catch { return out({ error: 'store', message: 'The file could not be stored right now. Try again later.' }, 503) }
         return out({ url: `${url.origin}/f/${key}`, name, key }, 201)
       }
-      if (path === '/music' && req.method === 'GET') return out({ tracks: (await tracks(env.LOCK as KV)).map((t) => ({ ...t, url: `${url.origin}/f/${t.key}` })) })
-      if (path === '/music/remove' && req.method === 'POST') { const kv = env.LOCK as KV; let k = ''; try { k = String(((await req.json()) as { key?: unknown }).key ?? '') } catch { /* below */ } const list = await tracks(kv); if (!list.some((t) => t.key === k)) return out({ error: 'not_found', message: 'No such track.' }, 404); await kv.put('music:index', JSON.stringify(list.filter((t) => t.key !== k))); await kv.delete(`file:${k}`); return out({ ok: true }) }
+      if ((path === '/music' || path === '/sounds') && req.method === 'GET') return out({ tracks: (await tracks(env.LOCK as KV, path === '/music' ? 'music' : 'sound')).map((t) => ({ ...t, url: `${url.origin}/f/${t.key}` })) })
+      if ((path === '/music/remove' || path === '/sounds/remove') && req.method === 'POST') { const kv = env.LOCK as KV, shelf = path === '/music/remove' ? 'music' : 'sound'; let k = ''; try { k = String(((await req.json()) as { key?: unknown }).key ?? '') } catch { /* below */ } const list = await tracks(kv, shelf); if (!list.some((t) => t.key === k)) return out({ error: 'not_found', message: 'It is already gone.' }, 404); await kv.put(`${shelf}:index`, JSON.stringify(list.filter((t) => t.key !== k))); await kv.delete(`file:${k}`); return out({ ok: true }) }
       if (path === '/topics' && req.method === 'POST') {
         let b: Record<string, unknown>; try { b = (await req.json()) as Record<string, unknown> } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) } const nicheId = typeof b?.nicheId === 'string' && /^[a-z-]{2,30}$/.test(b.nicheId) ? b.nicheId : undefined, niche = typeof b?.niche === 'string' ? b.niche.trim().slice(0, 80) : ''; if (niche.length < 3) return out({ error: 'bad_request', message: 'Type a niche, like "true crime".' }, 400)
         const id = newJobId(ctx.now()), skip = (Array.isArray(b.skip) ? b.skip : []).filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 120)).slice(0, 40), r = await dispatch(env, ctx, WORKFLOWS.topics, { job_id: id, payload: JSON.stringify({ niche, ...(nicheId ? { nicheId } : {}), format: b.format === 'long' ? 'long' : 'short', skip }) }); return r.status === 204 ? out({ id }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
@@ -259,6 +262,7 @@ export default {
       if (path === '/films' && req.method === 'GET') { const r = await gh(env, ctx, '/contents/films/index.json', { raw: true }); if (r.status === 404) return out({ films: [] }); if (!r.ok) return out({ error: 'github', message: await ghError(r) }, 502); const flags = await readFlags(env, ctx.now()), x = JSON.parse(await r.text()) as { films?: Row[] }; return out({ ...x, films: (x.films ?? []).filter((f) => !flags.gone[f.id]).map((f) => asStopping(f, flags)) }) }
       if (path === '/films' && req.method === 'POST') {
         let body: unknown; try { body = await req.json() } catch { return out({ error: 'bad_request', message: 'The body is not JSON.' }, 400) }
+        if (rankShape((body as { rank?: unknown } | null)?.rank)) { const id = newJobId(ctx.now()), r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: 'board', payload: JSON.stringify({ rank: (body as { rank: unknown }).rank }) }); return r.status === 204 ? out({ id }, 202) : out({ error: 'github', message: await ghError(r) }, 502) }
         if (!body || typeof body !== 'object' || typeof (body as { idea?: unknown }).idea !== 'string' || (body as { idea: string }).idea.trim().length < 4) return out({ error: 'bad_request', message: 'Say what the video is about.' }, 400)
         const p = JSON.stringify(body); if (p.length > 24_000) return out({ error: 'bad_request', message: 'That is too long.' }, 400)
         const id = newJobId(ctx.now()); const r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: 'story', payload: p }); return r.status === 204 ? out({ id }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
@@ -282,7 +286,7 @@ export default {
           }
           if (flags.stop[id]) { delete flags.stop[id]; await writeFlags(env, flags) }
           const v = validateFilmStep(body); if (!v.ok) return out({ error: 'bad_request', message: v.error }, 400)
-          const r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: v.step === 'made' || v.step === 'script' ? 'resume' : v.step, payload: JSON.stringify(v.payload) }); return r.status === 204 ? out({ id, started: v.step }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
+          const r = await dispatch(env, ctx, WORKFLOWS.film, { job_id: id, stage: v.step === 'made' || v.step === 'script' ? 'resume' : v.step === 'rank' ? ((body as { again?: unknown }).again === true ? 'fix' : 'board') : v.step, payload: JSON.stringify(v.payload) }); return r.status === 204 ? out({ id, started: v.step }, 202) : out({ error: 'github', message: await ghError(r) }, 502)
         }
         if (req.method !== 'GET') return out({ error: 'method', message: 'Use GET.' }, 405)
         if (what === 'img') { if (!name || !FILM_IMG.test(name)) return out({ error: 'bad_request', message: 'Bad picture name.' }, 400); const r = await gh(env, ctx, `/contents/films/${id}/prev/${name}`, { raw: true }); if (!r.ok) return out({ error: 'not_found', message: 'No picture.' }, 404); return new Response(r.body, { status: 200, headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=600', ...h } }) }

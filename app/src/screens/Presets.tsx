@@ -6,6 +6,7 @@ import { EmptyState, SkeletonRows } from '../components/States'
 import { Checkbox, Picker, Segmented, Sheet, TextArea, TextField } from '../components/controls'
 import { Chip } from '../components/Facts'
 import { presets } from '../lib/phase3'
+import { SoundShelf } from '../components/SoundShelf'
 
 const blank = (): NicheProfile => ({ ...STARTER_PRESETS[0], id: `user-${Date.now()}`, name: '', origin: 'user', audience: '', tone: '', visualLanguage: '', thumbnailStyle: '', safetyProfile: 'standard' })
 const PACING: { value: Pacing; label: string; sub: string }[] = [{ value: 'calm', label: 'Calm', sub: 'Long holds, few cuts' }, { value: 'steady', label: 'Steady', sub: 'Documentary rhythm' }, { value: 'fast', label: 'Fast', sub: 'Quick cuts' }, { value: 'kinetic', label: 'Kinetic', sub: 'Constant motion' }]
@@ -22,6 +23,8 @@ export default function Presets() {
   return (
     <><Header kicker="Reusable setup" title="Studio" /><Page>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 max-w-3xl">
+        <SoundShelf />
+        <h2 className="text-xl m-0 mt-2">Niche profiles</h2>
         <p className="text-muted">A niche profile sets tone, pacing and look for a project. Edit one and save it as a preset; nothing here is tied to a single niche.</p>
         <button type="button" className="btn accent w-full md:w-auto md:justify-self-start" onClick={() => { setTouched(false); setDraft(blank()) }}><Plus size={20} aria-hidden />New preset</button>
         {!list && <SkeletonRows n={3} />}

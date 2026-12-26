@@ -45,3 +45,5 @@ core/runs/
 jobs/*/out/
 jobs/models/
 jobs/*/local/
+# the funny sounds of the ranking Shorts are part of the studio
+!film/sounds/*.mp3

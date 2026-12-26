@@ -38,9 +38,9 @@ export async function api<T = Record<string, unknown>>(path: string, init: { met
 }
 
 /** Sends a file from this phone to the studio's private store. */
-export async function upload(file: Blob, kind: 'voice' | 'music', name: string): Promise<Reply<{ url: string; name: string; key: string }>> {
-  const none = { url: '', name: '', key: '' }; if (!isConfigured(cfg)) return { ok: false, status: 0, body: none, message: 'Connect this phone to your studio first.' }; if (file.size > 25 * 1024 * 1024) return { ok: false, status: 413, body: none, message: 'That file is over 25 MB. Send it as an MP3 or M4A.' }
-  try { const r = await fetch(`${cfg.url}/upload?kind=${kind}&name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'x-passphrase': cfg.passphrase, 'content-type': file.type || 'application/octet-stream' }, body: file }); const b = (await r.json()) as { url: string; name: string; key: string; message?: string }; return r.ok ? { ok: true, status: r.status, body: b } : { ok: false, status: r.status, body: none, message: b.message ?? 'It could not be uploaded.' } }
+export async function upload(file: Blob, kind: 'voice' | 'music' | 'clip' | 'sound', name: string, extra = ''): Promise<Reply<{ url: string; name: string; key: string }>> {
+  const none = { url: '', name: '', key: '' }; if (!isConfigured(cfg)) return { ok: false, status: 0, body: none, message: 'Connect this phone to your studio first.' }; if (file.size > 25 * 1024 * 1024) return { ok: false, status: 413, body: none, message: kind === 'clip' ? 'That clip is over 25 MB. Cut it shorter in Photos first, then add it again.' : 'That file is over 25 MB. Send it as an MP3 or M4A.' }
+  try { const r = await fetch(`${cfg.url}/upload?kind=${kind}&name=${encodeURIComponent(name)}${extra}`, { method: 'POST', headers: { 'x-passphrase': cfg.passphrase, 'content-type': file.type || 'application/octet-stream' }, body: file }); const b = (await r.json()) as { url: string; name: string; key: string; message?: string }; return r.ok ? { ok: true, status: r.status, body: b } : { ok: false, status: r.status, body: none, message: b.message ?? 'It could not be uploaded.' } }
   catch { return { ok: false, status: 0, body: none, message: 'The upload stopped. Check your connection and try again.' } }
 }
 /** A stored file as an address the phone can play. */

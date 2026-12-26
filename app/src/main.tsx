@@ -9,6 +9,7 @@ import { DevChecklist } from './screens/Dev'
 import Presets from './screens/Presets'
 import { lazy, Suspense } from 'react'
 const Research = lazy(() => import('./screens/Research'))
+const Rank = lazy(() => import('./screens/Rank'))
 const Topics = lazy(() => import('./screens/Topics'))
 const Providers = lazy(() => import('./screens/Providers'))
 const Script = lazy(() => import('./screens/Script'))
@@ -33,6 +34,7 @@ createRoot(document.getElementById('root')!).render(
         <Route element={<Shell />}>
           <Route index element={<Projects />} />
           <Route path="new" element={<NewFilm />} />
+          <Route path="rank" element={<Lazy><Rank /></Lazy>} />
           <Route path="live" element={<Live />} />
           <Route path="packages" element={<Packages />} />
           <Route path="film" element={<FilmPage />} />

@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FilmInput, FilmPack, FilmRecord, TopicSearch } from '@core'
 import { api, isConfigured, useConfig } from './phone'
 export type Film = Omit<Partial<FilmRecord>, 'state'> & { id: string; state: FilmRecord['state'] | 'queued'; stopping?: boolean; pack?: FilmPack }
-export interface FilmRow { id: string; title: string; state: FilmRecord['state']; stage: FilmRecord['stage']; waitingFor?: 'script' | 'scenes' | 'writer'; retryAt?: string; step?: string; message?: string; style: FilmInput['style']; format: FilmInput['format']; seconds?: number; channel?: string; updatedAt: string; thumb?: boolean }
+export interface FilmRow { id: string; title: string; state: FilmRecord['state']; stage: FilmRecord['stage']; waitingFor?: 'script' | 'scenes' | 'writer'; retryAt?: string; step?: string; message?: string; style: FilmInput['style']; format: FilmInput['format']; seconds?: number; channel?: string; updatedAt: string; thumb?: boolean; rank?: boolean }
 export const STYLE_NAME: Record<FilmInput['style'], string> = { stick: 'Stickman', blocky: 'Blocky 3D', real: 'Real images', body: 'Inside the body' }
 /** Films started on this phone that GitHub has not written to the list yet. */
-const KEY = 'rw.films.new'; type Fresh = { id: string; title: string; at: number }
+const KEY = 'rw.films.new'; type Fresh = { id: string; title: string; at: number; rank?: boolean }
 export const fresh = (): Fresh[] => { try { return (JSON.parse(localStorage.getItem(KEY) ?? '[]') as Fresh[]).filter((f) => Date.now() - f.at < 30 * 60_000) } catch { return [] } }
 export const addFresh = (f: Fresh) => { try { localStorage.setItem(KEY, JSON.stringify([f, ...fresh()].slice(0, 10))) } catch { /* private mode */ } }
 const dropFresh = (id: string) => { try { localStorage.setItem(KEY, JSON.stringify(fresh().filter((f) => f.id !== id))) } catch { /* private mode */ } }
@@ -16,7 +16,7 @@ function usePoll(run: () => Promise<boolean>, deps: unknown[]) {
 }
 export function useFilms() {
   const cfg = useConfig(); const [films, setFilms] = useState<FilmRow[] | null>(null); const [error, setError] = useState('')
-  const load = useCallback(async () => { if (!isConfigured(cfg)) return false; const r = await api<{ films: FilmRow[] }>('/films'); if (!r.ok) { setError(r.message ?? 'Could not load.'); return false } setError(''); const known = new Set(r.body.films.map((f) => f.id)); const f = fresh().filter((x) => !known.has(x.id)); setFilms([...f.map((x) => ({ id: x.id, title: x.title, state: 'running' as const, stage: 'story' as const, step: 'Starting', style: 'stick' as const, format: 'short' as const, updatedAt: new Date(x.at).toISOString() })), ...r.body.films]); return f.length > 0 || r.body.films.some((x) => x.state === 'running') }, [cfg])
+  const load = useCallback(async () => { if (!isConfigured(cfg)) return false; const r = await api<{ films: FilmRow[] }>('/films'); if (!r.ok) { setError(r.message ?? 'Could not load.'); return false } setError(''); const known = new Set(r.body.films.map((f) => f.id)); const f = fresh().filter((x) => !known.has(x.id)); setFilms([...f.map((x) => ({ id: x.id, title: x.title, state: 'running' as const, stage: (x.rank ? 'board' : 'story') as 'board' | 'story', step: 'Starting', style: 'stick' as const, ...(x.rank ? { rank: true } : {}), format: 'short' as const, updatedAt: new Date(x.at).toISOString() })), ...r.body.films]); return f.length > 0 || r.body.films.some((x) => x.state === 'running') }, [cfg])
   usePoll(load, [cfg.url, cfg.passphrase]); return { films, error, reload: load, connected: isConfigured(cfg) }
 }
 /** One topic search. The last one is remembered, so he can close the app while it looks. */

@@ -8,6 +8,7 @@ import type { JobFs } from './jobs'
 import { ID_RE } from './jobs'
 import { AUTO_FIELDS, pickFor, rulePicks, type AutoField, type Picks } from './pick'
 import { checkLook, checkUpload, withCredit, type Upload } from './look'
+import { checkRank, rankFiles, rankFilmInput, rankPack, rankStory, type RankInput } from './rank'
 import { WaitForBest } from './strong'
 import { picturesIn, scriptIn } from './doc'
 import { bodyWords } from './body'
@@ -17,6 +18,7 @@ export type FilmState = 'running' | 'waiting' | 'paused' | 'done' | 'failed'
 export type FilmStage = 'story' | 'board' | 'render'
 export interface FilmFile { assetId: number; name: string; bytes?: number }
 export interface FilmRecord {
+  /** a ranking Short made from his own clips */ rank?: RankInput
   id: string; rev: number; state: FilmState; stage: FilmStage; waitingFor?: 'script' | 'scenes' | 'writer'; step?: string; message?: string; createdAt: string; updatedAt: string; title: string; input: FilmInput
   /** parked until the best writers are free again: when to try, how often it was tried, and what to do then */
   retryAt?: string; tries?: number; todo?: { note?: string; key: string }
@@ -162,7 +164,8 @@ export async function filmStop(fs: JobFs, now: () => string, id: string): Promis
 }
 /** Continue in the middle of the scenes: redo the change that was cut off, or record and draw what is already planned, or plan it. */
 export async function filmContinueBoard(d: FilmDeps, id: string): Promise<{ ok: boolean; film: FilmRecord | null }> {
-  const r = await loadFilm(d.fs, id); if (!r?.story || r.state !== 'paused' || r.stage !== 'board' || !r.approved?.script) return { ok: false, film: r }
+  const r = await loadFilm(d.fs, id); if (r?.rank && r.state === 'paused') return { ok: true, film: await saveFilm(d.fs, d.now, r, { state: 'running', stage: 'board', message: undefined, step: RANK_STEP }) }
+  if (!r?.story || r.state !== 'paused' || r.stage !== 'board' || !r.approved?.script) return { ok: false, film: r }
   if (r.planned && r.fixing?.length) return { ok: true, film: (await filmFix(d, id, r.fixing)).film }
   if (r.planned) return { ok: true, film: await saveFilm(d.fs, d.now, r, { state: 'running', message: undefined, step: r.input.recording ? 'Matching your recording to the script' : 'Recording the voices' }) }
   return filmApproveScript(d, id, { hash: r.story.hash })
@@ -170,5 +173,21 @@ export async function filmContinueBoard(d: FilmDeps, id: string): Promise<{ ok: 
 /** Shown while it waits for a busy writer. Written beside the running job's own copy, so the next real step replaces it. */
 export async function filmBusy(fs: JobFs, now: () => string, id: string, at: number | null): Promise<void> { const r = await loadFilm(fs, id); if (r?.state === 'running') await fs.write(F.film(id), JSON.stringify({ ...r, busyUntil: at == null ? undefined : new Date(at).toISOString(), updatedAt: now() }, null, 1) + '\n') }
 /** The list on the Projects screen, newest first. */
-export const filmIndex = (all: FilmRecord[]) => all.map((r) => ({ id: r.id, title: r.title, state: r.state, stage: r.stage, waitingFor: r.waitingFor, retryAt: r.retryAt, step: r.step, message: r.message, style: r.input.style, format: r.input.format, seconds: r.seconds ?? r.story?.seconds, channel: r.input.channel, updatedAt: r.updatedAt, thumb: !!r.files?.thumb1 })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 100)
+export const filmIndex = (all: FilmRecord[]) => all.map((r) => ({ id: r.id, title: r.title, state: r.state, stage: r.stage, waitingFor: r.waitingFor, retryAt: r.retryAt, step: r.step, message: r.message, style: r.input.style, ...(r.rank ? { rank: true } : {}), format: r.input.format, seconds: r.seconds ?? r.story?.seconds, channel: r.input.channel, updatedAt: r.updatedAt, thumb: !!r.files?.thumb1 })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 100)
 
+
+// ---------- ranking Shorts
+const RANK_STEP = 'Cutting your clips, recording the voice and making the video'
+/** Starts one, or makes one again after he changed a joke, a sound, an order or a moment. */
+export async function rankStart(d: Pick<FilmDeps, 'fs' | 'now'>, id: string, raw: unknown): Promise<{ ok: boolean; film: FilmRecord }> {
+  const t = d.now(), old = await loadFilm(d.fs, id), c = checkRank(raw); if (old && !old.rank) throw new Error('That is not a ranking Short.'); if (old?.state === 'running') throw new Error('It is still working.')
+  if (!c.ok) { const f = old ?? { id, rev: 0, state: 'failed' as const, stage: 'board' as const, createdAt: t, updatedAt: t, title: 'Ranking Short', input: rankFilmInput({ title: 'Ranking Short', clips: [] } as never), rank: raw as RankInput }; return { ok: false, film: await saveFilm(d.fs, d.now, f, { state: 'failed', message: c.message }) } }
+  const r = c.input, x = rankFiles(r), base: FilmRecord = old ?? { id, rev: 0, state: 'running', stage: 'board', createdAt: t, updatedAt: t, title: r.title, input: rankFilmInput(r) }
+  await d.fs.write(`${F.dir(id)}/rank.json`, JSON.stringify(x.rank) + '\n'); await d.fs.write(`${F.dir(id)}/parts.json`, JSON.stringify(x.parts) + '\n'); await d.fs.write(F.voice(id), JSON.stringify(x.script) + '\n')
+  const pack = rankPack(r); return { ok: true, film: await saveFilm(d.fs, d.now, base, { state: 'running', stage: 'board', waitingFor: undefined, message: undefined, step: RANK_STEP, title: pack.titles[0], input: rankFilmInput(r), rank: r, story: await rankStory(r), pack, boardRev: (base.boardRev ?? 0) + 1 }) }
+}
+/** The whole video is made in one go, so it is finished here. */
+export async function rankReady(fs: JobFs, now: () => string, id: string, x: { seconds: number; files?: Record<string, FilmFile> }): Promise<FilmRecord> {
+  const r = await loadFilm(fs, id); if (!r?.rank) throw new Error('No such ranking Short.'); const story = r.story && { ...r.story, seconds: Math.round(x.seconds) }
+  return saveFilm(fs, now, r, { state: 'done', stage: 'render', waitingFor: undefined, step: undefined, story, seconds: Math.round(x.seconds), files: { ...r.files, ...x.files }, message: 'Your video is ready.' })
+}

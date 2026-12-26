@@ -1,4 +1,5 @@
 import { toTop } from '../lib/scroll'
+import { loadRank } from '../lib/rank'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, Copy, Download, Loader2, Play, Square, Trash2, Volume2 } from 'lucide-react'
@@ -8,7 +9,7 @@ import { EmptyState, ErrorState, SkeletonRows } from '../components/States'
 import { Chip, Disclosure } from '../components/Facts'
 import { Picker, RadioCards, Segmented, Sheet, TextArea, TextField, Toggle } from '../components/controls'
 import { api, apiImage, isConfigured, useConfig } from '../lib/phone'
-import { addFresh, STYLE_NAME, useFilm, useFilms, type Film, type FilmRow } from '../lib/films'
+import { addFresh, fresh, STYLE_NAME, useFilm, useFilms, type Film, type FilmRow } from '../lib/films'
 import { Connect } from './Phone'
 import { FindTopic } from './FindTopic'
 import { Maker } from '../components/Maker'
@@ -26,7 +27,7 @@ function Row({ f }: { f: FilmRow }) {
   return (
     <Link to={`/film?id=${f.id}`} className="card p-3 no-underline text-inherit flex gap-3 items-center h-full active:translate-y-0.5 lg:hover:border-linestrong">
       {(f.thumb || f.seconds) && f.stage !== 'story' ? <span className={f.format === 'short' ? 'w-14 shrink-0' : 'w-24 shrink-0'}><Pic path={`/films/${f.id}/img/${f.thumb ? 'thumb1' : 's0'}.jpg`} alt="" tall={f.format === 'short'} /></span> : null}
-      <span className="min-w-0 flex-1 grid gap-1"><span className="label-caps">{STYLE_NAME[f.style]} · {f.format === 'short' ? 'Short' : 'Long'}{f.seconds ? ` · ${time(f.seconds)}` : ''}</span><span className="font-display font-bold text-lg leading-tight break-words">{f.title}</span><span className="flex flex-wrap items-center gap-2">{stateChip(f)}{f.state === 'running' && f.step && <span className="text-sm text-muted">{f.step}</span>}</span></span>
+      <span className="min-w-0 flex-1 grid gap-1"><span className="label-caps">{f.rank ? 'Ranking' : STYLE_NAME[f.style]} · {f.format === 'short' ? 'Short' : 'Long'}{f.seconds ? ` · ${time(f.seconds)}` : ''}</span><span className="font-display font-bold text-lg leading-tight break-words">{f.title}</span><span className="flex flex-wrap items-center gap-2">{stateChip(f)}{f.state === 'running' && f.step && <span className="text-sm text-muted">{f.step}</span>}</span></span>
     </Link>)
 }
 function List({ kicker, title, pick, empty }: { kicker: string; title: string; pick: (f: FilmRow) => boolean; empty: ReactNode }) {
@@ -60,6 +61,9 @@ export function NewFilm() {
   return (<><Header kicker="Any niche" title="New video" /><Page>
     <div className={`${G} gap-5 max-w-xl lg:max-w-none`}>
       {!isConfigured(cfg) && <Connect />}
+      <div className="grid gap-2.5 lg:max-w-xl lg:grid-cols-2"><p className="m-0 font-semibold lg:col-span-2">What are you making?</p>
+        <div className="card p-3.5 grid gap-0.5" style={{ borderColor: 'var(--c-accent)' }} aria-current="true"><b>Story or documentary</b><span className="text-sm text-muted">Everything below</span></div>
+        <Link to="/rank" className="card p-3.5 grid gap-0.5 no-underline text-inherit active:translate-y-0.5"><b>Ranking Short</b><span className="text-sm text-muted">{loadRank().clips.length || loadRank().title ? 'Continue the one you started' : 'Your own clips, 5 to 1, with jokes and sounds'}</span></Link></div>
       <div className="lg:max-w-xl"><Segmented label="Where the topic comes from" value={d.from} onChange={(from) => set({ from })} options={[{ value: 'find', label: 'Find a topic' }, { value: 'mine', label: 'My idea' }, { value: 'script', label: 'My script' }]} /></div>
       {d.from === 'find' && err && <p role="alert" className="card m-0 p-3 text-error">{err}</p>}
       {d.from === 'find' ? <FindTopic format={d.format} onFormat={(format) => set({ format })} starting={busy} onStart={(t: TopicIdea, format, style) => void go({ ...EMPTY, ...FRESH, from: 'mine', channel: d.channel, minutes: d.minutes, idea: t.idea, truth: t.truth, format, style: style ?? 'auto' })} onPick={(t: TopicIdea, format, style) => { set({ ...FRESH, from: 'mine', idea: t.idea, truth: t.truth, format, style: style ?? 'auto' }); toTop() }} /> : <div className={`${G} gap-5 ${SIDE}`}><div className={`${G} gap-5 ${STICK}`}>
@@ -106,7 +110,7 @@ function CopyBox({ label, text }: { label: string; text: string }) {
 }
 function Working({ film, starting }: { film: Film; starting: boolean }) {
   const at = film.busyUntil && !starting ? new Date(film.busyUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''
-  const long = film.input?.format === 'long', t = film.stopping ? 'This takes up to a minute. What is already made is kept.' : at ? `The best writers are busy. Trying again at ${at}. If they are still busy after that, it stops and asks for your script.` : starting || film.state === 'queued' ? 'GitHub is starting. This takes up to a minute.' : film.stage === 'story' ? (film.input?.truth === 'true' ? 'Searching and checking facts takes about 3 to 6 minutes.' : 'Usually 5 to 15 minutes: it plans, writes, then a strict editor checks it.') : film.stage === 'board' ? (long ? 'Planning, voices and previews. A long video takes about 10 to 20 minutes.' : 'Planning, voices and previews. About 4 to 6 minutes.') : long ? 'Several machines are drawing it. About 15 to 30 minutes.' : 'Several machines are drawing it. About 3 to 8 minutes.'
+  const long = film.input?.format === 'long', t = film.stopping ? 'This takes up to a minute. What is already made is kept.' : at ? `The best writers are busy. Trying again at ${at}. If they are still busy after that, it stops and asks for your script.` : starting || film.state === 'queued' ? 'GitHub is starting. This takes up to a minute.' : film.stage === 'story' ? (film.input?.truth === 'true' ? 'Searching and checking facts takes about 3 to 6 minutes.' : 'Usually 5 to 15 minutes: it plans, writes, then a strict editor checks it.') : film.rank ? 'It cuts your clips, records the voice and edits everything. About 6 to 8 minutes.' : film.stage === 'board' ? (long ? 'Planning, voices and previews. A long video takes about 10 to 20 minutes.' : 'Planning, voices and previews. About 4 to 6 minutes.') : long ? 'Several machines are drawing it. About 15 to 30 minutes.' : 'Several machines are drawing it. About 3 to 8 minutes.'
   return (<section className={`card p-4 ${G} gap-2`} role="status"><p className="m-0 font-semibold flex items-center gap-2"><Loader2 size={18} className="animate-spin" aria-hidden />{starting ? 'Starting' : at ? 'Waiting for the best writer' : film.step ?? 'Waiting to start'}</p><p className="m-0 text-muted">{t} You can close the app.</p></section>)
 }
 function Verdict({ v }: { v: NonNullable<NonNullable<Film['story']>['verdict']> }) {
@@ -194,10 +198,10 @@ function DoneStep({ film, step }: { film: Film; step: (b: Record<string, unknown
     {e && <p role="alert" className="m-0 text-error">{e}</p>}
     <button type="button" className="btn accent w-full" onClick={() => void save('video')}><Download size={18} aria-hidden />Download the video{film.files?.video?.bytes ? ` (${Math.round(film.files.video.bytes / 1e6)} MB)` : ''}</button>
     {film.tookMinutes != null && <p className="m-0 text-sm text-muted">Made in {film.tookMinutes} minute{film.tookMinutes === 1 ? '' : 's'}.</p>}
-    <Redo film={film} step={step} />
-    <h2 className="text-xl m-0">Thumbnails</h2>
-    <p className="m-0 text-muted">Four different ideas. Pick the one you would stop for.</p>
-    <ul className={`m-0 p-0 list-none grid gap-3 ${tall ? (film.files?.thumb4 ? 'grid-cols-2' : 'grid-cols-3') : 'grid-cols-1 md:grid-cols-2'}`}>{(film.files?.thumb4 ? [1, 2, 3, 4] : [1, 2, 3]).map((n) => <li key={n} className="grid gap-2"><Pic path={`/films/${film.id}/img/thumb${n}.jpg?r=${film.rev}`} alt={`Thumbnail ${n}: ${p?.thumbs[n - 1]?.text ?? ''}`} tall={tall} /><button type="button" className="btn quiet !min-h-10" onClick={() => void save(`thumb${n}`)}><Download size={16} aria-hidden />Save</button></li>)}</ul></div>
+    {!film.rank && <Redo film={film} step={step} />}
+    <h2 className="text-xl m-0">{film.rank ? 'First frame' : 'Thumbnails'}</h2>
+    <p className="m-0 text-muted">{film.rank ? 'This is what people see before it plays.' : 'Four different ideas. Pick the one you would stop for.'}</p>
+    <ul className={`m-0 p-0 list-none grid gap-3 ${tall ? (film.files?.thumb4 ? 'grid-cols-2' : 'grid-cols-3') : 'grid-cols-1 md:grid-cols-2'}`}>{(film.rank ? [1] : film.files?.thumb4 ? [1, 2, 3, 4] : [1, 2, 3]).map((n) => <li key={n} className="grid gap-2"><Pic path={`/films/${film.id}/img/thumb${n}.jpg?r=${film.rev}`} alt={`Thumbnail ${n}: ${p?.thumbs[n - 1]?.text ?? ''}`} tall={tall} /><button type="button" className="btn quiet !min-h-10" onClick={() => void save(`thumb${n}`)}><Download size={16} aria-hidden />Save</button></li>)}</ul></div>
     <div className={`${G} gap-4`}>{words}</div>
   </section>)
 }
@@ -214,12 +218,12 @@ function Manage({ film, busy, starting, stop, step, remove }: { film: Film; busy
 }
 export function FilmPage() {
   const [params] = useSearchParams(); const id = params.get('id') ?? ''; const { film, error, step, stop, remove, busy, starting } = useFilm(id); const connected = isConfigured(useConfig())
-  const at = useMemo(() => (!film || !film.stage || film.stage === 'story' ? 0 : film.stage === 'board' ? 1 : film.state === 'done' ? 3 : 2), [film]); const [show, setShow] = useState(false); const [edit, setEdit] = useState(false); useEffect(() => { if (busy) setEdit(false) }, [busy])
-  return (<><Header kicker={film?.input ? `${STYLE_NAME[film.input.style]} · ${film.input.format === 'short' ? 'Short' : 'Long'}` : 'Video'} title={film?.title ?? 'Your video'} back="/" /><Page><div className={`${G} gap-5 max-w-2xl lg:max-w-none`}>
+  const mine = useMemo(() => fresh().find((f) => f.id === id), [id]), ranking = !!(film?.rank || mine?.rank); const at = useMemo(() => ranking ? (film?.state === 'done' ? 3 : 2) : (!film || !film.stage || film.stage === 'story' ? 0 : film.stage === 'board' ? 1 : film.state === 'done' ? 3 : 2), [film, ranking]); const [show, setShow] = useState(false); const [edit, setEdit] = useState(false); useEffect(() => { if (busy) setEdit(false) }, [busy])
+  return (<><Header kicker={film?.input ? `${film.rank ? 'Ranking' : STYLE_NAME[film.input.style]} · ${film.input.format === 'short' ? 'Short' : 'Long'}` : ranking ? 'Ranking Short' : 'Video'} title={film?.title || mine?.title || 'Your video'} back="/" /><Page><div className={`${G} gap-5 max-w-2xl lg:max-w-none`}>
     {!connected ? <Connect /> : <>
-      <ol className="m-0 p-0 list-none grid grid-cols-4 gap-1" aria-label="Steps">{['Script', 'Scenes', 'Making', 'Ready'].map((l, i) => <li key={l} aria-current={i === at ? 'step' : undefined} className="grid gap-1"><span aria-hidden className="h-1.5 rounded-full" style={{ background: i <= at ? 'var(--c-accent)' : 'var(--c-line)' }} /><span className={`text-sm ${i === at ? 'font-semibold' : 'text-muted'}`}>{l}</span></li>)}</ol>
+      <ol className="m-0 p-0 list-none grid grid-cols-4 gap-1" aria-label="Steps">{(ranking ? ['Style', 'Clips', 'Making', 'Ready'] : ['Script', 'Scenes', 'Making', 'Ready']).map((l, i) => <li key={l} aria-current={i === at ? 'step' : undefined} className="grid gap-1"><span aria-hidden className="h-1.5 rounded-full" style={{ background: i <= at ? 'var(--c-accent)' : 'var(--c-line)' }} /><span className={`text-sm ${i === at ? 'font-semibold' : 'text-muted'}`}>{l}</span></li>)}</ol>
       {error && <p role="alert" className="card m-0 p-3 text-error">{error}</p>}
-      {!film ? <SkeletonRows /> : busy ? <Working film={film} starting={starting} /> : film.state === 'failed' ? <ErrorState what="It stopped" why={film.message ?? 'Something went wrong.'} fix={film.waitingFor ? 'Your work is safe. Use the button below to try again.' : 'Start again with a clearer idea.'} /> : film.waitingFor === 'writer' ? <WriterWait film={film} step={step} busy={busy} /> : film.state === 'paused' && film.stage === 'story' ? <NeedScript film={film} step={step} busy={busy} /> : (film.state === 'waiting' || film.state === 'paused') && film.message ? <div className="grid gap-3 justify-items-start"><p className="m-0">{film.message}</p></div> : null}
+      {!film ? <SkeletonRows /> : busy ? <Working film={film} starting={starting} /> : film.state === 'failed' ? <ErrorState what="It stopped" why={film.message ?? 'Something went wrong.'} fix={film.rank ? 'Your clips and jokes are safe. Open it below, change what is needed, and make it again.' : film.waitingFor ? 'Your work is safe. Use the button below to try again.' : 'Start again with a clearer idea.'} /> : film.waitingFor === 'writer' ? <WriterWait film={film} step={step} busy={busy} /> : film.state === 'paused' && film.stage === 'story' ? <NeedScript film={film} step={step} busy={busy} /> : (film.state === 'waiting' || film.state === 'paused') && film.message ? <div className="grid gap-3 justify-items-start"><p className="m-0">{film.message}</p></div> : null}
       {film && <Manage film={film} busy={busy} starting={starting} stop={stop} step={step} remove={remove} />}
       {film && !busy && film.story && (film.waitingFor === 'script' || (film.state === 'failed' && film.stage === 'story')) && <ScriptStep film={film} step={step} busy={busy} />}
       {film && !busy && film.waitingFor === 'scenes' && <ScenesStep film={film} step={step} busy={busy} />}
@@ -227,7 +231,8 @@ export function FilmPage() {
       {film?.state === 'done' && !busy && (edit ? <ScenesStep film={film} step={step} busy={busy} /> : <DoneStep film={film} step={step} />)}
       {film?.story && film.waitingFor !== 'script' && <div className="flex gap-2 flex-wrap"><button type="button" className="btn quiet" onClick={() => setShow(!show)}>{show ? 'Hide the script' : 'Show the script'}</button></div>}
       {show && film?.story && <p className="card m-0 p-3 whitespace-pre-wrap">{film.story.text}</p>}
-      {film?.state === 'failed' && !film.waitingFor && <Link to={`/new?topic=${encodeURIComponent(film.input?.idea ?? '')}`} className="btn accent no-underline justify-self-start">Try again</Link>}
+      {film?.rank && !busy && (film.state === 'failed' || film.state === 'done' || film.state === 'paused') && <Link to={`/rank?id=${film.id}`} className={`btn no-underline justify-self-start ${film.state === 'done' ? '' : 'accent'}`}>{film.state === 'done' ? 'Change a joke, sound or clip' : 'Open it'}</Link>}
+      {film?.state === 'failed' && !film.rank && !film.waitingFor && <Link to={`/new?topic=${encodeURIComponent(film.input?.idea ?? '')}`} className="btn accent no-underline justify-self-start">Try again</Link>}
     </>}
   </div></Page></>)
 }

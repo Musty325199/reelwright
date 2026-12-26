@@ -3,6 +3,7 @@
 # With a scene list ("3,7" or "none") the voice is reused and only those scenes are drawn again. The work folder is film/web/project.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; SRC="$(cd "$1" && pwd)"; ONLY="${2:-}"; W="$HERE/web/project"; PY="${PYTHON:-python3}"
+if [ -f "$SRC/rank.json" ]; then exec bash "$HERE/rank.sh" "$SRC"; fi   # his own clips, ranked: another road from here
 mkdir -p "$W"; cp "$SRC/storyboard.json" "$SRC/script.json" "$W/"
 STYLE=$(node -p "JSON.parse(require('fs').readFileSync('$W/storyboard.json')).style"); FMT=$(node -p "JSON.parse(require('fs').readFileSync('$W/storyboard.json')).format")
 if [ "$FMT" = "16:9" ]; then export VW=1920 VH=1080; else export VW=1080 VH=1920; fi
