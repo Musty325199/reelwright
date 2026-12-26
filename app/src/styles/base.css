@@ -187,7 +187,6 @@ mark.anchor { background: var(--c-tape); color: var(--c-ink); padding: 0 3px; bo
 .shot-opt .shot-thumb { width: 64px; }
 .shot-opt:focus-visible { box-shadow: var(--sh-focus); }
 /* ranking Shorts */
-@font-face { font-family: "Poppins"; src: url("../assets/poppins.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 .rw-trim { position: relative; height: 0.625rem; border-radius: 99px; background: var(--c-line); }
 .rw-trim.big { height: 2.75rem; border-radius: 10px; touch-action: none; cursor: pointer; }
 .rw-trim u { position: absolute; top: 0; bottom: 0; border-radius: inherit; background: var(--c-tape); }
@@ -195,16 +194,16 @@ mark.anchor { background: var(--c-tape); color: var(--c-ink); padding: 0 3px; bo
 .rw-trim.big u::before { left: 0; } .rw-trim.big u::after { right: 0; }
 .rw-trim s { position: absolute; top: -4px; bottom: -4px; width: 5px; margin-left: -2px; border-radius: 3px; background: var(--c-accent); }
 .rw-trim b { position: absolute; top: -6px; bottom: -6px; width: 3px; margin-left: -1px; border-radius: 3px; background: var(--c-text); box-shadow: 0 0 0 1px var(--c-bg); }
-.rw-look { position: absolute; width: 4.5rem; height: 4.5rem; margin: -2.25rem; border: 4px solid #ff2020; border-radius: 50%; pointer-events: none; }
+.rw-look { position: absolute; width: 4.5rem; height: 4.5rem; margin: -2.25rem; border: 4px solid var(--v-ring); border-radius: 50%; pointer-events: none; }
 .rw-tpl { display: grid; gap: 0.4rem; padding: 0.35rem 0.35rem 0.55rem; border: 2px solid var(--c-line); border-radius: 14px; background: var(--c-surface); color: inherit; cursor: pointer; font: inherit; align-content: start; }
 .rw-tpl b { font-size: 0.875rem; line-height: 1.2; } .rw-tpl.on { border-color: var(--c-accent); } .rw-tpl.on b { color: var(--c-accent); }
-.rw-tpl .bg { position: relative; display: block; aspect-ratio: 9/16; border-radius: 9px; overflow: hidden; background: linear-gradient(160deg, #57677f, #8a6b55 55%, #3f3a35); }
-.rw-face { position: absolute; inset: 0; --u: 1cqw; container-type: inline-size; color: #fff; text-align: center; font-family: "Poppins", var(--f-body); font-weight: 700; line-height: 1.15; pointer-events: none; display: block; }
+.rw-tpl .bg { position: relative; display: block; aspect-ratio: 9/16; border-radius: 9px; overflow: hidden; background: linear-gradient(160deg, var(--v-sky), var(--v-sand) 55%, var(--v-earth)); }
+.rw-face { position: absolute; inset: 0; --u: 1cqw; container-type: inline-size; color: var(--v-white); text-align: center; font-family: var(--v-font), var(--f-body); font-weight: 700; line-height: 1.15; pointer-events: none; display: block; }
 .rw-face i, .rw-face em { font-style: normal; }
-.rw-face .ti { position: absolute; top: 10%; left: 4%; right: 13%; font-size: 7.2cqw; text-shadow: 0 0 2px #000, 0 1px 3px #000, 0 0 5px #000; } .rw-face .ti i { display: block; } .rw-face .ti em { color: #ffe600; } .rw-face .ti .s { color: #6ecdff; font-size: 5.6cqw; }
-.rw-face .nr { position: absolute; top: 19.5%; left: 0; right: 9%; display: flex; gap: 2.4cqw; justify-content: center; } .rw-face .nr b { width: 9cqw; height: 9cqw; border-radius: 50%; display: grid; place-items: center; font-size: 5cqw; } .rw-face .nr .on { outline: 0.9cqw solid #fff; transform: scale(1.18); }
-.rw-face .bn { position: absolute; top: 22%; left: 6%; width: 21cqw; height: 21cqw; border-radius: 5cqw; display: grid; place-items: center; font-size: 15cqw; text-shadow: 0 0 3px #000, 0 0 4px #000; }
-.rw-face .li { position: absolute; top: 55%; left: 8%; display: grid; gap: 1.4cqw; text-align: left; font-size: 6cqw; text-shadow: 0 0 2px #000, 0 0 3px #000; } .rw-face .li em { color: #fff; font-size: 4.6cqw; }
-.rw-face .jk { position: absolute; top: 64%; left: 5%; right: 14%; font-size: 8cqw; text-shadow: 0 0 2px #000, 0 1px 4px #000, 0 0 6px #000; } .rw-face .jk.list { top: 42%; }
+.rw-face .ti { position: absolute; top: 10%; left: 4%; right: 13%; font-size: 7.2cqw; text-shadow: 0 0 2px var(--v-black), 0 1px 3px var(--v-black), 0 0 5px var(--v-black); } .rw-face .ti i { display: block; } .rw-face .ti em { color: var(--v-title); } .rw-face .ti .s { color: var(--v-sub); font-size: 5.6cqw; }
+.rw-face .nr { position: absolute; top: 19.5%; left: 0; right: 9%; display: flex; gap: 2.4cqw; justify-content: center; } .rw-face .nr b { width: 9cqw; height: 9cqw; border-radius: 50%; display: grid; place-items: center; font-size: 5cqw; } .rw-face .nr .on { outline: 0.9cqw solid var(--v-white); transform: scale(1.18); }
+.rw-face .bn { position: absolute; top: 22%; left: 6%; width: 21cqw; height: 21cqw; border-radius: 5cqw; display: grid; place-items: center; font-size: 15cqw; text-shadow: 0 0 3px var(--v-black), 0 0 4px var(--v-black); }
+.rw-face .li { position: absolute; top: 55%; left: 8%; display: grid; gap: 1.4cqw; text-align: left; font-size: 6cqw; text-shadow: 0 0 2px var(--v-black), 0 0 3px var(--v-black); } .rw-face .li em { color: var(--v-white); font-size: 4.6cqw; }
+.rw-face .jk { position: absolute; top: 64%; left: 5%; right: 14%; font-size: 8cqw; text-shadow: 0 0 2px var(--v-black), 0 1px 4px var(--v-black), 0 0 6px var(--v-black); } .rw-face .jk.list { top: 42%; }
 .rw-face.big { border-radius: inherit; }
 .rw-part { flex: none; min-width: 3rem; height: 2.75rem; padding: 0 0.9rem; border-radius: 99px; border: 2px solid var(--c-line); background: var(--c-surface); color: inherit; font: 700 1rem var(--f-body); cursor: pointer; } .rw-part.on { background: var(--c-accent); color: var(--c-on-accent); border-color: var(--c-accent); }

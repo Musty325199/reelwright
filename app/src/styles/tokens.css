@@ -61,3 +61,24 @@
     --c-focus: #8AB4FF;
   }
 }
+/* what is drawn on a ranking Short: the same in light and dark, because it is a picture of the video */
+@font-face { font-family: "Poppins"; src: url("../assets/poppins.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+:root {
+  --v-font: "Poppins";
+  --v-n1: #FF3C3C;
+  --v-n2: #5096FF;
+  --v-n3: #FFE100;
+  --v-n4: #EBEBEB;
+  --v-n5: #FF8C28;
+  --v-off: #24262E;
+  --v-white: #FFFFFF;
+  --v-black: #000000;
+  --v-ink: #111111;
+  --v-title: #FFE600;
+  --v-sub: #6ECDFF;
+  --v-ring: #FF2020;
+  --v-funny: #FF5A5A;
+  --v-sky: #57677F;
+  --v-sand: #8A6B55;
+  --v-earth: #3F3A35;
+}

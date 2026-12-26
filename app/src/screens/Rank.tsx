@@ -14,7 +14,7 @@ import { clearRank, clipSheet, clipSrc, fromInput, guess, keepFile, loadRank, NE
 import { toTop } from '../lib/scroll'
 import { Connect } from './Phone'
 
-const G = 'grid grid-cols-[minmax(0,1fr)]', COL: Record<number, string> = { 1: '#FF3C3C', 2: '#5096FF', 3: '#FFE100', 4: '#EBEBEB', 5: '#FF8C28' }, STEPS = ['Style', 'Clips', 'Jokes', 'Check']
+const G = 'grid grid-cols-[minmax(0,1fr)]', COL: Record<number, string> = { 1: 'var(--v-n1)', 2: 'var(--v-n2)', 3: 'var(--v-n3)', 4: 'var(--v-n4)', 5: 'var(--v-n5)' }, STEPS = ['Style', 'Clips', 'Jokes', 'Check']
 const FEEL: Record<SoundFeel, string> = { fail: 'When it goes wrong', shock: 'When somebody is silly', awkward: 'Awkward', laugh: 'Laughing', win: 'A win', lead: 'Before number 1' }
 const lines = (t: string): [string, string, string] => { const w = t.trim().split(/\s+/), i = Math.max(0, w.findIndex((x) => x.length > 2 && x === x.toUpperCase() && /[A-Z]/.test(x))), k = w.some((x) => x.length > 2 && x === x.toUpperCase() && /[A-Z]/.test(x)) ? i : Math.min(1, w.length - 1); return [w.slice(0, k).join(' '), w[k] ?? '', w.slice(k + 1).join(' ')] }
 
@@ -22,7 +22,7 @@ const lines = (t: string): [string, string, string] => { const w = t.trim().spli
 function Face({ t, title, count, rank, joke, big }: { t: RankTemplate; title: string; count: number; rank?: number; joke?: string; big?: boolean }) {
   const [a, b, c] = lines(title || 'Ranking FUNNIEST Cat Moments'), now = rank ?? 3, N = Array.from({ length: count }, (_, i) => count - i)
   return (<span className={`rw-face ${big ? 'big' : ''}`} aria-hidden><span className="ti"><i>{a} <em>{b}</em></i><i className="s">{c}</i></span>
-    {t === 'talk' && <span className="nr">{N.map((n) => <b key={n} className={n === now ? 'on' : ''} style={{ background: n >= now ? COL[n] : '#24262e', color: n >= now && n > 2 ? '#111' : '#fff' }}>{n === 1 && now !== 1 ? '?' : n}</b>)}</span>}
+    {t === 'talk' && <span className="nr">{N.map((n) => <b key={n} className={n === now ? 'on' : ''} style={{ background: n >= now ? COL[n] : 'var(--v-off)', color: n >= now && n > 2 ? 'var(--v-ink)' : 'var(--v-white)' }}>{n === 1 && now !== 1 ? '?' : n}</b>)}</span>}
     {t === 'number' && <span className="bn" style={{ background: COL[now] }}>{now}</span>}
     {t === 'list' && <span className="li">{[...N].reverse().map((n) => <i key={n} style={{ color: COL[n] }}>{n}. <em>{n === 1 && now !== 1 ? '???' : n >= now ? '•••' : ''}</em></i>)}</span>}
     {joke !== undefined && <span className={`jk ${t}`}>{joke}</span>}</span>)
@@ -30,7 +30,7 @@ function Face({ t, title, count, rank, joke, big }: { t: RankTemplate; title: st
 function ClipRow({ c, rank, open }: { c: Clip; rank: number; open: () => void }) {
   const drag = useDragControls()
   return (<Reorder.Item value={c} dragListener={false} dragControls={drag} className="card p-2 grid grid-cols-[2.4rem_3.6rem_minmax(0,1fr)_2.75rem] gap-2.5 items-center list-none select-none">
-    <span className="grid place-items-center w-9 h-9 rounded-full font-display font-bold text-lg text-[#16140F]" style={{ background: COL[rank] }}>{rank}</span>
+    <span className="grid place-items-center w-9 h-9 rounded-full font-display font-bold text-lg text-[var(--c-ink)]" style={{ background: COL[rank] }}>{rank}</span>
     <button type="button" className="p-0 border-0 bg-transparent cursor-pointer" onClick={open} aria-label={`Open clip ${rank}`}>{c.poster ? <img src={c.poster} alt="" className="block w-14 h-[4.6rem] object-cover rounded-[8px]" /> : <span className="grid place-items-center w-14 h-[4.6rem] rounded-[8px] bg-surface2">{c.busy ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <Play size={18} aria-hidden />}</span>}</button>
     <button type="button" className="p-0 border-0 bg-transparent text-left text-inherit cursor-pointer grid gap-1.5 min-w-0" onClick={open}><span className="font-semibold truncate">{c.name}</span><TrimBar c={c} /><span className="text-sm">{c.error ? <span className="text-error">{c.error}</span> : c.busy ? <span className="text-muted">Uploading...</span> : c.set ? <span className="text-muted">Funny moment {c.moment.toFixed(1)}s</span> : <Chip tone="warn">Tap the funny moment</Chip>}</span></button>
     <span className="grid place-items-center h-14 touch-none cursor-grab text-muted" onPointerDown={(e) => drag.start(e)} role="img" aria-label="Drag to change the order"><GripVertical size={22} /></span>
