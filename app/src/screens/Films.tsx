@@ -2,7 +2,7 @@ import { toTop } from '../lib/scroll'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, Copy, Download, Loader2, Play, Square, Trash2, Volume2 } from 'lucide-react'
-import { FILM_ROLES, checkFilmInput, speakerOf, type Captions, type Drawn, type FilmInput, type MusicPick, type TopicIdea, type Upload } from '@core'
+import { FILM_ROLES, checkFilmInput, picturesIn, scriptIn, spokenOnly, writerPrompt, speakerOf, type Captions, type Drawn, type FilmInput, type MusicPick, type TopicIdea, type Upload } from '@core'
 import { Header, Page } from '../components/Shell'
 import { EmptyState, ErrorState, SkeletonRows } from '../components/States'
 import { Chip, Disclosure } from '../components/Facts'
@@ -46,7 +46,7 @@ const EMPTY: Draft = { from: 'find', voices: false, idea: '', format: 'short', m
 const FRESH: Partial<Draft> = { style: 'auto', drawn: 'auto', truth: 'auto', voice: 'auto', captions: undefined, music: undefined, role: 'auto', skin: 'auto', voices: false, recording: undefined }
 /** names in front of a line, like MAYA: ... */
 const namesIn = (t: string) => [...new Set(t.split(/\n+/).map((l) => speakerOf(l)?.name.toUpperCase()).filter((n): n is string => !!n && !/^(NARRATOR|N|VOICE ?OVER|VO)$/.test(n)))]
-const wordCount = (t: string) => t.split(/\n+/).map((l) => speakerOf(l)?.text ?? l).join(' ').trim().split(/\s+/).filter(Boolean).length
+const wordCount = (t: string) => spokenOnly(scriptIn(t)).split(/\n+/).map((l) => speakerOf(l)?.text ?? l).join(' ').trim().split(/\s+/).filter(Boolean).length
 const STYLES: { value: FilmInput['style']; label: string; sub: string }[] = [{ value: 'stick', label: 'Stickman', sub: 'Drawn 2D people in four styles. Fastest.' }, { value: 'blocky', label: 'Blocky 3D', sub: '3D characters and sets. Slowest to make.' }, { value: 'real', label: 'Real images', sub: 'Free stock photos and clips with depth and film look.' }, { value: 'body', label: 'Inside the body', sub: '3D organs, blood and nerves. Your phone or laptop makes the video.' }]
 /** laptop: the work on the left, the choices and the main button beside it; on a phone the same things in one column */
 const SIDE = 'lg:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] lg:gap-x-8 lg:items-start', STICK = 'lg:sticky lg:top-24', isWide = () => typeof matchMedia === 'function' && matchMedia('(min-width: 1024px)').matches
@@ -64,8 +64,9 @@ export function NewFilm() {
       {d.from === 'find' && err && <p role="alert" className="card m-0 p-3 text-error">{err}</p>}
       {d.from === 'find' ? <FindTopic format={d.format} onFormat={(format) => set({ format })} starting={busy} onStart={(t: TopicIdea, format, style) => void go({ ...EMPTY, ...FRESH, from: 'mine', channel: d.channel, minutes: d.minutes, idea: t.idea, truth: t.truth, format, style: style ?? 'auto' })} onPick={(t: TopicIdea, format, style) => { set({ ...FRESH, from: 'mine', idea: t.idea, truth: t.truth, format, style: style ?? 'auto' }); toTop() }} /> : <div className={`${G} gap-5 ${SIDE}`}><div className={`${G} gap-5 ${STICK}`}>
       {d.from === 'script' ? <>
-      <TextArea label="Your script" value={d.lines} onChange={(lines) => set({ lines, ...(wordCount(lines) > 0 ? { format: wordCount(lines) > 190 ? 'long' : 'short' } : {}) })} rows={12} placeholder={'Every day in the park, this old man gave his lunch away.\nVictor laughed at him.\nOne year later, Victor had nothing left.'} hint={d.lines.trim() ? `${wordCount(d.lines)} words, about ${time(Math.round(wordCount(d.lines) / 2.75))}. It is used word for word. No AI rewrites it.` : 'Paste it here. One voice reads it all, word for word. Put a name in a line and that person appears in the picture.'} />
+      <TextArea label="Your script" value={d.lines} onChange={(lines) => set({ lines, ...(wordCount(lines) > 0 ? { format: wordCount(lines) > 190 ? 'long' : 'short', ...(picturesIn(lines) > 5 && wordCount(lines) > 190 ? { style: 'real' } : {}) } : {}) })} rows={12} placeholder={'Every day in the park, this old man gave his lunch away.\nVictor laughed at him.\nOne year later, Victor had nothing left.'} hint={d.lines.trim() ? `${wordCount(d.lines)} words, about ${time(Math.round(wordCount(d.lines) / 2.75))}.${picturesIn(d.lines) ? ` ${picturesIn(d.lines)} pictures are written in it.` : ''} It is used word for word. No AI rewrites it.` : 'Paste it here. One voice reads it all, word for word. Put a name in a line and that person appears in the picture.'} />
       {namesIn(d.lines).length > 0 && <Toggle label="A separate voice for each name" hint={`Off: one voice reads everything and the names in front (${namesIn(d.lines).slice(0, 3).join(', ')}) are not said.`} checked={d.voices} onChange={(voices) => set({ voices })} />}
+      <WriterPrompt channel={d.channel} />
       </> : <TextArea label="What is the video about?" value={d.idea} onChange={(idea) => set({ idea })} rows={3} placeholder="A night guard notices one painting changes every morning" hint="One or two sentences. Specific beats general." />}
       <RadioCards label="Length" value={d.format} onChange={(format) => set({ format })} options={[{ value: 'short', label: 'Short', sub: '9:16 · 35-55s' }, { value: 'long', label: 'Long video', sub: '16:9 · 3-12 min' }]} />
       {d.format === 'long' && d.from === 'mine' && <Picker label="How long?" value={d.minutes} onChange={(minutes) => set({ minutes })} options={['3', '4', '5', '6', '8', '10', '12'].map((m) => ({ value: m, label: `About ${m} minutes` }))} />}
@@ -92,6 +93,13 @@ export function NewFilm() {
     </div></Page></>)
 }
 
+/** Free Claude or ChatGPT writes better than the free models in here, so it gets a prompt that also asks for every picture. */
+function WriterPrompt({ topic = '', channel }: { topic?: string; channel?: string }) {
+  const [t, setT] = useState(topic), [min, setMin] = useState('8'), [ok, setOk] = useState(false)
+  return (<Disclosure label="Get a script from Claude or ChatGPT" hint="For long videos with real pictures. Free."><div className={`${G} gap-3 pt-3`}><p className="m-0">Copy this prompt into Claude or ChatGPT. It checks the facts, writes the script and chooses every picture. Then paste its whole answer above.</p>
+    <TextArea label="Topic" value={t} onChange={setT} rows={2} placeholder="How FTX lost 8 billion dollars" /><Picker label="How long?" value={min} onChange={setMin} options={['5', '6', '8', '10', '12'].map((m) => ({ value: m, label: `About ${m} minutes` }))} />
+    <button type="button" className="btn w-full" disabled={t.trim().length < 4} onClick={() => { void navigator.clipboard.writeText(writerPrompt({ topic: t, minutes: Number(min), channel })).then(() => { setOk(true); setTimeout(() => setOk(false), 2000) }) }}>{ok ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}{ok ? 'Copied' : 'Copy the prompt'}</button></div></Disclosure>)
+}
 function CopyBox({ label, text }: { label: string; text: string }) {
   const [ok, setOk] = useState(false); if (!text) return null
   return (<section className={`card p-3 ${G} gap-2`} aria-label={label}><div className="flex items-center justify-between gap-2"><h3 className="m-0 text-base">{label}</h3><button type="button" className="btn quiet !min-h-10" onClick={() => { void navigator.clipboard.writeText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1600) }) }}>{ok ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}{ok ? 'Copied' : 'Copy'}</button></div><p className="m-0 whitespace-pre-wrap break-words text-sm">{text}</p></section>)
@@ -117,7 +125,7 @@ function PasteOwn({ step, busy, main }: { step: (b: Record<string, unknown>) => 
 }
 /** The script could not be written, so it asks for his. */
 function NeedScript({ film, step, busy }: { film: Film; step: (b: Record<string, unknown>) => Promise<boolean>; busy: boolean }) {
-  return (<section className={`card p-4 ${G} gap-3`} role="status"><p className="m-0 font-semibold">This video needs a script</p><p className="m-0">{film.message}</p><div className="flex gap-2 flex-wrap"><PasteOwn step={step} busy={busy} main /></div></section>)
+  return (<section className={`card p-4 ${G} gap-3`} role="status"><p className="m-0 font-semibold">This video needs a script</p><p className="m-0">{film.message}</p><div className="flex gap-2 flex-wrap"><PasteOwn step={step} busy={busy} main /></div>{film.input?.format === 'long' && <WriterPrompt topic={film.input?.idea} channel={film.input?.channel} />}</section>)
 }
 /** Parked until the best writers are free. Nothing to do, but he can try now or bring his own script. */
 function WriterWait({ film, step, busy }: { film: Film; step: (b: Record<string, unknown>) => Promise<boolean>; busy: boolean }) {
@@ -127,11 +135,11 @@ function WriterWait({ film, step, busy }: { film: Film; step: (b: Record<string,
 function ScriptStep({ film, step, busy }: { film: Film; step: (b: Record<string, unknown>) => Promise<boolean>; busy: boolean }) {
   const [own, setOwn] = useState<Upload | undefined>(film.input?.recording); const [style, setStyle] = useState<FilmInput['style']>(film.input?.style ?? 'stick'); const [drawn, setDrawn] = useState<Drawn>(film.input?.drawn ?? 'classic'); const [voice, setVoice] = useState(film.input?.voice ?? 'am_michael'); const { look, fields } = useLook(film); const rec = film.picks
   const s = film.story!; const [text, setText] = useState(s.text); const [note, setNote] = useState(''); useEffect(() => setText(s.text), [s.hash]) // eslint-disable-line react-hooks/exhaustive-deps
-  const lines = text.split('\n').filter((l) => l.trim()).length, words = text.replace(/^[A-Za-z0-9 ]+:/gm, '').trim().split(/\s+/).filter(Boolean).length, edited = text.trim() !== s.text
+  const said = spokenOnly(text), pics = picturesIn(text), lines = said.split('\n').filter((l) => l.trim()).length, words = said.replace(/^[A-Za-z0-9 ]+:/gm, '').trim().split(/\s+/).filter(Boolean).length, edited = text.trim() !== s.text
   return (<section className={`${G} gap-4 ${SIDE} lg:grid-rows-[auto_1fr]`} aria-label="Script"><div className={`${G} gap-4`}>
     {s.verdict && <Verdict v={s.verdict} />}
     {(s.unsourced.length > 0 || s.problems.length > 0) && <div className={`card p-3 ${G} gap-1`} role="note"><p className="m-0 font-semibold">Look at this before you approve</p>{s.unsourced.map((u) => <p key={`${u.line}${u.number}`} className="m-0 text-sm">Line {u.line + 1}: the number {u.number} was not found in any source.</p>)}{s.problems.map((p) => <p key={p} className="m-0 text-sm">{p}</p>)}</div>}
-    <TextArea label="Script" value={text} onChange={setText} rows={Math.min(24, Math.max(12, lines + 6))} hint={`${words} words, about ${time(Math.round(words / 2.75 + lines * 0.12))}. Edit any line.${/^[A-Z0-9 ]+:/m.test(text) ? ' The name before the colon is who says it.' : ' One voice reads it all.'}`} /></div>
+    <TextArea label="Script" value={text} onChange={setText} rows={Math.min(24, Math.max(12, lines + 6))} hint={`${words} words, about ${time(Math.round(words / 2.75 + lines * 0.12))}. Edit any line.${/^[A-Z0-9 ]+:/m.test(text) ? ' The name before the colon is who says it.' : ' One voice reads it all.'}${pics ? ` The ${pics} lines in [brackets] are the pictures. They are not read out.` : ''}`} /></div>
     <div className={`${G} gap-4 lg:row-span-2 lg:col-start-2 lg:row-start-1`}><OwnVoice value={own} onChange={setOwn} hint="Read this script out loud. Pauses and small slips are fine: it finds every word and cuts the scenes and captions to your voice." />
     <section className={`${G} gap-4`} aria-label="Look and sound"><div><h2 className="text-xl m-0">Look and sound</h2>{rec?.why && <p className="m-0 text-muted">{rec.why}</p>}</div>
       <RadioCards label="Look" cols={1} value={style} onChange={setStyle} options={STYLES.map((o) => (o.value === rec?.style ? { ...o, label: `${o.label} (recommended)` } : o))} />
@@ -170,7 +178,7 @@ function ScenesStep({ film, step, busy }: { film: Film; step: (b: Record<string,
     <Sheet open={open != null} onOpenChange={(o) => !o && setOpen(null)} title={`Scene ${(open ?? 0) + 1}`}>{open != null && S[open] && <div className={`${G} gap-4`}>
       <div className={tall ? 'w-40 mx-auto' : ''}><Pic path={`/films/${film.id}/img/s${open}.jpg?r=${film.boardRev ?? 0}`} alt={S[open].what} tall={tall} /></div><p className="m-0">{S[open].text}</p>
       {real && <button type="button" className="btn quiet" onClick={() => { setFix({ ...fix, [open]: '' }); setOpen(null) }}>Try another picture</button>}
-      <TextArea label="What should it show?" rows={3} value={draft} onChange={setDraft} placeholder={real ? 'An old factory at night' : body ? 'Go closer and show the clot forming' : 'She drops the letter and steps back, scared'} />
+      <TextArea label="What should it show?" rows={3} value={draft} onChange={setDraft} placeholder={real ? 'A courthouse in Canada, or [number: $26 MILLION | frozen by a bank]' : body ? 'Go closer and show the clot forming' : 'She drops the letter and steps back, scared'} />
       <div className="flex gap-2 flex-wrap"><button type="button" className="btn accent" disabled={!draft.trim()} onClick={() => { setFix({ ...fix, [open]: draft.trim() }); setOpen(null) }}>Add this change</button>{open in fix && <button type="button" className="btn quiet" onClick={() => { const x = { ...fix }; delete x[open]; setFix(x); setOpen(null) }}>Keep it as it is</button>}</div></div>}</Sheet>
   </section>)
 }

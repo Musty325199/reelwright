@@ -14,6 +14,8 @@ type Mood = (typeof MUSIC_MOODS)[number]
 export const VOICE_NOTES: Record<string, string> = { am_michael: 'US man, steady storyteller', am_fenrir: 'US man, intense', am_puck: 'US man, lively and light', am_echo: 'US man, plain and calm', am_onyx: 'US man, deep and dark', bm_george: 'British man, documentary', bm_fable: 'British man, storybook', bm_lewis: 'British man, grave', af_heart: 'US woman, warm', af_bella: 'US woman, bold', af_nicole: 'US woman, soft whisper', af_sarah: 'US woman, clear explainer', af_aoede: 'US woman, bright', bf_emma: 'British woman, elegant', bf_isabella: 'British woman, serious' }
 const CAP_NOTES = 'pop = bold white with one bright word (all-round Shorts), box = bright box behind the spoken word (facts, news), clean = calm small text (serious long videos), fill = words fill with colour (songs, lists), one = one huge word at a time (very fast hooks), comic = funny, type = typewriter paper (crime files, letters), glow = neon (night, tech, horror), marker = marker stroke (tips, school), plate = dark plate (busy photos)'
 const cut = (n: number, k: string) => { let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % n }
+/** Long real-picture videos have their own score, written for the story's moods (no song from the shelf fits a whole documentary), and one caption look, so a channel is recognised. */
+const ownScore = <T extends { style: FilmStyle; music?: MusicPick; captions?: Captions }>(p: T, format: string): T => (p.style === 'real' && format === 'long' ? { ...p, music: { track: 'auto', level: 'normal' }, captions: { style: 'box', color: 'red', place: 'low', size: 'normal' } } : p)
 /** Same mood, different video, different track: the idea itself decides which one, so a channel does not repeat one song. */
 export const trackFor = (mood: Mood, seed: string): string => { const L = MUSIC.filter((m) => m.mood === mood); return L[cut(L.length, seed)]?.id ?? 'auto' }
 /** Captions carry several colours by default. Only the neon design keeps one, and it follows the mood, so videos never all come out in the same colour. */
@@ -50,6 +52,7 @@ why: one short plain sentence, under 20 words, saying why this look, voice and m
     const mood = one<Mood>(r.music, MUSIC_MOODS, MUSIC.find((m) => m.id === rule.music.track)?.mood ?? 'mystery'), capStyle = one(r.captions, FILM_CAPTIONS.filter((c) => c !== 'none' && c !== 'auto'), rule.captions.style)
     p = { truth: one(r.truth, ['true', 'story', 'advice'] as const, rule.truth), style: one<FilmStyle>(r.style, FILM_STYLES, rule.style), drawn: one<Drawn>(r.drawn, DRAWN, rule.drawn), voice: one<string>(r.voice, NARRATORS, rule.voice), captions: { ...rule.captions, style: capStyle, color: hueFor(capStyle, mood) }, music: { track: trackFor(mood, input.idea), level: 'normal' }, why: String(r.why ?? '').replace(/[a-z]{2}_[a-z]+/g, 'this voice').replace(/\s+/g, ' ').trim().slice(0, 160) }
   } catch { /* the rules stand */ }
+  p = ownScore({ ...p, style: open.includes('style') ? p.style : input.style }, input.format)
   const got = Object.fromEntries(open.map((f) => [f, p[f]])) as Partial<Pick<FilmInput, AutoField>>; const { auto: _, ...rest } = input
   return { input: { ...rest, ...got }, picks: p }
 }

@@ -7,6 +7,7 @@ mkdir -p "$W"; cp "$SRC/storyboard.json" "$SRC/script.json" "$W/"
 STYLE=$(node -p "JSON.parse(require('fs').readFileSync('$W/storyboard.json')).style"); FMT=$(node -p "JSON.parse(require('fs').readFileSync('$W/storyboard.json')).format")
 if [ "$FMT" = "16:9" ]; then export VW=1920 VH=1080; else export VW=1080 VH=1920; fi
 if [ "$STYLE" = blocky ] || [ "$STYLE" = body ]; then export SOFTWARE_GL=1; . "$HERE/ci/gl.sh"; fi
+if [ "$STYLE" = real ]; then $PY "$HERE/py/assets.py" "$W" --check; fi   # before the voice, so a dead key costs nothing
 if [ ! -f "$W/vo.wav" ] || [ ! -f "$W/lines.json" ] || [ -z "$ONLY" ]; then
   OWN=$(node -p "JSON.parse(require('fs').readFileSync('$W/script.json')).own||''")
   if [ -n "$OWN" ]; then curl -fsSL --retry 4 -o "$W/own.bin" "$OWN" || { echo "Error: Your recording is no longer stored. Upload it again."; exit 3; }; $PY "$HERE/py/own.py" fit "$W"; else $PY "$HERE/py/voice.py" "$W" ${VOICE_MODE:-all}; fi

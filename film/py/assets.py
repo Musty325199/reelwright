@@ -2,20 +2,33 @@
 # Sources: Pixabay (key in PIXABAY_API_KEY, photos + clips) and Wikimedia Commons (public domain / CC only). Writes a/<scene>/…, assets.json, credits.txt
 import sys,json,os,re,time,subprocess,io,html,urllib.request,urllib.parse,numpy as np,cv2
 P=sys.argv[1]; J=json.load(open(P+'/storyboard.json')); MD=os.environ.get('FILM_MODELS',os.path.expanduser('~/film-models')); KEY=os.environ.get('PIXABAY_API_KEY') or os.environ.get('PIXABAY_KEY'); UA={'User-Agent':'Reelwright/1.0 (https://github.com/Musty325199/reelwright)'}
-WIDE=J.get('format')=='16:9'; FPS=30; STOP=set('a an the of in on at and or to with for from old real photo picture image'.split())
+WIDE=J.get('format')=='16:9'; DOCU=WIDE; FPS=30; STOP=set('a an the of in on at and or to with for from old real photo picture image'.split())
 def get(u,big=False):
     for k in range(4):
         try:
             with urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=60) as r: return r.read()
         except urllib.error.HTTPError as e:
-            if e.code in(429,503) and k<2: time.sleep(3+3*k); continue
+            if e.code in(429,503) and k<3: time.sleep(min(65,float(e.headers.get('X-RateLimit-Reset') or e.headers.get('Retry-After') or 3+6*k))+1); continue
             raise
+def key_check():
+    """Asked before anything else: with a refused key every search comes back empty and the film would be made of leftovers."""
+    if not KEY: return 'The studio has no Pixabay key, so it cannot find pictures.'
+    try: get(f'https://pixabay.com/api/?key={KEY}&q=court&per_page=3'); return ''
+    except urllib.error.HTTPError as e:
+        t=e.read().decode('utf8','replace')[:160]; print('pixabay said',e.code,t.replace(KEY,'***')); return 'Pixabay refuses the picture key of the studio.' if e.code in(400,401,403) and 'key' in t.lower() else ''
+    except Exception as x: print('pixabay',type(x).__name__); return ''
+if '--check' in sys.argv:
+    why=key_check()
+    if why: print(f'Error: {why} Get your key at pixabay.com/api/docs and save it in GitHub as PIXABAY_API_KEY, then approve again.'); sys.exit(4)
+    print('pictures: Pixabay answers'); sys.exit(0)
+SAID={}
 toks=lambda s:{w.rstrip('s') for w in re.findall(r'[a-z0-9]{3,}',s.lower()) if w not in STOP}
 def score(q,text): a,b=toks(q),toks(text); return len(a&b)/max(1,len(a))
 def pixabay(q,kind):
     if not KEY: return []
+    if (q,kind) in SAID: return [dict(c) for c in SAID[q,kind]]
     e='videos/' if kind=='clip' else ''; o='' if kind=='clip' else f"&image_type=photo&orientation={'horizontal' if WIDE else 'all'}&min_height=900"
-    try: d=json.loads(get(f"https://pixabay.com/api/{e}?key={KEY}&q={urllib.parse.quote(q[:100])}&per_page=12&safesearch=true{o}"))
+    try: d=json.loads(get(f"https://pixabay.com/api/{e}?key={KEY}&q={urllib.parse.quote(q[:100])}&per_page=20&safesearch=true{o}"))
     except Exception as x: print('pixabay',type(x).__name__,getattr(x,'code','')); return []
     R=[]
     for i,h in enumerate(d.get('hits',[])):
@@ -23,7 +36,8 @@ def pixabay(q,kind):
             v=h['videos']; f=next((v[k] for k in('medium','small','large') if v.get(k,{}).get('url')),None)
             if f and h.get('duration',0)>=2: R.append(dict(kind='clip',url=f['url'],text=h['tags'],dur=h['duration'],th=f.get('thumbnail'),credit=f"Pixabay / {h['user']}",page=h['pageURL'],s=score(q,h['tags'])+.25-i*.02))
         else: R.append(dict(kind='photo',url=h['largeImageURL'],th=h.get('webformatURL'),text=h['tags'],credit=f"Pixabay / {h['user']}",page=h['pageURL'],s=score(q,h['tags'])+.2-i*.02))
-    return R
+    for c in R: c['m']=score(q,c['text'])
+    SAID[q,kind]=R; return [dict(c) for c in R]
 NOTPHOTO=re.compile(r'\b(emoji|emoticon|smiley|icon|vector|clipart|cartoon|illustration|3d|render|graphic|symbol|wallpaper|ai generated|ux|ui|wireframe|infographic|template)\b',re.I)
 def commons(q):
     u='https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=12&gsrsearch='+urllib.parse.quote(q+' filetype:bitmap')+'&prop=imageinfo&iiprop=url|size|extmetadata|mime&iiurlwidth=1600'
@@ -32,10 +46,10 @@ def commons(q):
     R=[]
     for h in sorted(d.values(),key=lambda h:h.get('index',99)):
         i=h['imageinfo'][0]; m=i.get('extmetadata',{}); g=lambda k:html.unescape(re.sub(r'<[^>]+>','',str(m.get(k,{}).get('value','')))).strip(); lic=g('LicenseShortName')
-        if not re.match(r'(public domain|pd|cc0|cc by( |-sa)|cc-by)',lic.lower()) or 'nc' in lic.lower().split('-') or min(i['width'],i['height'])<700 or i['mime'] not in('image/jpeg','image/png') or i['width']/i['height']>2.6: continue
+        if not re.match(r'(public domain|pd|cc0|cc by( |-sa)|cc-by)',lic.lower()) or 'nc' in lic.lower().split('-') or min(i['width'],i['height'])<700 or i['mime'] not in('image/jpeg','image/png') or i['width']/i['height']>2.6 or (DOCU and i['width']/i['height']<1.2): continue
         t=h['title'][5:]; 
-        if re.search(r'\b(map|diagram|logo|chart|flag|coat of arms|signature|page|scan|book|pdf|portrait|newspaper|poster)\b',t.lower()): continue
-        R.append(dict(kind='photo',url=i.get('thumburl') or i['url'],th=re.sub(r'/\d+px-','/330px-',i.get('thumburl') or '') or None,text=t+' '+g('ImageDescription')[:200],credit=f"{g('Artist')[:60] or 'Unknown'}, {lic}, Wikimedia Commons",page=i['descriptionurl'],s=score(q,t+' '+g('ImageDescription')[:200])-h.get('index',9)*.02))
+        if re.search(r'\b(map|diagram|logo|chart|flag|coat of arms|signature|page|scan|book|pdf|portrait|newspaper|poster|screenshot|software|interface|template|certificate|invoice|manuscript|drawing|painting|engraving|lithograph|postcard|stamp|icon|qr|barcode|exe|ui)\b',re.sub(r'[_.-]',' ',t.lower())): continue
+        R.append(dict(kind='photo',url=i.get('thumburl') or i['url'],th=re.sub(r'/\d+px-','/330px-',i.get('thumburl') or '') or None,text=t+' '+g('ImageDescription')[:200],credit=f"{g('Artist')[:60] or 'Unknown'}, {lic}, Wikimedia Commons",page=i['descriptionurl'],m=score(q,t+' '+g('ImageDescription')[:200]),s=score(q,t+' '+g('ImageDescription')[:200])-h.get('index',9)*.02))
     return R
 SES={}
 def mask(rgb):
@@ -104,10 +118,14 @@ def clip(i,c,need,q=''):
     if fb: fb=[(fb[0]-x)/crop,fb[1],fb[2]/crop,fb[3]]; O.update(face=[round(v,4) for v in fb],cx=round(fb[0]+fb[2]/2,3),cy=round(min(.95,fb[1]+fb[3]*1.1),3))
     return O
 ONLY=set(int(x) for x in sys.argv[sys.argv.index('--only')+1].split(',') if x.isdigit()) if '--only' in sys.argv else None; OLD=json.load(open(P+'/assets.json')) if ONLY is not None and os.path.exists(P+'/assets.json') else None; OC=open(P+'/credits.txt').read().split('\n') if OLD else []
-S=J['scenes']; LN=json.load(open(P+'/lines.json')) if os.path.exists(P+'/lines.json') else None; A=[]; CR=[]; used=set()
+S=J['scenes']; NS=len(S); S=S+[dict(line=0,image=t.get('image'),thumb=1,words=' '.join(str(t.get(k) or '') for k in('text',))) for t in J.get('thumbs') or []]; name=lambda i:f'Scene {i+1}' if i<NS else f'Thumbnail {i-NS+1}'; LN=json.load(open(P+'/lines.json')) if os.path.exists(P+'/lines.json') else None; A=[]; CR=[]; used=set()
+WD=json.load(open(P+'/words.json')) if os.path.exists(P+'/words.json') else []; nw=lambda w:re.sub(r"[^a-z0-9']",'',str(w).lower())
+def starts(i):
+    s=S[i]; l=LN['lines'][s['line']]; w=nw((s.get('word') or '').split(' ')[0]); h=next((x['s'] for x in WD if x['line']==s['line'] and nw(x['w']).startswith(w)),None) if w else None; return l['start'] if h is None else h
 def need(i):
+    if DOCU and LN: return min(16,max(2.5,(starts(i+1) if i+1<NS else LN['duration'])-starts(i)+.5))      # a clip runs as long as its scene, however many lines that is
     if not LN: return 5
-    L=LN['lines']; k=[q for q in range(len(S)) if S[q]['line']==S[i]['line']]; l=L[S[i]['line']]; return max(2.5,(l['end']-l['start'])/len(k)+1.6) if k else 4
+    L=LN['lines']; k=[q for q in range(NS) if S[q]['line']==S[i]['line']]; l=L[S[i]['line']]; return max(2.5,(l['end']-l['start'])/len(k)+1.6) if k else 4
 GLAM=re.compile(r'\b(sexy|model|beauty|beautiful|fashion|glamour|lingerie|bikini|makeup|earring|attractive|erotic|nude)\b',re.I); WOMAN=re.compile(r'\b(woman|women|girl|girls|lady)\b',re.I); PEOPLE=re.compile(r'\b(man|woman|men|women|people|person|girl|boy|crowd|worker|executive|boss|doctor|soldier|portrait|hands?|scientist|engineer|family|couple)s?\b',re.I)
 def ask_ai(parts):
     G=os.environ.get('GEMINI_API_KEY')
@@ -154,6 +172,7 @@ def choose(jobs):
         R=ask_ai([{'text':rules+'The picture shows the candidates. Each has its SCENE and PICK number above it.\n\n'+words_(5)},{'inline_data':{'mime_type':'image/jpeg','data':base64.b64encode(jpg).decode()}}]) if n else ask_ai([{'text':rules+words_(9)}])
         out.update({i:(k,q) for i,k,q in R})
     return out
+THUMB_ASK='(THUMBNAIL, seen as small as a stamp: pick the photo with ONE big clear subject, strong light and a simple background, and free space beside it for words) '
 TX=[l['text'] for l in json.load(open(P+'/script.json'))['lines']] if os.path.exists(P+'/script.json') else []; JOBS=[]
 def find(im,qs):
     C=[]; seen=set()
@@ -166,27 +185,49 @@ def find(im,qs):
 for i,s in enumerate(S):
     im=s.get('image') or {}
     if (OLD and i<len(OLD) and i not in ONLY) or s.get('card') or not im.get('search'): JOBS.append((i,'',[])); continue
-    JOBS.append((i,TX[s['line']] if s['line']<len(TX) else '',find(im,[im['search'],*(im.get('alt') or [])])))
-PICK=choose(JOBS)
+    JOBS.append((i,THUMB_ASK+s['words'] if s.get('thumb') else TX[s['line']] if s['line']<len(TX) else '',find(im,[im['search'],*(im.get('alt') or [])])))
+PICK=choose(JOBS[:NS]); PICK.update(choose(JOBS[NS:]))
 # nothing fitted: look once more with the words the AI asked for
 again=[(i,q) for i,(k,q) in PICK.items() if k<0 and q and i<len(S) and S[i].get('image')]
 if again:
     for i,q in again: S[i]['image']['search']=q; JOBS[i]=(i,JOBS[i][1],find(S[i]['image'],[q]))
     for i,v in choose([JOBS[i] for i,_ in again]).items(): PICK[i]=v
     for i,q in again: print(f'scene {i+1}: looked again for "{q}" ->',PICK.get(i,('?',))[0])
+covers=set()
+def cover(i,C,q):
+    """A thumbnail lives at the size of a stamp, so of the first few candidates that show the right thing, the one with a single big clear subject wins."""
+    best=None; d=f'{P}/a/{i}'
+    for k,c in enumerate(C[:4]):
+        try: o=photo(i,get(c['url']),None,'Commons' in c['credit'],c['text'],q)
+        except Exception as x: print('skip',name(i),type(x).__name__,str(x)[:80]); continue
+        g=cv2.imread(f'{P}/{o["file"]}',0); v=float(g.std())/64; b=0
+        if g.mean()<42 or np.percentile(g,97)<95 or v<.28: print('skip',name(i),'too dark or empty'); continue
+        o["luma"]=round(float(g.mean()),1)
+        if o.get('fg'):
+            m=cv2.imread(f'{P}/{o["fg"]}',cv2.IMREAD_UNCHANGED)[...,3]; n,lab,st,_=cv2.connectedComponentsWithStats((m>128).astype(np.uint8)); a=float((m>128).mean()); one=st[1:,4].max()/max(1,(m>128).sum()) if n>1 else 0; b=.6*one+.6*min(1,a/.16)-(.4 if a>.55 else 0)
+        s=(1.6 if k==0 and i in PICK else 1-.2*k)-(0 if score(q,c['text'])>=.5 else .6)+.5*b+min(.2,v*.2)      # the one the AI chose by looking starts ahead
+        if best is None or s>best[0]: best=(s,o,c); subprocess.run(['rm','-rf',d+'_best']); subprocess.run(['cp','-r',d,d+'_best'])
+    if not best: print(name(i),q,'-> nothing fits'); return None
+    subprocess.run(['rm','-rf',d]); os.rename(d+'_best',d); _,o,c=best; covers.add(c['page']); CR.append(f"{name(i)}: {c['credit']} - {c['page']}"); print(name(i),q,'->',c['text'][:70]); return o
 for (i,_,C),s in zip(JOBS,S):
     im=s.get('image') or {}
-    if OLD and i<len(OLD) and i not in ONLY: A.append(OLD[i]); CR+=[c for c in OC if c.startswith(f'Scene {i+1}:')]; continue
+    if OLD and i<len(OLD) and i not in ONLY: A.append(OLD[i]); CR+=[c for c in OC if c.startswith(name(i)+':')]; continue
     subprocess.run(['rm','-rf',f'{P}/a/{i}'])
     if s.get('card') or not im.get('search'): A.append(None); continue
     os.makedirs(f'{P}/a/{i}',exist_ok=True); out=None; k=PICK.get(i,(0,''))[0]
     if 0<=k<len(C): C=[C[k]]+C[:k]+C[k+1:]
-    elif k<0: C=[]                      # looked at twice and nothing fits: a good picture shown again beats a wrong one
-    C=[c for c in C if c['page'] not in used]; C=C[im.get('pick',0)%max(1,len(C)):] if C else C
+    elif k<0: C=[]                      # looked at twice and nothing fits
+    if DOCU and i not in PICK: C=[c for c in C if c.get('m',1)>=.5]      # nobody looked at them, so the picture's own words must agree with the search
+    if s.get('thumb'): C=[c for c in C if c['kind']=='photo' and c['page'] not in covers]
+    else: C=[c for c in C if c['page'] not in used]
+    C=C[im.get('pick',0)%max(1,len(C)):] if C else C
+    if s.get('thumb'): out=cover(i,C,im['search']); A.append(out); continue
     for c in C[:7]:
-        try: out=clip(i,c,need(i),im['search']) if c['kind']=='clip' else photo(i,get(c['url']),im.get('effect'),'Commons' in c['credit'],c['text'],im['search']); used.add(c['page']); CR.append(f"Scene {i+1}: {c['credit']} - {c['page']}"); print(i+1,im['search'],'->',out['type'],c['text'][:70]); break
+        try: out=clip(i,c,need(i),im['search']) if c['kind']=='clip' else photo(i,get(c['url']),im.get('effect'),'Commons' in c['credit'],c['text'],im['search']); used.add(c['page']); CR.append(f"{name(i)}: {c['credit']} - {c['page']}"); print(i+1,im['search'],'->',out['type'],c['text'][:70]); break
         except Exception as x: print('skip',i+1,type(x).__name__,str(x)[:80])
     if not out:
-        print(i+1,im['search'],'-> nothing fits'); last=next((x for x in reversed(A) if x and x['type']=='photo'),None); out=dict(last) if last else None
+        print(i+1,im['search'],'-> nothing fits'); last=next((x for x in reversed(A[-2:]) if x and x['type']=='photo' and not x.get('again')),None) if not DOCU else None; out=dict(last,again=1) if last else None      # never a leftover: the player shows the line's own words instead
     A.append(out)
-json.dump(A,open(P+'/assets.json','w')); open(P+'/credits.txt','w').write('\n'.join(CR)); print(sum(a is not None for a in A),'of',sum(1 for s in S if not s.get('card')),'scenes have a real picture')
+want=[i for i,s in enumerate(S[:NS]) if not s.get('card') and (s.get('image') or {}).get('search')]; got=sum(A[i] is not None for i in want)
+if DOCU and not ONLY and len(want)>8 and got<len(want)*.5: print(f'Error: only {got} of {len(want)} pictures were found, so the video would be mostly words. Try again in a few minutes.'); sys.exit(4)
+json.dump(A,open(P+'/assets.json','w')); open(P+'/credits.txt','w').write('\n'.join(CR)); print(sum(a is not None for a in A[:NS]),'of',sum(1 for s in S[:NS] if not s.get('card')),'scenes have a real picture;',sum(a is not None for a in A[NS:]),'thumbnail pictures')

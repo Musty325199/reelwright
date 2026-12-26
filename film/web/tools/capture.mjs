@@ -115,9 +115,10 @@ else {
     } else if (mode === 'video') {
       const out = path.resolve(ROOT, rest[0] || 'renders/video.mp4'); fs.mkdirSync(path.dirname(out), { recursive: true });
       const mix = path.join(ROOT, 'project/mix.wav'), silent = flags.has('--silent'), hasMix = !silent && fs.existsSync(mix), a0 = rest[1] ? +rest[1] : 0, a1 = rest[2] ? Math.min(+rest[2], dur) : dur, n = Math.round((a1 - a0) * FPS);
+      const LONG = +(process.env.VW || 1080) > +(process.env.VH || 1920); // long videos are downloaded on a phone: about a sixth of the size, no visible loss
       const ff = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
         ...(silent ? ['-map', '0:v'] : [...(hasMix ? ['-ss', String(a0), '-t', String(a1 - a0), '-i', mix] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']), '-map', '0:v', '-map', '1:a']),
-        '-c:v', 'libx264', '-preset', flags.has('--draft') ? 'ultrafast' : 'veryfast', '-crf', flags.has('--draft') ? '28' : '19', '-maxrate', '14M', '-bufsize', '28M', '-pix_fmt', 'yuv420p',
+        '-c:v', 'libx264', '-preset', flags.has('--draft') ? 'ultrafast' : LONG ? 'medium' : 'veryfast', '-crf', flags.has('--draft') ? '28' : LONG ? '23' : '19', '-maxrate', LONG ? '5M' : '14M', '-bufsize', LONG ? '10M' : '28M', '-pix_fmt', 'yuv420p',
         ...(silent ? [] : ['-c:a', 'aac', '-b:a', '192k', '-shortest']), '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] });
       const t0 = Date.now();
       for (let i = 0; i < n; i++) {

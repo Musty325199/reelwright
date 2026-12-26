@@ -92,17 +92,18 @@ def shelf(url,L):
 for m in sorted(MM,key=lambda m:m.get('line',0)):
     k=min(max(0,int(m.get('line',0))),len(LN['lines'])-1)
     if not M or M[-1]['mood']!=m['mood']: M.append(dict(at=max(0,LN['lines'][k]['start']-.05) if M else 0.,mood=m['mood']))
-st=[m['at'] for m in M]+[DUR]; mu=np.zeros(N)
+st=[m['at'] for m in M]+[DUR]; mu=np.zeros(N); DOC=J.get('style')=='real' and J.get('format')=='16:9'; wide=None
+if DOC and TR=='auto': import os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from docscore import score; wide=score([(m['at'],m['mood']) for m in M],DUR,SR)*.036*LV
 for m,a,b in zip(M,st,st[1:]):
-    if TR=='auto': x=music(m['mood'],b-a,m.get('level',1)); i=int(a*SR); mu[i:i+len(x)]+=x[:N-i]
+    if TR=='auto' and not DOC: x=music(m['mood'],b-a,m.get('level',1)); i=int(a*SR); mu[i:i+len(x)]+=x[:N-i]
 if TR not in('auto','none'): x=shelf(PICK['mine']['url'] if TR=='mine' else f'https://github.com/Musty325199/reelwright/releases/download/music-1/{TR}.mp3',DUR); mu[:min(N,len(x))]+=x[:N]
 mu*=LV
 E=np.zeros((N,2)); sil=[(a,b) for m,a,b in zip(M,st,st[1:]) if m['mood']=='silence']
 for c in cues:
     x=flt(fx(c['type'],c.get('dur')),9000)*c.get('gain',1); i=int(max(0,c['t'])*SR); q=(rng.random()-.5)*.5
     if i<N: x=x[:N-i]; E[i:i+len(x),0]+=x*(1-max(0,q)); E[i:i+len(x),1]+=x*(1+min(0,q))
-E=verb(E,.22); E*=.42; mu2=np.stack([mu,np.roll(mu,int(.011*SR))],1)*duck[:,None]
-for a,b in sil: k=np.arange(N)/SR; mu2*=(1-((k>a)&(k<b)))[:,None]
+E=verb(E,.22); E*=.42; mu2=(np.stack([mu,np.roll(mu,int(.011*SR))],1) if wide is None else np.pad(wide,((0,max(0,N-len(wide))),(0,0)))[:N])*duck[:,None]
+for a,b in ([] if wide is not None else sil): k=np.arange(N)/SR; mu2*=(1-((k>a)&(k<b)))[:,None]
 y=np.stack([v,v],1)+mu2+E*(.55+.45*duck[:,None]); y=y/np.abs(y).max()*.9
 def lufs(y): wavfile.write('/tmp/_m.wav',SR,(np.clip(y,-1,1)*32767).astype(np.int16)); r=subprocess.run(['ffmpeg','-nostats','-i','/tmp/_m.wav','-af','ebur128','-f','null','-'],capture_output=True,text=True).stderr; return float(re.findall(r'I:\s+(-?[\d.]+) LUFS',r)[-1])
 def lim(y,c=.86): 

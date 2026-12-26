@@ -2,7 +2,7 @@
 export const MUSIC_MOODS = ['mystery', 'tense', 'dark', 'sad', 'warm', 'funny', 'epic', 'upbeat'] as const
 export interface Track { id: string; title: string; mood: (typeof MUSIC_MOODS)[number]; seconds: number }
 export const MUSIC: Track[] = [
-  { id: "investigations", title: "Investigations", mood: 'mystery', seconds: 94 },
+  { id: "investigations", title: "Investigations", mood: 'funny', seconds: 94 },
   { id: "deliberate-thought", title: "Deliberate Thought", mood: 'mystery', seconds: 177 },
   { id: "thinking-music", title: "Thinking Music", mood: 'mystery', seconds: 196 },
   { id: "cipher", title: "Cipher", mood: 'mystery', seconds: 200 },

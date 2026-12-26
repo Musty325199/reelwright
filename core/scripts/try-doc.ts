@@ -1,0 +1,6 @@
+// tries a directed script without any AI: tsx scripts/try-doc.ts <script.txt> <out storyboard.json> [title top] [title main]
+import { readFileSync, writeFileSync } from 'node:fs'
+import { parseEdited, planBoard, type FilmInput } from '../src/film'
+const [src, out, top, main] = process.argv.slice(2), text = readFileSync(src, 'utf8'), lines = parseEdited(text, [], true), input = { idea: lines[0].text, format: 'long', style: 'real', truth: 'true' } as FilmInput
+const { board, report } = await planBoard(async () => { throw new Error('no AI here') }, { titles: [], hooks: [], cast: [], lines }, input); if (main) board.title_card = { top, main }
+writeFileSync(out, JSON.stringify(board)); console.log(JSON.stringify(report), lines.length, 'lines', board.scenes.length, 'scenes', board.scenes.filter((s) => s.image).length, 'pictures'); console.log(board.scenes.map((s, i) => `${i} L${s.line}${s.word ? '@' + s.word : ''} ${s.card ? `${s.card.type} ${JSON.stringify(s.card).slice(8, 130)}` : `${s.image!.kind}: ${s.image!.search}`}${s.show.length ? ' + ' + s.show.map((x) => `${x.type}:${x.text}${x.word ? '@' + x.word : ''}`).join(', ') : ''}`).join('\n')); console.log(JSON.stringify(board.music))
