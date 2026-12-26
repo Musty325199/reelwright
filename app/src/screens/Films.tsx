@@ -11,6 +11,7 @@ import { api, apiImage, isConfigured, useConfig } from '../lib/phone'
 import { addFresh, STYLE_NAME, useFilm, useFilms, type Film, type FilmRow } from '../lib/films'
 import { Connect } from './Phone'
 import { FindTopic } from './FindTopic'
+import { Maker } from '../components/Maker'
 import { CAPTIONS0, CaptionPicker, DrawnPicker, MUSIC0, MusicPicker, OwnVoice, VoicePicker } from '../components/Look'
 
 const G = 'grid grid-cols-[minmax(0,1fr)]'
@@ -46,7 +47,7 @@ const FRESH: Partial<Draft> = { style: 'auto', drawn: 'auto', truth: 'auto', voi
 /** names in front of a line, like MAYA: ... */
 const namesIn = (t: string) => [...new Set(t.split(/\n+/).map((l) => speakerOf(l)?.name.toUpperCase()).filter((n): n is string => !!n && !/^(NARRATOR|N|VOICE ?OVER|VO)$/.test(n)))]
 const wordCount = (t: string) => t.split(/\n+/).map((l) => speakerOf(l)?.text ?? l).join(' ').trim().split(/\s+/).filter(Boolean).length
-const STYLES: { value: FilmInput['style']; label: string; sub: string }[] = [{ value: 'stick', label: 'Stickman', sub: 'Drawn 2D people in four styles. Fastest.' }, { value: 'blocky', label: 'Blocky 3D', sub: '3D characters and sets. Slowest to make.' }, { value: 'real', label: 'Real images', sub: 'Free stock photos and clips with depth and film look.' }]
+const STYLES: { value: FilmInput['style']; label: string; sub: string }[] = [{ value: 'stick', label: 'Stickman', sub: 'Drawn 2D people in four styles. Fastest.' }, { value: 'blocky', label: 'Blocky 3D', sub: '3D characters and sets. Slowest to make.' }, { value: 'real', label: 'Real images', sub: 'Free stock photos and clips with depth and film look.' }, { value: 'body', label: 'Inside the body', sub: '3D organs, blood and nerves. Your phone or laptop makes the video.' }]
 export function NewFilm() {
   const cfg = useConfig(); const nav = useNavigate(); const [params] = useSearchParams(); const [d, setD] = useState<Draft>(() => { try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(DRAFT) ?? '{}'), ...FRESH, idea: params.get('topic') ?? '', ...(params.get('script') ? { from: 'script' as const, lines: '' } : params.get('topic') ? { from: 'mine' as const } : {}) } } catch { return EMPTY } })
   const set = (p: Partial<Draft>) => setD((x) => { const n = { ...x, ...p }; try { localStorage.setItem(DRAFT, JSON.stringify(n)) } catch { /* fine */ } return n }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
@@ -79,8 +80,8 @@ export function NewFilm() {
       <MusicPicker auto value={d.music} onChange={(music) => set({ music })} />
           <TextField label="Channel" optional value={d.channel} onChange={(channel) => set({ channel })} hint="Keeps your films grouped and the tone steady." />
           <TextField label="Tone" optional value={d.tone} onChange={(tone) => set({ tone })} placeholder="creepy but funny" />
-          {d.style !== 'real' && <Picker label="Main character" value={d.role} onChange={(role) => set({ role })} options={[{ value: 'auto', label: 'Let it choose' }, ...FILM_ROLES.map((r) => ({ value: r as string, label: cap(r) }))]} />}
-          {d.style !== 'real' && d.role !== 'auto' && <Picker label="Skin" value={d.skin} onChange={(skin) => set({ skin })} options={['auto', 'light', 'tan', 'brown', 'dark'].map((r) => ({ value: r, label: r === 'auto' ? 'Let it choose' : cap(r) }))} />}
+          {d.style !== 'real' && d.style !== 'body' && <Picker label="Main character" value={d.role} onChange={(role) => set({ role })} options={[{ value: 'auto', label: 'Let it choose' }, ...FILM_ROLES.map((r) => ({ value: r as string, label: cap(r) }))]} />}
+          {d.style !== 'real' && d.style !== 'body' && d.role !== 'auto' && <Picker label="Skin" value={d.skin} onChange={(skin) => set({ skin })} options={['auto', 'light', 'tan', 'brown', 'dark'].map((r) => ({ value: r, label: r === 'auto' ? 'Let it choose' : cap(r) }))} />}
           <OwnVoice value={d.recording} onChange={(recording) => set({ recording })} hint="Already recorded the whole video? It writes down what you said and builds the scenes around your voice." />
           {d.from === 'mine' && <Toggle label="Characters speak in their own voices" hint="Off: one voice tells the whole story, like most channels." checked={d.voices} onChange={(voices) => set({ voices })} />}
         </div>
@@ -133,14 +134,14 @@ function VoiceCheck({ id, rev }: { id: string; rev?: number }) {
   const [u, setU] = useState(''); const [e, setE] = useState(''); useEffect(() => setU(''), [rev])
   return u ? <audio controls playsInline autoPlay src={u} className="w-full" onError={() => { setU(''); setE('It could not be played. Tap to try again.') }} /> : <div><button type="button" className="btn quiet" onClick={() => void api<{ url: string; play?: string }>(`/films/${id}/link/voice`).then((r) => (r.ok ? (setE(''), setU(r.body.play ?? r.body.url)) : setE(r.message ?? 'Not ready.')))}><Volume2 size={18} aria-hidden />Listen to the voices and music</button>{e && <p className="m-0 text-error">{e}</p>}</div>
 }
-const useLook = (film: Film) => { const [captions, setCaptions] = useState(film.input?.captions ?? CAPTIONS0); const [music, setMusic] = useState(film.input?.music ?? MUSIC0); return { look: { captions, music }, fields: <><CaptionPicker value={captions} rec={film.picks?.captions} onChange={(v) => v && setCaptions(v)} /><MusicPicker value={music} rec={film.picks?.music} onChange={(v) => v && setMusic(v)} /></> } }
+const useLook = (film: Film, noMusic = false) => { const [captions, setCaptions] = useState(film.input?.captions ?? CAPTIONS0); const [music, setMusic] = useState(film.input?.music ?? MUSIC0); return { look: { captions, music }, fields: <><CaptionPicker value={captions} rec={film.picks?.captions} onChange={(v) => v && setCaptions(v)} />{!noMusic && <MusicPicker value={music} rec={film.picks?.music} onChange={(v) => v && setMusic(v)} />}</> } }
 /** New captions or music on a finished video. The script, voices and scenes stay as they are. */
 function Redo({ film, step }: { film: Film; step: (b: Record<string, unknown>) => Promise<boolean> }) {
   const { look, fields } = useLook(film); return (<Disclosure label="Change the captions or music"><div className={`${G} gap-4 pt-3`}>{fields}<button type="button" className="btn w-full" onClick={() => void step({ step: 'render', boardRev: film.boardRev, look })}>Make it again with these</button><p className="m-0 text-sm text-muted">The script, voices and scenes stay the same. The new video replaces this one, so save this one first if you want both.</p></div></Disclosure>)
 }
 function ScenesStep({ film, step, busy }: { film: Film; step: (b: Record<string, unknown>) => Promise<boolean>; busy: boolean }) {
   const [fix, setFix] = useState<Record<number, string>>({}); const [open, setOpen] = useState<number | null>(null); const [draft, setDraft] = useState(''); const tall = film.input?.format === 'short', S = film.scenes ?? [], n = Object.keys(fix).length; useEffect(() => setFix({}), [film.boardRev])
-  const real = film.input?.style === 'real'; const { look, fields } = useLook(film)
+  const real = film.input?.style === 'real', body = film.input?.style === 'body'; const { look, fields } = useLook(film, body)
   return (<section className={`${G} gap-4`} aria-label="Scenes">
     {film.boardNote && <p className="card m-0 p-3" role="note">{film.boardNote}</p>}
     <VoiceCheck id={film.id} rev={film.rev} />
@@ -150,18 +151,22 @@ function ScenesStep({ film, step, busy }: { film: Film; step: (b: Record<string,
         <Pic path={`/films/${film.id}/img/s${i}.jpg?r=${film.boardRev ?? 0}`} alt={s.what} tall={tall} className={i in fix ? 'outline outline-3 outline-[var(--c-accent)]' : ''} /><span className="text-xs text-muted leading-tight">{i + 1}. {i in fix ? 'Will change' : s.what}</span></button></li>))}</ul>
     {n > 0 && <button type="button" className="btn w-full" disabled={busy} onClick={() => void step({ step: 'fix', fixes: Object.entries(fix).map(([scene, note]) => ({ scene: +scene, note })) })}>Change {n} scene{n > 1 ? 's' : ''}</button>}
     {fields}
-    <button type="button" className={`btn w-full ${n ? 'quiet' : 'accent'}`} disabled={busy} onClick={() => void step({ step: 'render', boardRev: film.boardRev, look })}><Play size={18} aria-hidden />Make the video</button>
+    {body ? n === 0 && <Maker film={film} captions={look.captions} onMade={(minutes) => void step({ step: 'made', boardRev: film.boardRev, minutes })} backup={tall ? () => void step({ step: 'render', boardRev: film.boardRev, look }) : undefined} />
+      : <button type="button" className={`btn w-full ${n ? 'quiet' : 'accent'}`} disabled={busy} onClick={() => void step({ step: 'render', boardRev: film.boardRev, look })}><Play size={18} aria-hidden />Make the video</button>}
     <Sheet open={open != null} onOpenChange={(o) => !o && setOpen(null)} title={`Scene ${(open ?? 0) + 1}`}>{open != null && S[open] && <div className={`${G} gap-4`}>
       <div className={tall ? 'w-40 mx-auto' : ''}><Pic path={`/films/${film.id}/img/s${open}.jpg?r=${film.boardRev ?? 0}`} alt={S[open].what} tall={tall} /></div><p className="m-0">{S[open].text}</p>
       {real && <button type="button" className="btn quiet" onClick={() => { setFix({ ...fix, [open]: '' }); setOpen(null) }}>Try another picture</button>}
-      <TextArea label="What should it show?" rows={3} value={draft} onChange={setDraft} placeholder={real ? 'An old factory at night' : 'She drops the letter and steps back, scared'} />
+      <TextArea label="What should it show?" rows={3} value={draft} onChange={setDraft} placeholder={real ? 'An old factory at night' : body ? 'Go closer and show the clot forming' : 'She drops the letter and steps back, scared'} />
       <div className="flex gap-2 flex-wrap"><button type="button" className="btn accent" disabled={!draft.trim()} onClick={() => { setFix({ ...fix, [open]: draft.trim() }); setOpen(null) }}>Add this change</button>{open in fix && <button type="button" className="btn quiet" onClick={() => { const x = { ...fix }; delete x[open]; setFix(x); setOpen(null) }}>Keep it as it is</button>}</div></div>}</Sheet>
   </section>)
 }
 function DoneStep({ film, step }: { film: Film; step: (b: Record<string, unknown>) => Promise<boolean> }) {
   const [u, setU] = useState(''); const [e, setE] = useState(''); const tall = film.input?.format === 'short', p = film.pack; const link = (n: string) => api<{ url: string; play?: string }>(`/films/${film.id}/link/${n}`)
-  useEffect(() => { void link('video').then((r) => (r.ok ? setU(r.body.play ?? r.body.url) : setE(r.message ?? 'Not ready.'))) }, [film.id, film.rev]) // eslint-disable-line react-hooks/exhaustive-deps
+  const own = film.madeOn === 'device', { look, fields } = useLook(film, true)
+  useEffect(() => { if (own) return; void link('video').then((r) => (r.ok ? setU(r.body.play ?? r.body.url) : setE(r.message ?? 'Not ready.'))) }, [film.id, film.rev]) // eslint-disable-line react-hooks/exhaustive-deps
   const save = async (n: string) => { const r = await link(n); if (r.ok) window.location.href = r.body.url; else setE(r.message ?? 'Could not get the file.') }
+  const words = p && <><h2 className="text-xl m-0">For YouTube</h2>{p.titles.map((t, i) => <CopyBox key={t} label={i ? `Title option ${i + 1}` : 'Title'} text={t} />)}<CopyBox label="Description" text={p.description} /><CopyBox label="Tags" text={p.tags.join(', ')} /><CopyBox label="Pinned comment" text={p.pinned} /></>
+  if (own) return (<section className={`${G} gap-4`} aria-label="Finished video"><Maker film={film} captions={look.captions} onMade={() => undefined} /><Disclosure label="Change the captions"><div className="pt-3">{fields}</div></Disclosure>{words}</section>)
   return (<section className={`${G} gap-4`} aria-label="Finished video">
     <div className={tall ? 'w-full max-w-xs mx-auto' : ''}>{u ? <video controls playsInline preload="metadata" src={u} className={`w-full rounded-[12px] bg-black ${tall ? 'aspect-[9/16]' : 'aspect-video'}`} /> : <span className={`skeleton block w-full rounded-[12px] ${tall ? 'aspect-[9/16]' : 'aspect-video'}`} />}</div>
     {e && <p role="alert" className="m-0 text-error">{e}</p>}
@@ -171,7 +176,7 @@ function DoneStep({ film, step }: { film: Film; step: (b: Record<string, unknown
     <h2 className="text-xl m-0">Thumbnails</h2>
     <p className="m-0 text-muted">Four different ideas. Pick the one you would stop for.</p>
     <ul className={`m-0 p-0 list-none grid gap-3 ${tall ? (film.files?.thumb4 ? 'grid-cols-2' : 'grid-cols-3') : 'grid-cols-1 md:grid-cols-2'}`}>{(film.files?.thumb4 ? [1, 2, 3, 4] : [1, 2, 3]).map((n) => <li key={n} className="grid gap-2"><Pic path={`/films/${film.id}/img/thumb${n}.jpg?r=${film.rev}`} alt={`Thumbnail ${n}: ${p?.thumbs[n - 1]?.text ?? ''}`} tall={tall} /><button type="button" className="btn quiet !min-h-10" onClick={() => void save(`thumb${n}`)}><Download size={16} aria-hidden />Save</button></li>)}</ul>
-    {p && <><h2 className="text-xl m-0">For YouTube</h2>{p.titles.map((t, i) => <CopyBox key={t} label={i ? `Title option ${i + 1}` : 'Title'} text={t} />)}<CopyBox label="Description" text={p.description} /><CopyBox label="Tags" text={p.tags.join(', ')} /><CopyBox label="Pinned comment" text={p.pinned} /></>}
+    {words}
   </section>)
 }
 /** Stop, continue and delete, on every video. */

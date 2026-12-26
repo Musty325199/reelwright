@@ -1,0 +1,15 @@
+// "Inside the body" player: real organ shapes in 3D that follow the storyboard. Same timing, words, cards and captions as the other styles.
+import { ctx, W, H, WIDE, clamp, lerp, eo } from './lib.js'; import { T } from './timing.js'; import { compile, chunks } from './compile.js'; import { CARD, shows, titleCard } from './cards.js'; import { makeCaptions } from './captions.js'; import { makeWords } from './docwords.js'; import { makeStage, director } from './body/stage.js';
+export async function start(J, MOUTH, IMG) {
+  const SH = compile(J), CH = chunks(), ST = await makeStage(W, H, globalThis.BODY_KEEP || 3), now = director(SH), words = makeWords(J), CAP = makeCaptions(J, CH, () => null, 'block'), cam0 = J.title_card?.main && SH[0] && !SH[0].card; if (cam0) SH[0].titled = true;
+  const at = (t) => { let i = SH.length - 1; while (i > 0 && SH[i].st > t) i--; return i; };
+  async function prep(t) { const s = SH[at(clamp(t, 0, T.dur - 1e-4))]; if (!s.card) await ST.need(s.place); }
+  function cut(s, lt, i) { if (!i || !s.cut || s.cut === 'cut' || lt >= 0.2) return; const k = 1 - eo(lt / 0.2), cv = ctx.canvas, dir = i % 2 ? 1 : -1; ctx.save(); if (s.cut === 'whip') { ctx.globalAlpha = 0.4; for (let q = 1; q < 7; q++) ctx.drawImage(cv, -dir * k * 70 * q, 0); } else if (s.cut === 'flash') { ctx.fillStyle = `rgba(255,240,235,${0.85 * (1 - lt / 0.2)})`; ctx.fillRect(0, 0, W, H); } else { ctx.globalAlpha = 0.4; for (let q = 1; q < 6; q++) { const z = 1 + k * 0.09 * q; ctx.drawImage(cv, W / 2 - W / 2 * z, H / 2 - H / 2 * z, W * z, H * z); } } ctx.restore(); }
+  function draw(t, bare) { t = clamp(t, 0, T.dur - 1e-4); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; const i = at(t), s = SH[i], lt = t - s.st;
+    if (s.card) { ctx.save(); (CARD[s.card.type] || CARD.number)({ ...s.card, i: s.i }, lt, s.d, t, IMG[s.card.file]); ctx.restore(); } else ctx.drawImage(ST.draw(s.place, t, now(s, t)), 0, 0);
+    cut(s, lt, i); if (bare) return; if (s.card) { titleCard(J, t, T.dur, false); if (s.show.length) shows(s, lt, () => W / 2, false, 0); } else words(s, lt, t); CAP(t); }
+  /** clean pictures of the scenes, for the thumbnails */
+  const PIC = {}; async function pics() { const want = new Set(); for (const q of J.thumbs || []) for (const v of [q.scene, q.scene2, q.other]) if (Number.isInteger(v)) want.add(v); SH.forEach((s, i) => { if (want.size < 6 && !s.card) want.add(i); }); for (const i of [...want].sort((a, b) => a - b)) { const s = SH[i]; if (!s || s.card) continue; await ST.need(s.place); const ttl = s.titled; s.titled = false; const c = document.createElement('canvas'); c.width = W; c.height = H; const u = s.st + s.d * 0.8; c.getContext('2d').drawImage(ST.draw(s.place, u, now(s, u)), 0, 0); s.titled = ttl; PIC[i] = { c, cut: false, cx: 0.5, cy: 0.45 }; } }
+  const photo = (i) => PIC[i] || PIC[Object.keys(PIC)[Math.abs(i || 0) % Math.max(1, Object.keys(PIC).length)]]; void lerp; void WIDE;
+  return { draw, prep, SH, CH, pics, photo, stage: ST };
+}

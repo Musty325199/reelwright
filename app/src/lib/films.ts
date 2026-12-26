@@ -3,7 +3,7 @@ import type { FilmInput, FilmPack, FilmRecord, TopicSearch } from '@core'
 import { api, isConfigured, useConfig } from './phone'
 export type Film = Omit<Partial<FilmRecord>, 'state'> & { id: string; state: FilmRecord['state'] | 'queued'; stopping?: boolean; pack?: FilmPack }
 export interface FilmRow { id: string; title: string; state: FilmRecord['state']; stage: FilmRecord['stage']; waitingFor?: 'script' | 'scenes' | 'writer'; retryAt?: string; step?: string; message?: string; style: FilmInput['style']; format: FilmInput['format']; seconds?: number; channel?: string; updatedAt: string; thumb?: boolean }
-export const STYLE_NAME: Record<FilmInput['style'], string> = { stick: 'Stickman', blocky: 'Blocky 3D', real: 'Real images' }
+export const STYLE_NAME: Record<FilmInput['style'], string> = { stick: 'Stickman', blocky: 'Blocky 3D', real: 'Real images', body: 'Inside the body' }
 /** Films started on this phone that GitHub has not written to the list yet. */
 const KEY = 'rw.films.new'; type Fresh = { id: string; title: string; at: number }
 export const fresh = (): Fresh[] => { try { return (JSON.parse(localStorage.getItem(KEY) ?? '[]') as Fresh[]).filter((f) => Date.now() - f.at < 30 * 60_000) } catch { return [] } }

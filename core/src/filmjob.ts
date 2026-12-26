@@ -9,7 +9,8 @@ import { ID_RE } from './jobs'
 import { AUTO_FIELDS, pickFor, rulePicks, type AutoField, type Picks } from './pick'
 import { checkLook, checkUpload, withCredit, type Upload } from './look'
 import { nextRefill, WaitForBest } from './strong'
-import { isDrawn, polishStory, speakerOf, changeScenes, linesText, oneVoice, parseEdited, planBoard, storyHash, storyProblems, storySeconds, unsourced, writePack, writeStory, FILM_ROLES, NARRATORS, type CastMember, type FilmInput, type FilmPack, type FilmStory, type Storyboard, type StoryVerdict } from './film'
+import { bodyWords } from './body'
+import { FILM_STYLES, isDrawn, polishStory, speakerOf, changeScenes, linesText, oneVoice, parseEdited, planBoard, storyHash, storyProblems, storySeconds, unsourced, writePack, writeStory, FILM_ROLES, NARRATORS, type CastMember, type FilmInput, type FilmPack, type FilmStory, type Storyboard, type StoryVerdict } from './film'
 
 export type FilmState = 'running' | 'waiting' | 'paused' | 'done' | 'failed'
 export type FilmStage = 'story' | 'board' | 'render'
@@ -24,7 +25,7 @@ export interface FilmRecord {
   facts?: { claim: string; url?: string; status: string }[]
   approved?: { script?: string; scenes?: number }
   scenes?: { line: number; text: string; what: string }[]; boardRev?: number; boardNote?: string; seconds?: number
-  pack?: FilmPack; files?: Record<string, FilmFile>; credits?: string; tookMinutes?: number; /** what the studio recommended for this video */ picks?: Picks
+  pack?: FilmPack; /** made on his own phone or laptop, so the video itself is not stored here */ madeOn?: 'device'; files?: Record<string, FilmFile>; credits?: string; tookMinutes?: number; /** what the studio recommended for this video */ picks?: Picks
 }
 export const F = { dir: (id: string) => `films/${id}`, film: (id: string) => `films/${id}/film.json`, board: (id: string) => `films/${id}/storyboard.json`, voice: (id: string) => `films/${id}/script.json` }
 const rd = async <T>(fs: JobFs, p: string): Promise<T | null> => { const t = await fs.read(p); if (t == null) return null; try { return JSON.parse(t) as T } catch { return null } }
@@ -38,8 +39,9 @@ export function checkFilmInput(raw: unknown): { ok: true; input: FilmInput } | {
   if (!raw || typeof raw !== 'object') return { ok: false, message: 'Say what the video is about.' }; const o = { ...(raw as Record<string, any>) }; const s = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
   const rec = checkUpload(o.recording); const idea = s(o.idea, 600) || topicOf(s(o.lines, 16_000)) || (rec ? `My recording: ${rec.name.replace(/\.[a-z0-9]{2,4}$/i, '')}` : ''); if (idea.length < 4) return { ok: false, message: 'Say what the video is about.' }
   const auto = AUTO_FIELDS.filter((f) => (Array.isArray(o.auto) && o.auto.includes(f)) || o[f] === 'auto'); if (auto.length) { const p = rulePicks(idea, s(o.tone, 120)); for (const f of auto as AutoField[]) o[f] = p[f] }
-  if (!['short', 'long'].includes(o.format) || !['stick', 'blocky', 'real'].includes(o.style) || !['true', 'story', 'advice'].includes(o.truth)) return { ok: false, message: 'Choose the length, the look and the kind of video.' }
+  if (!['short', 'long'].includes(o.format) || !(FILM_STYLES as readonly string[]).includes(o.style) || !['true', 'story', 'advice'].includes(o.truth)) return { ok: false, message: 'Choose the length, the look and the kind of video.' }
   const input: FilmInput = { idea, format: o.format, style: o.style, ...(isDrawn(o.drawn) ? { drawn: o.drawn } : {}), truth: o.truth, minutes: o.format === 'long' ? Math.min(12, Math.max(3, Math.round(Number(o.minutes) || 6))) : undefined, channel: s(o.channel, 60) || undefined, tone: s(o.tone, 120) || undefined, voice: (NARRATORS as readonly string[]).includes(o.voice) ? o.voice : 'am_michael', lines: s(o.lines, 16_000) || undefined, ...(o.voices === 'many' ? { voices: 'many' as const } : {}), ...checkLook(o), ...(rec ? { recording: rec } : {}), ...(auto.length ? { auto } : {}) }
+  if (input.style === 'body') { input.truth = 'true'; delete input.voices } // health is always checked against sources, and one voice reads it
   const h = o.hero ?? {}; const role = (FILM_ROLES as readonly string[]).includes(h.role) ? h.role : undefined; if (role) input.hero = { role, skin: ['light', 'tan', 'brown', 'dark'].includes(h.skin) ? h.skin : undefined, hair: ['black', 'brown', 'blonde', 'red', 'grey', 'white'].includes(h.hair) ? h.hair : undefined }
   return { ok: true, input }
 }
@@ -102,14 +104,14 @@ export async function filmApproveScript(d: FilmDeps, id: string, a: { hash?: str
   if (a.hash !== r.story.hash) return { ok: false, film: await saveFilm(d.fs, d.now, r, { message: 'The script changed since you opened it. Read it again, then approve.' }), message: 'hash' }
   let story = r.story; if (a.text && a.text.trim() !== story.text) { const lines = parseEdited(a.text, story.cast, oneVoice(r.input) && story.lines.every((l) => l.who === 'N')); if (lines.length < 2) return { ok: false, film: await saveFilm(d.fs, d.now, r, { message: 'The edited script is empty, so nothing was approved.' }), message: 'empty' }; story = await storyOf({ ...story, lines }, r.input, r.facts?.map((f) => f.claim) ?? []) }
   if (a.recording === null) { const { recording: _, ...rest } = r.input; r = { ...r, input: rest } } else if (checkUpload(a.recording)) r = { ...r, input: { ...r.input, recording: checkUpload(a.recording) as Upload } }
-  r = { ...r, input: { ...r.input, ...checkLook(a.look), ...(['stick', 'blocky', 'real'].includes(a.style as string) ? { style: a.style as FilmInput['style'] } : {}), ...(isDrawn(a.drawn) ? { drawn: a.drawn } : {}), ...((NARRATORS as readonly string[]).includes(a.voice as string) ? { voice: a.voice as string } : {}) } }
+  r = { ...r, input: { ...r.input, ...checkLook(a.look), ...((FILM_STYLES as readonly string[]).includes(a.style as string) ? { style: a.style as FilmInput['style'] } : {}), ...(isDrawn(a.drawn) ? { drawn: a.drawn } : {}), ...((NARRATORS as readonly string[]).includes(a.voice as string) ? { voice: a.voice as string } : {}) } }
   r = await saveFilm(d.fs, d.now, r, { state: 'running', stage: 'board', waitingFor: undefined, step: 'Planning the scenes', message: undefined, story, planned: false, fixing: undefined, approved: { script: story.hash } })
   try {
     const { board, report } = await planBoard(d.ask, story, r.input, { log: d.log }); const pack = await writePack(d.ask, story, r.input, board.scenes, r.facts); if (pack.title_card) board.title_card = pack.title_card; board.thumbs = pack.thumbs
     await writeBoard(d.fs, id, board, story, r.input); return { ok: true, film: await saveFilm(d.fs, d.now, r, { step: r.input.recording ? 'Matching your recording to the script' : 'Recording the voices', planned: true, scenes: describe(board, story), boardRev: (r.boardRev ?? 0) + 1, pack, title: pack.titles[0] ?? r.title, boardNote: report.failedBatches ? `The free AI was busy for ${report.failedBatches} of ${report.batches} parts, so simple scenes were used there. Check them.` : undefined }) }
   } catch (e) { return { ok: false, film: await fail(d, r, e), message: 'failed' } }
 }
-const describe = (b: Storyboard, s: FilmStory) => b.scenes.map((x) => ({ line: x.line, text: s.lines[x.line].text, what: x.card ? `${x.card.type} card` : x.image ? `picture: ${x.image.search}` : `${x.people.map((p) => p.who.toLowerCase()).join(' and ') || 'empty'} in ${x.place.replace(/_/g, ' ')}` }))
+const describe = (b: Storyboard, s: FilmStory) => b.scenes.map((x) => ({ line: x.line, text: s.lines[x.line].text, what: x.card ? `${x.card.type} card` : b.style === 'body' ? bodyWords(x) : x.image ? `picture: ${x.image.search}` : `${x.people.map((p) => p.who.toLowerCase()).join(' and ') || 'empty'} in ${x.place.replace(/_/g, ' ')}` }))
 async function writeBoard(fs: JobFs, id: string, board: Storyboard, story: FilmStory, input: FilmInput) {
   const voices: Record<string, { voice: string; speed: number }> = { N: { voice: input.voice ?? 'am_michael', speed: input.format === 'short' ? (input.style === 'blocky' ? 1.2 : 1.08) : 1.03 } }; for (const c of story.cast as CastMember[]) voices[c.id] = { voice: c.voice, speed: c.speed ?? 1.03 }
   await fs.write(F.board(id), JSON.stringify({ ...board, ...(input.captions ? { captions: input.captions } : {}), ...(input.music ? { track: input.music } : {}) }) + '\n'); await fs.write(F.voice(id), JSON.stringify({ ...(input.recording ? { own: input.recording.url } : {}), voices, lines: story.lines.map((l, i) => ({ who: l.who, text: l.text, say: speakable(l.text), gap: i < story.lines.length - 1 && story.lines[i + 1].who !== l.who ? 0.2 : 0.12 })) }) + '\n')
@@ -128,11 +130,16 @@ export async function filmFix(d: FilmDeps, id: string, fixes: { scene: number; n
   const x = await changeScenes(d.ask, b, r.story!, fixes, `fix${r.rev}`); await d.fs.write(F.board(id), JSON.stringify(x.board) + '\n')
   return { changed: x.changed, film: await saveFilm(d.fs, d.now, r, { step: 'Drawing the new scenes', fixing: undefined, scenes: describe(x.board, r.story!), boardRev: (r.boardRev ?? 1) + 1 }) }
 }
+/** Made on his own phone or laptop: nothing was stored here, so the record only says so. */
+export async function filmMade(fs: JobFs, now: () => string, id: string, a: { boardRev?: number; minutes?: number }): Promise<{ ok: boolean; film: FilmRecord | null }> {
+  const r = await loadFilm(fs, id); if (!r?.story || !r.boardRev || r.input.style !== 'body' || r.state === 'running' || a.boardRev !== r.boardRev) return { ok: false, film: r }; const pack = r.pack && { ...r.pack, description: withCredit(r.pack.description, r.input.music) }
+  return { ok: true, film: await saveFilm(fs, now, r, { state: 'done', stage: 'render', waitingFor: undefined, step: undefined, madeOn: 'device', approved: { ...r.approved, scenes: r.boardRev }, pack, tookMinutes: Math.max(1, Math.round(a.minutes ?? 1)), message: 'Your video is ready. It was made on your own device, so save it there.' }) }
+}
 /** The render gate, and how many machines share the work. Factors are minutes of work per minute of video on one GitHub machine. */
-export const RENDER_FACTOR: Record<FilmInput['style'], { short: number; long: number }> = { stick: { short: 4, long: 4 }, blocky: { short: 24, long: 20 }, real: { short: 9, long: 9 } }
+export const RENDER_FACTOR: Record<FilmInput['style'], { short: number; long: number }> = { stick: { short: 4, long: 4 }, blocky: { short: 24, long: 20 }, real: { short: 9, long: 9 }, body: { short: 100, long: 100 } }
 export async function filmRender(fs: JobFs, now: () => string, id: string, a: { boardRev?: number; title?: string; look?: unknown }): Promise<{ ok: boolean; parts: number; seconds: number; message?: string }> {
   const r = await loadFilm(fs, id); const no = (message: string) => ({ ok: false, parts: 0, seconds: 0, message }); if (!r?.story || !r.seconds) return no('The scenes are not ready.')
-  if (r.approved?.script !== r.story.hash) return no('The script on file is not the one that was approved.'); if (r.state === 'running' || !r.boardRev || r.stage === 'story') return no('This film is not waiting for a render.')
+  if (r.approved?.script !== r.story.hash) return no('The script on file is not the one that was approved.'); if (r.state === 'running' || !r.boardRev || r.stage === 'story') return no('This film is not waiting for a render.'); if (r.input.style === 'body' && r.input.format === 'long') return no('Long videos in this look are made on your phone or laptop.')
   if (a.boardRev !== r.boardRev) { await saveFilm(fs, now, r, { message: 'The scenes changed since you opened them. Look again, then approve.' }); return no('The scenes changed.') }
   const parts = Math.min(16, Math.max(1, Math.ceil((r.seconds / 60) * RENDER_FACTOR[r.input.style][r.input.format] / 5))); const look = checkLook(a.look); await saveFilm(fs, now, r, { state: 'running', stage: 'render', waitingFor: undefined, message: undefined, input: { ...r.input, ...look }, step: `Making the video on ${parts} machine${parts > 1 ? 's' : ''}`, approved: { ...r.approved, scenes: r.boardRev }, ...(a.title ? { title: a.title.slice(0, 100) } : {}) }); return { ok: true, parts, seconds: r.seconds }
 }
