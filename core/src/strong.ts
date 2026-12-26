@@ -1,7 +1,7 @@
 /**
  * Who may write a script, and what happens when they cannot.
  * Only the three strongest free writers write, edit and judge. When Google says "busy" (it does, right after the daily refill, when everyone comes back) the
- * studio waits and asks again. When the day's free requests are really gone it stops with WaitForBest: the film is parked and started again later by itself.
+ * run stops with WaitForBest: the film is paused and asks for his own script. It is never started again by itself.
  * A weaker model never writes a script.
  */
 import type { Ask } from './research'

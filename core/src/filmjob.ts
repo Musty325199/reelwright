@@ -8,7 +8,7 @@ import type { JobFs } from './jobs'
 import { ID_RE } from './jobs'
 import { AUTO_FIELDS, pickFor, rulePicks, type AutoField, type Picks } from './pick'
 import { checkLook, checkUpload, withCredit, type Upload } from './look'
-import { nextRefill, WaitForBest } from './strong'
+import { WaitForBest } from './strong'
 import { bodyWords } from './body'
 import { FILM_STYLES, isDrawn, polishStory, speakerOf, changeScenes, linesText, oneVoice, parseEdited, planBoard, storyHash, storyProblems, storySeconds, unsourced, writePack, writeStory, FILM_ROLES, NARRATORS, type CastMember, type FilmInput, type FilmPack, type FilmStory, type Storyboard, type StoryVerdict } from './film'
 
@@ -82,9 +82,7 @@ export async function filmUseScript(d: FilmDeps, id: string, text: string): Prom
   const lines = text.trim().slice(0, 16_000); if (lines.split(/\s+/).filter(Boolean).length < 20) return saveFilm(d.fs, d.now, r, { message: 'That script is too short, so it was not used. It needs at least 20 words.' })
   const { voices: _, ...input } = r.input; r = await saveFilm(d.fs, d.now, r, { state: 'running', waitingFor: undefined, message: undefined, retryAt: undefined, tries: undefined, busyUntil: undefined, story: undefined, step: 'Reading your script', input: { ...input, lines, format: input.format } }); return r.picks ? write(d, r, { key: `own${r.rev}` }) : begin(d, { ...r, todo: undefined })
 }
-/** How often a parked script is tried by itself, and the minutes between tries. Each try asks every writer once, so a whole day of trying still leaves room in Google's 20 answers a day for the script itself. */
-export const WRITER_TRIES = 9
-const GAPS = [30, 30, 45, 60, 60, 90, 90, 120]
+/** Google is asked once. If its best writers cannot answer, the film stops there and asks for his script. It never asks again by itself, so no free requests are wasted. */
 const lagos = (t: number) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(t))
 /** Write, then a strict reader judges it. If the best writers cannot be reached the film is parked, never handed to a weaker one. */
 async function write(d: FilmDeps, r: FilmRecord, todo: { note?: string; key: string }): Promise<FilmRecord> {
@@ -96,10 +94,9 @@ async function write(d: FilmDeps, r: FilmRecord, todo: { note?: string; key: str
     return await saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, story, retryAt: undefined, tries: undefined, todo: undefined, title: story.titles[0] ?? r.title, message: !given && !verdict ? 'The strict check could not run on this one, so read it carefully before you approve.' : verdict && !verdict.pass ? 'Not good enough yet. The strict check still found faults, listed below. Ask for a change, edit it, or drop this idea.' : todo.note ? 'Here is the new version.' : 'Read the script. Change any line you like, then approve it.' })
   } catch (e) {
     if (e instanceof WaitForBest) {
-      // Busy: it keeps trying through the day, further and further apart. Used up: once, after the refill. Then it stops and he decides.
-      const tries = (r.tries ?? 0) + 1, now = Date.parse(d.now()); if (tries > WRITER_TRIES) return saveFilm(d.fs, d.now, r, { state: 'paused', stage: 'story', waitingFor: undefined, step: undefined, todo, tries: 0, retryAt: undefined, message: 'The best writers did not answer, so it stopped trying. No more requests are used. Paste your own script, or tap Continue to try again.' })
-      const at = e.why === 'busy' && tries < WRITER_TRIES ? now + GAPS[Math.min(tries, GAPS.length) - 1] * 60_000 : (e.why === 'busy' ? nextRefill(now) : e.at) + 10 * 60_000
-      return saveFilm(d.fs, d.now, r, { state: 'waiting', stage: 'story', waitingFor: 'writer', step: undefined, todo, tries: e.why === 'used_up' ? WRITER_TRIES : tries, retryAt: new Date(at).toISOString(), message: `Waiting for the best writer. ${e.why === 'used_up' ? "Today's free requests for the best writers are used up" : 'Google says its best writers are too busy right now'}. It tries ${e.why === 'used_up' || tries >= WRITER_TRIES ? 'one more time' : 'again'} around ${lagos(at)} (Lagos), then ${e.why === 'used_up' || tries >= WRITER_TRIES ? 'stops' : 'at most ' + (WRITER_TRIES - tries) + ' more'}. You can close the app.` })
+      const why = e.why === 'used_up' ? `Google's free limit for today is used up. It resets around ${lagos(e.at)} (Lagos).` : 'Google is too busy to write right now.'
+      if (todo.note && r.story) return saveFilm(d.fs, d.now, r, { state: 'waiting', stage: 'story', waitingFor: 'script', step: undefined, todo: undefined, tries: undefined, retryAt: undefined, message: `${why} Nothing was changed. Your last version is still here: edit the lines yourself, or ask again later.` })
+      return saveFilm(d.fs, d.now, r, { state: 'paused', stage: 'story', waitingFor: undefined, step: undefined, todo, tries: undefined, retryAt: undefined, message: `${why} It stopped after one try. Paste your own script to go on now, or tap Continue later to ask Google once more.` })
     }
     if (todo.note && r.story) return saveFilm(d.fs, d.now, r, { state: 'waiting', waitingFor: 'script', step: undefined, todo: undefined, retryAt: undefined, message: `It could not be rewritten (${plainError(e, d.mask).slice(0, 160)}). The last version is still here.` })
     return fail(d, r, e)
