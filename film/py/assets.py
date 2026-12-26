@@ -1,6 +1,6 @@
 # python assets.py <project>   finds, downloads and prepares one real picture or clip per scene of a storyboard whose style is "real".
 # Sources: Pixabay (key in PIXABAY_API_KEY, photos + clips) and Wikimedia Commons (public domain / CC only). Writes a/<scene>/…, assets.json, credits.txt
-import sys,json,os,re,time,subprocess,io,html,urllib.request,urllib.parse,numpy as np,cv2
+import sys,json,os,re,time,subprocess,shutil,io,html,urllib.request,urllib.parse,numpy as np,cv2
 P=sys.argv[1]; J=json.load(open(P+'/storyboard.json')); MD=os.environ.get('FILM_MODELS',os.path.expanduser('~/film-models')); KEY=os.environ.get('PIXABAY_API_KEY') or os.environ.get('PIXABAY_KEY'); UA={'User-Agent':'Reelwright/1.0 (https://github.com/Musty325199/reelwright)'}
 WIDE=J.get('format')=='16:9'; DOCU=WIDE; FPS=30; STOP=set('a an the of in on at and or to with for from old real photo picture image'.split())
 def get(u,big=False):
@@ -38,7 +38,7 @@ def pixabay(q,kind):
         else: R.append(dict(kind='photo',url=h['largeImageURL'],th=h.get('webformatURL'),text=h['tags'],credit=f"Pixabay / {h['user']}",page=h['pageURL'],s=score(q,h['tags'])+.2-i*.02))
     for c in R: c['m']=score(q,c['text'])
     SAID[q,kind]=R; return [dict(c) for c in R]
-NOTPHOTO=re.compile(r'\b(emoji|emoticon|smiley|icon|vector|clipart|cartoon|illustration|3d|render|graphic|symbol|wallpaper|ai generated|ux|ui|wireframe|infographic|template)\b',re.I)
+NOTPHOTO=re.compile(r'\b(emoji|emoticon|smiley|icon|vector|clipart|cartoon|illustration|3d|render|graphic|symbol|wallpaper|ai generated|ux|ui|wireframe|infographic|template|green.?screen|chroma.?key|chroma|blue.?screen|alpha.?channel|transparent background|mock.?up|surreal|surrealism|fantasy|photomontage|photoshop|composing|digital art)\b',re.I)
 def commons(q):
     u='https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=12&gsrsearch='+urllib.parse.quote(q+' filetype:bitmap')+'&prop=imageinfo&iiprop=url|size|extmetadata|mime&iiurlwidth=1600'
     try: d=json.loads(get(u)).get('query',{}).get('pages',{})
@@ -79,6 +79,9 @@ def framing(F,w,h,text,q,top_touch):
         return [round(v,4) for v in (x0,y0,x1-x0,y1-y0)]
     if PEOPLE.search(text) and top_touch and not re.search(r'\b(hands?|feet|shoes|crowd|silhouette)\b',q,re.I): raise ValueError('a person without a head in the photo')
     return None
+def keyed(a):
+    """A flat green area made for editors to cut out. Leaves and grass are never this pure."""
+    b,g,r_=[c.astype(np.float32) for c in cv2.split(cv2.resize(a[...,:3],(160,90),interpolation=cv2.INTER_AREA))]; return float(((g>95)&(g>1.6*r_)&(g>1.6*b)).mean())>.08
 def photo(i,data,want,commons_=False,text='',q=''):
     a=cv2.imdecode(np.frombuffer(data,np.uint8),cv2.IMREAD_UNCHANGED)
     if a is None: raise ValueError('not a picture')
@@ -86,6 +89,7 @@ def photo(i,data,want,commons_=False,text='',q=''):
     if a.ndim==2: a=cv2.cvtColor(a,cv2.COLOR_GRAY2BGR)
     if a.shape[2]==4:      # see-through pictures hide torn colours under the clear part, so they get a plain dark backdrop
         al=a[...,3:].astype(np.float32)/255; a=(a[...,:3]*al+np.float32([44,36,32])*(1-al)).astype(np.uint8)
+    if keyed(a): raise ValueError('a green screen')
     F0=faces(a)
     if commons_ and F0: raise ValueError('shows a real person')
     h,w=a.shape[:2]; T=1500 if WIDE else 2100; k=T/h if not WIDE else 2100/w; k=min(k,2.4)
@@ -110,7 +114,9 @@ def clip(i,c,need,q=''):
     d=f'{P}/a/{i}'; src=d+'/src.mp4'; open(src,'wb').write(get(c['url'])); need=min(need+.3,c['dur']); st=max(0,min((c['dur']-need)/2,3)); V=cv2.VideoCapture(src); F=[]; w=h=0
     for u in(.1,.5,.9):
         V.set(cv2.CAP_PROP_POS_MSEC,(st+need*u)*1000); ok,a=V.read()
-        if ok: h,w=a.shape[:2]; F+=faces(a)
+        if ok:
+            if keyed(a): raise ValueError('a green screen')
+            h,w=a.shape[:2]; F+=faces(a)
     fb=framing(F,w,h,c['text'],q,False) if w else None; crop=1.; x=0.
     if not WIDE and w>h*.72: crop=h*.72/w; mid=fb[0]+fb[2]/2 if fb else .5; x=float(np.clip(mid-crop/2,0,1-crop))
     vf='fps=30,scale=-2:1080' if WIDE else f'fps=30,crop=iw*{crop:.4f}:ih:iw*{x:.4f}:0,scale=-2:1920'
@@ -127,21 +133,24 @@ def need(i):
     if not LN: return 5
     L=LN['lines']; k=[q for q in range(NS) if S[q]['line']==S[i]['line']]; l=L[S[i]['line']]; return max(2.5,(l['end']-l['start'])/len(k)+1.6) if k else 4
 GLAM=re.compile(r'\b(sexy|model|beauty|beautiful|fashion|glamour|lingerie|bikini|makeup|earring|attractive|erotic|nude)\b',re.I); WOMAN=re.compile(r'\b(woman|women|girl|girls|lady)\b',re.I); PEOPLE=re.compile(r'\b(man|woman|men|women|people|person|girl|boy|crowd|worker|executive|boss|doctor|soldier|portrait|hands?|scientist|engineer|family|couple)s?\b',re.I)
-def ask_ai(parts):
+def ask_ai(parts,read=None):
+    read=read or read_picks
     G=os.environ.get('GEMINI_API_KEY')
     if not G: return []
-    for m in('gemini-3.5-flash-lite','gemini-3.1-flash-lite'):
+    for n,m in enumerate(('gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-3.5-flash-lite')):
+        if n==2: time.sleep(15)
         try:
             r=urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent',data=json.dumps({'contents':[{'role':'user','parts':parts}],'generationConfig':{'responseMimeType':'application/json','maxOutputTokens':6000}}).encode(),headers={'content-type':'application/json','x-goog-api-key':G})
-            d=json.loads(urllib.request.urlopen(r,timeout=90).read()); t=''.join(p.get('text','') for p in d['candidates'][0]['content']['parts']); return read_picks(t)
+            d=json.loads(urllib.request.urlopen(r,timeout=90).read()); t=''.join(p.get('text','') for p in d['candidates'][0]['content']['parts']); return read(t)
         except Exception as x: print('picture choice:',type(x).__name__,getattr(x,'code',''))
     return []
 def read_picks(t):
-    """scene, pick and an optional better search, whatever order or wrapping the model used"""
+    """scene, every candidate that fits with the best first, and an optional better search, whatever order or wrapping the model used"""
     R=[]
     for o in re.findall(r'\{[^{}]*\}',t):
         a=re.search(r'"scene"\s*:\s*"?(\d+)',o); b=re.search(r'"pick"\s*:\s*"?(-?\d+)',o); c=re.search(r'"search"\s*:\s*"([^"]{3,60})"',o)
-        if a and b: R.append((int(a[1]),int(b[1]),c[1] if c else ''))
+        e=re.search(r'"also"\s*:\s*\[([^\]]*)\]',o)
+        if a and b: k=int(b[1]); R.append((int(a[1]),([k]+[int(x) for x in re.findall(r'\d+',e[1] if e else '') if int(x)!=k]) if k>=0 else [],c[1] if c else ''))
     assert R,'no picks'; return R
 CELL=300
 def sheet(part):
@@ -158,20 +167,50 @@ def sheet(part):
         q=(CELL-8)/max(im.shape[:2]); im=cv2.resize(im,None,fx=q,fy=q,interpolation=cv2.INTER_AREA)[:CELL-8,:CELL-8]; y=r*(CELL+34)+34; x=k*CELL+4; out[y:y+im.shape[0],x:x+im.shape[1]]=im
         cv2.putText(out,f'SCENE {part[r][0]}  PICK {k}',(x+4,y-9),cv2.FONT_HERSHEY_SIMPLEX,.62,(255,255,255),2,cv2.LINE_AA)
     return cv2.imencode('.jpg',out,[1,82])[1].tobytes(),sum(i is not None for i in ims)
-def choose(jobs):
-    """The free AI LOOKS at the candidates, a few scenes at a time, and picks the one that shows what the line says. Returns {scene:(pick, better search)}. Without it, word matching decides."""
+RULES=('You choose the pictures for a narrated video. Judge what you SEE, not the file names. Pick the candidate a viewer would at once accept as showing what the line says, in a video about this subject. '
+ 'Reject the wrong object (a dining table is not a chess table), wrong century, wrong country, adverts, jokes, drawings, logos, green or blank screens made for editors, broken or striped pictures, and pictures that only share a word. '
+ 'The FEELING must fit too: nobody smiling, cheering or celebrating on a line about death, loss, crime, fear, danger or a serious question, and nothing gloomy on a happy line. ')
+def choose(jobs,last=False):
+    """The free AI LOOKS at the candidates, a few scenes at a time, and names every one that fits, best first. Returns {scene:([picks], better search)}. Without it, word matching decides."""
+    import base64
     out={}; jobs=[j for j in jobs if j[2]]
     for a in range(0,len(jobs),7):
         part=jobs[a:a+7]
-        rules=('You choose the pictures for a narrated video. Judge what you SEE, not the file names. Pick the candidate a viewer would at once accept as showing what the line says, in a video about this subject. Reject the wrong object (a dining table is not a chess table), wrong century, wrong country, adverts, jokes, drawings, logos, broken or striped pictures, and pictures that only share a word. '
-               'If none fits answer pick -1 and give "search": 2 or 3 plain words for one physical thing that would show this line and belongs to the subject. Reply with JSON only: {"picks":[{"scene":0,"pick":2},{"scene":1,"pick":-1,"search":"chess clock"}]}\nWHOLE SCRIPT: '+' '.join(TX)[:1800]+'\n\n')
+        rules=(RULES+('This is the last try for these lines, so a picture of the right subject, place or time that does not show every word is much better than none. Answer -1 only when every candidate shows the wrong subject or fights the feeling. ' if last else '')+'In "also" list the other candidates that fit just as well, best first. If none fits answer pick -1 and give "search": 2 or 3 plain words for one physical thing that would show this line and belongs to the subject. '
+               'Reply with JSON only: {"picks":[{"scene":0,"pick":2,"also":[4]},{"scene":1,"pick":-1,"also":[],"search":"chess clock"}]}\nWHOLE SCRIPT: '+' '.join(TX)[:1800]+'\n\n')
         words_=lambda n:'\n\n'.join(f'SCENE {i}\nLINE: {t}\nWANTED: {S[i]["image"]["search"]}\n'+'\n'.join(f'{k}. ({c["kind"]}) {c["text"][:90]}' for k,c in enumerate(C[:n])) for i,t,C in part)
         try: jpg,n=sheet(part)
         except Exception as x: print('no contact sheet:',type(x).__name__); n=0
-        import base64
         R=ask_ai([{'text':rules+'The picture shows the candidates. Each has its SCENE and PICK number above it.\n\n'+words_(5)},{'inline_data':{'mime_type':'image/jpeg','data':base64.b64encode(jpg).decode()}}]) if n else ask_ai([{'text':rules+words_(9)}])
-        out.update({i:(k,q) for i,k,q in R})
+        ok={i for i,_,_ in part}; out.update({i:(k,q) for i,k,q in R if i in ok})
     return out
+def second_look(L):
+    """The finished pictures once more, each beside its line. L is [(scene, line)]. Returns {scene: why} for clear mistakes only."""
+    import base64
+    bad={}; CW,CH=480,270
+    def frames(i):
+        a=A[i]; n=a.get('n',0); F=[f'a/{i}/{q}.jpg' for q in sorted({max(1,int(n*u)) for u in(.1,.5,.95)})] if a['type']=='clip' else [a.get('file') or a.get('bg') or a['fg']]
+        R=[]
+        for f in F:
+            m=cv2.imread(f'{P}/{f}',cv2.IMREAD_UNCHANGED)
+            if m is None: continue
+            if m.shape[2]==4: al=m[...,3:].astype(np.float32)/255; m=(m[...,:3]*al+40*(1-al)).astype(np.uint8)
+            q=min(CW/m.shape[1]/len(F),CH/m.shape[0]); R.append(cv2.resize(m,None,fx=q,fy=q,interpolation=cv2.INTER_AREA))
+        return R
+    def read(t):
+        assert '"wrong"' in t,'no answer'; R=[(re.search(r'"scene"\s*:\s*"?(\d+)',o),re.search(r'"sure"\s*:\s*"?(\d+)',o),re.search(r'"why"\s*:\s*"([^"]{0,120})',o)) for o in re.findall(r'\{[^{}]*\}',t)]; return [(int(a[1]),int(b[1]) if b else 0,c[1] if c else '') for a,b,c in R if a]
+    for a in range(0,len(L),12):
+        part=L[a:a+12]; out=np.full((-(-len(part)//3)*(CH+34),3*CW,3),18,np.uint8)
+        for k,(i,_) in enumerate(part):
+            x=k%3*CW; y=k//3*(CH+34)+34; cv2.putText(out,f'SCENE {i}',(x+6,y-9),cv2.FONT_HERSHEY_SIMPLEX,.7,(255,255,255),2,cv2.LINE_AA)
+            for m in frames(i): w=min(m.shape[1],(k%3+1)*CW-x-2); out[y:y+m.shape[0],x:x+w]=m[:,:w]; x+=m.shape[1]
+        jpg=base64.b64encode(cv2.imencode('.jpg',out,[1,82])[1].tobytes()).decode()
+        R=ask_ai([{'text':'These pictures are already placed in a narrated video. A clip shows two or three of its frames side by side. Look at each picture beside its line and name only the CLEAR mistakes a viewer would notice: '
+          'the wrong thing, a feeling that fights the line (cheering on a sad or serious line), a green or empty screen, the wrong country or century, an advert, a drawing or a silly picture. A picture of the right subject, place or time is fine even if it does not show every word of the line, and must NOT be named. Most sets have none or one. '
+          'Say how sure you are from 0 to 10. Reply with JSON only: {"wrong":[{"scene":4,"why":"a man cheering on a line about theft","sure":10}]} or {"wrong":[]}\nWHOLE SCRIPT: '+' '.join(TX)[:1800]+'\n\n'+'\n'.join(f'SCENE {i}: {t}' for i,t in part)},{'inline_data':{'mime_type':'image/jpeg','data':jpg}}],read)
+        ok={i for i,_ in part}
+        for i,sure,why in [w for w in R if w[0] in ok][:4]: print(f'second look: scene {i+1}, {why}, sure {sure}/10'); bad.update({i:why} if sure>=9 else {})
+    return bad
 THUMB_ASK='(THUMBNAIL, seen as small as a stamp: pick the photo with ONE big clear subject, strong light and a simple background, and free space beside it for words) '
 TX=[l['text'] for l in json.load(open(P+'/script.json'))['lines']] if os.path.exists(P+'/script.json') else []; JOBS=[]
 def find(im,qs):
@@ -186,13 +225,33 @@ for i,s in enumerate(S):
     im=s.get('image') or {}
     if (OLD and i<len(OLD) and i not in ONLY) or s.get('card') or not im.get('search'): JOBS.append((i,'',[])); continue
     JOBS.append((i,THUMB_ASK+s['words'] if s.get('thumb') else TX[s['line']] if s['line']<len(TX) else '',find(im,[im['search'],*(im.get('alt') or [])])))
-PICK=choose(JOBS[:NS]); PICK.update(choose(JOBS[NS:]))
-# nothing fitted: look once more with the words the AI asked for
-again=[(i,q) for i,(k,q) in PICK.items() if k<0 and q and i<len(S) and S[i].get('image')]
-if again:
-    for i,q in again: S[i]['image']['search']=q; JOBS[i]=(i,JOBS[i][1],find(S[i]['image'],[q]))
-    for i,v in choose([JOBS[i] for i,_ in again]).items(): PICK[i]=v
-    for i,q in again: print(f'scene {i+1}: looked again for "{q}" ->',PICK.get(i,('?',))[0])
+for c in OC:                            # pictures of the scenes that stay are taken already
+    m=re.match(r'Scene (\d+):.* - (\S+)$',c)
+    if m and int(m[1])-1 not in ONLY: used.add(m[2])
+if OLD:                                 # he asked for another picture, so the ones he has seen for that scene are out
+    TRIED={i:set((OLD[i] or {}).get('tried') or [])|{m[2] for m in (re.match(r'(.*): .* - (\S+)$',c) for c in OC) if m and m[1]==name(i)} for i in ONLY if i<len(OLD)}
+else: TRIED={}
+JOBS=[(i,t,[c for c in C if c['page'] not in (used if i<NS else ()) and c['page'] not in TRIED.get(i,())]) for i,t,C in JOBS]
+FITS={}                                 # what the AI said fits, best first; a scene that is not in here was not looked at
+def settle(jobs,last=False):
+    """Looks at the candidates, gives each scene its best free picture, and returns the scenes that are left with none."""
+    R=choose(jobs,last); left=[]
+    for i,t,C in jobs:
+        if i not in R: continue
+        k,q=R[i]; FITS[i]=[C[x] for x in k if x<len(C)]; free=next((c for c in FITS[i] if c['page'] not in taken),None)
+        if free: taken.add(free['page'])
+        else: left.append((i,t,q or S[i]['image']['search'],C[:5]))
+    return left
+def again(left,why):
+    J2=[]
+    for i,t,q,old in left:
+        if q!=S[i]['image']['search']: print(f'scene {i+1}: {why}, looking for "{q}"')
+        FITS.pop(i,None); S[i]['image']['search']=q
+        C=[c for c in find(dict(S[i]['image']),[q,*(S[i]['image'].get('alt') or [])]) if c['page'] not in {o['page'] for o in old} and c['page'] not in taken and c['page'] not in TRIED.get(i,())]; old=[o for o in old if o['page'] not in taken]; C=C[:3]+old[:2]+C[3:]+old[2:]; J2.append((i,t,C)); JOBS[i]=(i,t,C)       # new ones beside the best of the first look
+    return settle(J2,True)
+taken=set(used)
+again(settle(JOBS[:NS]),'nothing free fits')
+taken=set(); settle(JOBS[NS:])
 covers=set()
 def cover(i,C,q):
     """A thumbnail lives at the size of a stamp, so of the first few candidates that show the right thing, the one with a single big clear subject wins."""
@@ -205,29 +264,39 @@ def cover(i,C,q):
         o["luma"]=round(float(g.mean()),1)
         if o.get('fg'):
             m=cv2.imread(f'{P}/{o["fg"]}',cv2.IMREAD_UNCHANGED)[...,3]; n,lab,st,_=cv2.connectedComponentsWithStats((m>128).astype(np.uint8)); a=float((m>128).mean()); one=st[1:,4].max()/max(1,(m>128).sum()) if n>1 else 0; b=.6*one+.6*min(1,a/.16)-(.4 if a>.55 else 0)
-        s=(1.6 if k==0 and i in PICK else 1-.2*k)-(0 if score(q,c['text'])>=.5 else .6)+.5*b+min(.2,v*.2)      # the one the AI chose by looking starts ahead
+        s=(1.6 if k==0 and i in FITS else 1-.2*k)-(0 if score(q,c['text'])>=.5 else .6)+.5*b+min(.2,v*.2)      # the one the AI chose by looking starts ahead
         if best is None or s>best[0]: best=(s,o,c); subprocess.run(['rm','-rf',d+'_best']); subprocess.run(['cp','-r',d,d+'_best'])
     if not best: print(name(i),q,'-> nothing fits'); return None
     subprocess.run(['rm','-rf',d]); os.rename(d+'_best',d); _,o,c=best; covers.add(c['page']); CR.append(f"{name(i)}: {c['credit']} - {c['page']}"); print(name(i),q,'->',c['text'][:70]); return o
+def get_one(i,C,im):
+    """The first candidate that downloads and survives every check, or nothing."""
+    for c in C[:7]:
+        if c['page'] in used: continue
+        try: subprocess.run(['rm','-rf',f'{P}/a/{i}']); os.makedirs(f'{P}/a/{i}',exist_ok=True); out=clip(i,c,need(i),im['search']) if c['kind']=='clip' else photo(i,get(c['url']),im.get('effect'),'Commons' in c['credit'],c['text'],im['search']); used.add(c['page']); CR[:]=[x for x in CR if not x.startswith(name(i)+':')]+[f"{name(i)}: {c['credit']} - {c['page']}"]; out['tried']=sorted(TRIED.get(i,set())|{c['page']}); print(i+1,im['search'],'->',out['type'],c['text'][:70]); return out
+        except Exception as x: print('skip',i+1,type(x).__name__,str(x)[:80])
+    return None
+def usable(i,C): return FITS[i] if i in FITS else [c for c in C if not DOCU or c.get('m',1)>=.5]      # nobody looked at them, so the picture's own words must agree with the search
 for (i,_,C),s in zip(JOBS,S):
     im=s.get('image') or {}
     if OLD and i<len(OLD) and i not in ONLY: A.append(OLD[i]); CR+=[c for c in OC if c.startswith(name(i)+':')]; continue
-    subprocess.run(['rm','-rf',f'{P}/a/{i}'])
     if s.get('card') or not im.get('search'): A.append(None); continue
-    os.makedirs(f'{P}/a/{i}',exist_ok=True); out=None; k=PICK.get(i,(0,''))[0]
-    if 0<=k<len(C): C=[C[k]]+C[:k]+C[k+1:]
-    elif k<0: C=[]                      # looked at twice and nothing fits
-    if DOCU and i not in PICK: C=[c for c in C if c.get('m',1)>=.5]      # nobody looked at them, so the picture's own words must agree with the search
-    if s.get('thumb'): C=[c for c in C if c['kind']=='photo' and c['page'] not in covers]
-    else: C=[c for c in C if c['page'] not in used]
-    C=C[im.get('pick',0)%max(1,len(C)):] if C else C
-    if s.get('thumb'): out=cover(i,C,im['search']); A.append(out); continue
-    for c in C[:7]:
-        try: out=clip(i,c,need(i),im['search']) if c['kind']=='clip' else photo(i,get(c['url']),im.get('effect'),'Commons' in c['credit'],c['text'],im['search']); used.add(c['page']); CR.append(f"{name(i)}: {c['credit']} - {c['page']}"); print(i+1,im['search'],'->',out['type'],c['text'][:70]); break
-        except Exception as x: print('skip',i+1,type(x).__name__,str(x)[:80])
+    if s.get('thumb'): os.makedirs(f'{P}/a/{i}',exist_ok=True); A.append(cover(i,[c for c in (FITS.get(i) or C) if c['kind']=='photo' and c['page'] not in covers],im['search'])); continue
+    out=get_one(i,usable(i,C),im)
     if not out:
         print(i+1,im['search'],'-> nothing fits'); last=next((x for x in reversed(A[-2:]) if x and x['type']=='photo' and not x.get('again')),None) if not DOCU else None; out=dict(last,again=1) if last else None      # never a leftover: the player shows the line's own words instead
     A.append(out)
+# the second look, and one more try for what it finds. A picture he asked for himself is never overruled
+if not ONLY:
+    bad=second_look([(i,TX[S[i]['line']]) for i in range(NS) if A[i] and not A[i].get('again') and S[i]['line']<len(TX)]); taken=set(used)
+    for i in bad:
+        # first what was already found to fit, then a fresh search for what the line asked for. Two opinions stand against each other here, so a picture that was chosen by looking only goes when a better one is found
+        seen_=i in FITS; d=f'{P}/a/{i}'; shutil.copytree(d,d+'_keep',dirs_exist_ok=True); shown={c['page'] for c in JOBS[i][2][:5]}|{x[2] for x in (re.match(r'(.*): .* - (\S+)$',c) for c in CR) if x and x[1]==name(i)}; out=get_one(i,[c for c in FITS.get(i,[]) if c['page'] not in used],S[i]['image'])
+        if not out:
+            FITS.pop(i,None); C=[c for q in [S[i]['image']['search'],*(S[i]['image'].get('alt') or [])][::-1] for c in find(dict(S[i]['image']),[q]) if c['page'] not in shown and c['page'] not in used]; settle([(i,TX[S[i]['line']],C)]); out=get_one(i,FITS.get(i,[]),S[i]['image'])
+        if out: A[i]=out
+        elif seen_ or not DOCU: shutil.copytree(d+'_keep',d,dirs_exist_ok=True); print(i+1,'-> nothing better, it stays')
+        else: A[i]=None; CR[:]=[x for x in CR if not x.startswith(name(i)+':')]; print(i+1,'-> words instead')
+        shutil.rmtree(d+'_keep',ignore_errors=True)
 want=[i for i,s in enumerate(S[:NS]) if not s.get('card') and (s.get('image') or {}).get('search')]; got=sum(A[i] is not None for i in want)
 if DOCU and not ONLY and len(want)>8 and got<len(want)*.5: print(f'Error: only {got} of {len(want)} pictures were found, so the video would be mostly words. Try again in a few minutes.'); sys.exit(4)
 json.dump(A,open(P+'/assets.json','w')); open(P+'/credits.txt','w').write('\n'.join(CR)); print(sum(a is not None for a in A[:NS]),'of',sum(1 for s in S[:NS] if not s.get('card')),'scenes have a real picture;',sum(a is not None for a in A[NS:]),'thumbnail pictures')

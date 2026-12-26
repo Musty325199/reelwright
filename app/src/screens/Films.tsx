@@ -177,7 +177,7 @@ function ScenesStep({ film, step, busy }: { film: Film; step: (b: Record<string,
       : <button type="button" className={`btn w-full ${n ? 'quiet' : 'accent'}`} disabled={busy} onClick={() => void step({ step: 'render', boardRev: film.boardRev, look })}><Play size={18} aria-hidden />Make the video</button>}</div>
     <Sheet open={open != null} onOpenChange={(o) => !o && setOpen(null)} title={`Scene ${(open ?? 0) + 1}`}>{open != null && S[open] && <div className={`${G} gap-4`}>
       <div className={tall ? 'w-40 mx-auto' : ''}><Pic path={`/films/${film.id}/img/s${open}.jpg?r=${film.boardRev ?? 0}`} alt={S[open].what} tall={tall} /></div><p className="m-0">{S[open].text}</p>
-      {real && <button type="button" className="btn quiet" onClick={() => { setFix({ ...fix, [open]: '' }); setOpen(null) }}>Try another picture</button>}
+      {real && S[open].what.startsWith('picture:') && <button type="button" className="btn quiet" onClick={() => { setFix({ ...fix, [open]: '' }); setOpen(null) }}>Try another picture</button>}
       <TextArea label="What should it show?" rows={3} value={draft} onChange={setDraft} placeholder={real ? 'A courthouse in Canada, or [number: $26 MILLION | frozen by a bank]' : body ? 'Go closer and show the clot forming' : 'She drops the letter and steps back, scared'} />
       <div className="flex gap-2 flex-wrap"><button type="button" className="btn accent" disabled={!draft.trim()} onClick={() => { setFix({ ...fix, [open]: draft.trim() }); setOpen(null) }}>Add this change</button>{open in fix && <button type="button" className="btn quiet" onClick={() => { const x = { ...fix }; delete x[open]; setFix(x); setOpen(null) }}>Keep it as it is</button>}</div></div>}</Sheet>
   </section>)
@@ -214,7 +214,7 @@ function Manage({ film, busy, starting, stop, step, remove }: { film: Film; busy
 }
 export function FilmPage() {
   const [params] = useSearchParams(); const id = params.get('id') ?? ''; const { film, error, step, stop, remove, busy, starting } = useFilm(id); const connected = isConfigured(useConfig())
-  const at = useMemo(() => (!film || !film.stage || film.stage === 'story' ? 0 : film.stage === 'board' ? 1 : film.state === 'done' ? 3 : 2), [film]); const [show, setShow] = useState(false)
+  const at = useMemo(() => (!film || !film.stage || film.stage === 'story' ? 0 : film.stage === 'board' ? 1 : film.state === 'done' ? 3 : 2), [film]); const [show, setShow] = useState(false); const [edit, setEdit] = useState(false); useEffect(() => { if (busy) setEdit(false) }, [busy])
   return (<><Header kicker={film?.input ? `${STYLE_NAME[film.input.style]} · ${film.input.format === 'short' ? 'Short' : 'Long'}` : 'Video'} title={film?.title ?? 'Your video'} back="/" /><Page><div className={`${G} gap-5 max-w-2xl lg:max-w-none`}>
     {!connected ? <Connect /> : <>
       <ol className="m-0 p-0 list-none grid grid-cols-4 gap-1" aria-label="Steps">{['Script', 'Scenes', 'Making', 'Ready'].map((l, i) => <li key={l} aria-current={i === at ? 'step' : undefined} className="grid gap-1"><span aria-hidden className="h-1.5 rounded-full" style={{ background: i <= at ? 'var(--c-accent)' : 'var(--c-line)' }} /><span className={`text-sm ${i === at ? 'font-semibold' : 'text-muted'}`}>{l}</span></li>)}</ol>
@@ -223,7 +223,8 @@ export function FilmPage() {
       {film && <Manage film={film} busy={busy} starting={starting} stop={stop} step={step} remove={remove} />}
       {film && !busy && film.story && (film.waitingFor === 'script' || (film.state === 'failed' && film.stage === 'story')) && <ScriptStep film={film} step={step} busy={busy} />}
       {film && !busy && film.waitingFor === 'scenes' && <ScenesStep film={film} step={step} busy={busy} />}
-      {film?.state === 'done' && !busy && <DoneStep film={film} step={step} />}
+      {film?.state === 'done' && !busy && film.madeOn !== 'device' && !!film.scenes?.length && <div className="grid gap-2 justify-items-start"><button type="button" className="btn" onClick={() => setEdit(!edit)}>{edit ? 'Back to the video' : 'Change a scene'}</button>{edit && <p className="m-0 text-muted">Tap the scenes you want to change. The script and the voice stay the same. Your finished video stays here until you make it again.</p>}</div>}
+      {film?.state === 'done' && !busy && (edit ? <ScenesStep film={film} step={step} busy={busy} /> : <DoneStep film={film} step={step} />)}
       {film?.story && film.waitingFor !== 'script' && <div className="flex gap-2 flex-wrap"><button type="button" className="btn quiet" onClick={() => setShow(!show)}>{show ? 'Hide the script' : 'Show the script'}</button></div>}
       {show && film?.story && <p className="card m-0 p-3 whitespace-pre-wrap">{film.story.text}</p>}
       {film?.state === 'failed' && !film.waitingFor && <Link to={`/new?topic=${encodeURIComponent(film.input?.idea ?? '')}`} className="btn accent no-underline justify-self-start">Try again</Link>}
