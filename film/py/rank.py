@@ -31,12 +31,19 @@ def unwritten(F):
     k=int(13*u)|1; q=cv2.dilate(q2,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(k,k))); ys,xs=np.where(q>0); y0,y1,x0,x1=max(0,ys.min()-30),min(h,ys.max()+30),max(0,xs.min()-30),min(w,xs.max()+30); mm=q[y0:y1,x0:x1]; sf=cv2.GaussianBlur(mm,(0,0),2)[...,None]/255.; print('writing removed',round(float((q>0).mean()),3))
     for i,f in enumerate(F): a=f[y0:y1,x0:x1]; z=cv2.inpaint(a,mm,5,cv2.INPAINT_TELEA); b=cv2.GaussianBlur(z,(0,0),2.2); f=f.copy(); f[y0:y1,x0:x1]=(b*sf+z*(1-sf)).astype(np.uint8); F[i]=f
     return F
+def writing(F):
+    """Where lines of white letters stand still in a clip, from 0 (top) to 1: the captions keep away from them."""
+    h=F[0].shape[0]; G=np.stack([cv2.resize(f,(360,max(8,int(360*h/f.shape[1])))).min(2) for f in F[::max(1,len(F)//10)]]); m=(np.percentile(G,15,axis=0)>190).astype(np.uint8); n,_,st,_=cv2.connectedComponentsWithStats(m); q=np.zeros_like(m); k=0
+    for x,y,a,b,c in st[1:]:
+        if 4<=b<=26 and 1<=a<=30 and c>5: q[y:y+b,x:x+a]=1
+    n,_,st,_=cv2.connectedComponentsWithStats(cv2.dilate(q,np.ones((3,15),np.uint8))); return [(y/q.shape[0],(y+b)/q.shape[0]) for x,y,a,b,c in st[1:] if a>60 and b<44]
+def clearness(f): g=cv2.cvtColor(cv2.resize(f,(270,max(8,int(270*f.shape[0]/f.shape[1]))),interpolation=cv2.INTER_AREA),cv2.COLOR_BGR2GRAY); return float(cv2.Laplacian(g,cv2.CV_32F).std())*min(1,g.mean()/60)
 def trimmed(c):
     """Only the part he chose, upright, 30 fps, and without the black bars or the writing that other apps put on them."""
     f=f"{P}/clips/{c['rank']}.bin"
     try: v,sound,dur=probe(f)
     except Exception: raise SystemExit(f"Error: Clip {c['rank']} could not be read. Upload it again.")
-    a=max(0,min(float(c.get('from',0)),dur-.3)); b=min(dur,max(a+.6,float(c.get('to') or dur))); m=min(max(float(c.get('moment',(a+b)/2)),a+.1),b-.1); pre=max(a,m-3.2); post=min(b,m+7)
+    a=max(0,min(float(c.get('from',0)),dur-.3)); b=min(dur,max(a+.6,float(c.get('to') or dur))); m=min(max(float(c.get('moment',(a+b)/2)),a+.1),b-.1); pre=max(a,m-5.6); post=min(b,m+7)
     raw=subprocess.Popen(['ffmpeg','-v','error','-ss',str(pre),'-i',f,'-t',str(post-pre),'-vf',f'fps={FPS},scale=w=trunc(min(1280\\,iw)/2)*2:h=-2','-f','image2pipe','-c:v','mjpeg','-q:v','2','-'],stdout=subprocess.PIPE); F=[]; buf=raw.stdout.read(); raw.wait(); i=0
     while True:
         s=buf.find(b'\xff\xd8\xff',i); e=buf.find(b'\xff\xd9',s+2)
@@ -64,7 +71,7 @@ def trimmed(c):
         t=d.sum() or 1; fx=float((d.sum(0)*np.arange(d.shape[1])).sum()/t/d.shape[1]) if t>1 else .5; fy=float((d.sum(1)*np.arange(d.shape[0])).sum()/t/d.shape[0]) if t>1 else .5; 
         if not zone: fx=.5+(fx-.5)*.7; fy=.5+(fy-.5)*.7
     luma=float(np.mean([cv2.resize(x,(32,32)).mean() for x in F[::max(1,len(F)//6)]])); h,w=F[0].shape[:2]; print(f"clip {c['rank']}: {w}x{h}, {len(F)} frames, moment {m-pre:.2f}, look {fx:.2f} {fy:.2f}{' (he tapped)' if told else ' (named)' if zone else ''}, light {luma:.0f}")
-    return dict(F=F,A=A,m=m-pre,end=len(F)/FPS,x=min(1,max(0,fx)),y=min(1,max(0,fy)),told=told,sure=told or zone,box=w/h>.8,luma=luma,lut=np.clip(255*(np.arange(256)/255)**(np.clip(np.log(108/255)/np.log(max(luma,18)/255),.62,1.02))*1.03,0,255).astype(np.uint8))
+    return dict(F=F,A=A,m=m-pre,end=len(F)/FPS,x=min(1,max(0,fx)),y=min(1,max(0,fy)),told=told,sure=told or zone,box=w/h>.8,wr=writing(F),luma=luma,lut=np.clip(255*(np.arange(256)/255)**(np.clip(np.log(108/255)/np.log(max(luma,18)/255),.62,1.02))*1.03,0,255).astype(np.uint8))
 C={r:trimmed(CL[r]) for r in ORDER}
 # ---------- the voice, cut into its parts
 from scipy.io import wavfile
@@ -94,9 +101,16 @@ def words(k,t0,until,y=None):
     if len(G)>1 and len(G[-1])==1 and len(G[-1][0][0])<4: G[-2]+=G.pop()
     for i,g in enumerate(G):
         t=' '.join(x[0] for x in g).upper().strip('"“”.,;: '); last=i==len(G)-1; CP.append(dict(a=t0+(g[0][1] if i else 0),b=until if last else t0+G[i+1][0][1],t=t,c=YEL if last else WHITE,z=112 if last else 98,y=y))
+def setup(c,s0):
+    """When the picture is quiet right before the funny moment, the thing that led to it is shown first (she throws; then: where did it go?)."""
+    if s0<1.: return None
+    Z=[cv2.GaussianBlur(cv2.cvtColor(cv2.resize(x,(72,72)),cv2.COLOR_BGR2GRAY),(0,0),1.5).astype(np.float32) for x in c['F'][:int(c['m']*FPS):3]]; d=np.array([np.abs(b-a).mean() for a,b in zip(Z,Z[1:])]); n=10; k=int(s0*FPS/3)
+    if len(d)<=k+3 or k<n: return None
+    v=[d[i:i+n].mean() for i in range(0,k-n+1)]; i=next(j for j,x in enumerate(v) if x>=.6*max(v)); return i*3/FPS if max(v)>2.2*np.median(d[k:-2])+.6 else None
 def fx(n,t,g): FX.append((n,t,g))
 hk=R['hook'].get('rank') or TOP; hk=hk if hk in C else TOP
-c=C[hk]; D=max(1.25,VO['hook']['d']+.12); lead=min(c['m'],D*.95); h=seg(hk,c['m']-lead,c['m']-.02,D,1.12,1.42,hook=1,ring=c['told'],ease='in'); VT.append(('hook',.04)); fx('rise',0,.28); fx('impact',T-.12,1.); fx('boom',T-.12,.8); NOMUSIC.append((0,T)); TIMES['hook']=0
+c=C[hk]; D=max(1.25,VO['hook']['d']+.12); lead=min(c['m'],D*.95); o=[(clearness(c['F'][i])*(1-.25*abs(i/FPS-(c['m']-lead))),i/FPS) for i in range(max(0,int((c['m']-lead-.9)*FPS)),max(1,int((c['m']-min(lead,.7))*FPS)),2) if i<len(c['F'])]; lead=c['m']-max(o)[1] if o else lead      # it opens on a clear picture
+h=seg(hk,c['m']-lead,c['m']-.02,D,1.12,1.42,hook=1,ring=c['told'],ease='in'); VT.append(('hook',.04)); fx('rise',0,.28); fx('impact',T-.12,1.); fx('boom',T-.12,.8); NOMUSIC.append((0,T)); TIMES['hook']=0
 for n,r in enumerate(ORDER):
     c=C[r]; m=c['m']; v=VO[str(r)]; TIMES[str(r)]=T; one=r==1; follows=n==0 and hk==r
     if one:
@@ -104,7 +118,9 @@ for n,r in enumerate(ORDER):
     if TPL=='number': seg(r,max(0,m-.6),max(0,m-.6)+.01,.55,card=r); fx('whoosh',T-.6,.7); fx('boom',T-.5,.7)
     elif n or hk!=r: fx('whoosh',T-.1,.7); fx('ding',T,.35)
     if not follows:
-        q=min(m,2.3 if one else 1.9); t0=T; seg(r,m-q,m,q,1.02,1.16 if not c['told'] else 1.22,punch=1,secret=one)
+        q=min(m,2.3 if one else 1.9); w0=setup(c,m-q)
+        if w0 is not None: seg(r,w0,w0+.95,.95,1.04,1.1,secret=one); fx('whoosh',T-.1,.5); one and NOMUSIC.append((T-1,T))
+        t0=T; seg(r,m-q,m,q,1.02,1.16 if not c['told'] else 1.22,punch=1,secret=one)
         if one: NOMUSIC.append((t0-.05,T)); LEAD is not None and FX.append((LEAD,t0+.02,min(1.,q)*.8,q+.15))
     s=SN[r]; sl=0 if s is None else len(s)/SR; E=.75 if s is None else min(max(.85,sl+.22),2.15); av=c['end']-m-.04; t0=T
     seg(r,m,m+min(E,av),E,1.16,1.3,hit=1,secret=one); NOMUSIC.append((t0-.18,t0+E))
@@ -173,12 +189,20 @@ def hookimg():
     G=G[:3]; I=[capt(t,146 if i==0 else 134,YEL if i==(0 if len(G)>1 else 9) else WHITE) for i,t in enumerate(G)]; im=Image.new('RGBA',(900,sum(int(i.height*.86) for i in I)+40)); y=0
     for i in I: im.alpha_composite(i,((900-i.width)//2,y)); y+=int(i.height*.86)
     return im
-CY={'list':935,'number':1300,'talk':1300}[TPL]
+CY={'list':935,'number':1300,'talk':1300}[TPL]; TOPS={'talk':498,'number':424,'list':424}
+def wide(c,w,h): return min(w/h,.9 if c['sure'] else 1.02)      # how tall a wide clip is cut: most of the screen, round the action
+def capy(c,z=1.1):
+    """the height for the words: the usual one, or the next one that is free of writing in the clip"""
+    h,w=c['F'][0].shape[:2]
+    if c['box']: z=1+(z-1)*.7; bh=W/wide(c,w,h); k=bh/min(h,w/wide(c,w,h))*z; ch=bh/k; mid=TOPS[TPL]+bh/2
+    else: k=max(W/w,H/h)*z; ch=H/k; mid=H/2
+    Y=min(max(c['y']*h,ch/2),h-ch/2); L=[(mid+(a*h-Y)*k-40,mid+(b*h-Y)*k+40) for a,b in c['wr']]; O={'list':[935,760,600],'number':[1300,1090,880,1460],'talk':[1300,1090,880,1460]}[TPL]
+    return next((y for y in O if all(y+130<a or y>b for a,b in L)),O[0])
 for q in CP:
-    s=next((s for s in SG[::-1] if s['t']<=q['a']+1e-6),SG[0]); bx=C[s['rank']]['box']; q['im']=capt(q['t'],q['z'],q['c']); q['y']=(505 if TPL=='list' and bx else 1565 if bx and TPL=='talk' else 1500 if bx else CY) if not s.get('cta') else 1000
+    s=next((s for s in SG[::-1] if s['t']<=q['a']+1e-6),SG[0]); q['im']=capt(q['t'],q['z'],q['c']); q['y']=capy(C[s['rank']]) if not s.get('cta') else 1000
 hi=hookimg(); CP.insert(0,dict(a=0,b=SG[0]['D'],im=hi,y=1330 if TPL!='talk' else 1350,still=1))
 for s in SG:
-    if s.get('replay') and not (TPL=='list' and C[s['rank']]['box']): CP.append(dict(a=s['t'],b=s['t']+s['D'],im=capt('INSTANT REPLAY',46,WHITE,(220,20,50)),y={'talk':552,'list':500,'number':720}[TPL],still=1))
+    if s.get('replay'): CP.append(dict(a=s['t'],b=s['t']+s['D'],im=capt('INSTANT REPLAY',46,WHITE,(220,20,50)),y={'talk':552,'list':500,'number':720}[TPL],still=1))
 btnimg=None
 def button(lt):
     p=lt>1.15; s=.9 if 1.08<lt<1.2 else 1; im=Image.new('RGBA',(640,170)); d=ImageDraw.Draw(im); d.rounded_rectangle([8,8,631,161],radius=76,fill=(120,120,120) if p else (255,0,0),outline=WHITE,width=7); d.text((320,84),'SUBSCRIBED' if p else 'SUBSCRIBE',font=font(70),fill='white',anchor='mm'); return im.resize((int(640*s),int(170*s)),Image.LANCZOS)
@@ -194,7 +218,7 @@ def picture(s,lt,n):
     if s.get('hook') and s['D']-lt<.12: z*=1.1
     h,w=f.shape[:2]
     if c['box']:      # a wide clip: big in the middle, itself blurred behind
-        z=1+(z-1)*.7; ar=min(w/h,1.25); bh=W/ar; cw=min(w,h*ar)/z; ch=cw/ar; X=min(max(c['x']*w,cw/2),w-cw/2); Y=min(max(c['y']*h,ch/2),h-ch/2); k=W/cw; b=cv2.warpAffine(f,np.float32([[k,0,W/2-X*k+dx],[0,k,bh/2-Y*k+dy]]),(W,int(bh)),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE); q=h*9/16; sm=cv2.GaussianBlur(cv2.resize(f[:,int(max(0,w/2-q/2)):int(w/2+q/2)],(54,96),interpolation=cv2.INTER_AREA),(0,0),5); g=cv2.convertScaleAbs(cv2.resize(sm,(W,H),interpolation=cv2.INTER_CUBIC),alpha=.7); y={'talk':612,'number':548,'list':600}[TPL]; e=min(H,y+int(bh)); g[y:e]=b[:e-y]; cv2.rectangle(g,(0,y-6),(W,y),(255,255,255),-1); cv2.rectangle(g,(0,e),(W,e+6),(255,255,255),-1); at=(W/2-X*k+dx+c['x']*w*k,y+bh/2-Y*k+dy+c['y']*h*k,k)
+        z=1+(z-1)*.7; ar=wide(c,w,h); bh=W/ar; cw=min(w,h*ar)/z; ch=cw/ar; X=min(max(c['x']*w,cw/2),w-cw/2); Y=min(max(c['y']*h,ch/2),h-ch/2); k=W/cw; b=cv2.warpAffine(f,np.float32([[k,0,W/2-X*k+dx],[0,k,bh/2-Y*k+dy]]),(W,int(bh)),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE); q=h*9/16; sm=cv2.GaussianBlur(cv2.resize(f[:,int(max(0,w/2-q/2)):int(w/2+q/2)],(54,96),interpolation=cv2.INTER_AREA),(0,0),5); g=cv2.convertScaleAbs(cv2.resize(sm,(W,H),interpolation=cv2.INTER_CUBIC),alpha=.7); y=TOPS[TPL]; e=min(H,y+int(bh)); g[y:e]=b[:e-y]; cv2.rectangle(g,(0,y-6),(W,y),(255,255,255),-1); cv2.rectangle(g,(0,e),(W,e+6),(255,255,255),-1); at=(W/2-X*k+dx+c['x']*w*k,y+bh/2-Y*k+dy+c['y']*h*k,k)
     else:
         high=c['sure'] and c['y']*h*max(W/w,H/h)<600      # what he tapped is near the top, where the title is: zoom less and bring the picture down
         if high: z=1+(z-1)*.4

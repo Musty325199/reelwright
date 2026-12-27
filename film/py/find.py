@@ -16,14 +16,30 @@ def web(u,data=None,tries=3):
         except Exception as e: err=str(e)[:80]; time.sleep(1+i)
     say('no answer from',urllib.parse.urlparse(u).netloc,err); return None
 ok=about(TITLE); Q=queries(TITLE); MAIN=mains(TITLE); PAGE=int(IN.get('page') or 0); say('about',MAIN,'| searching',Q)
-OFFCAT={'anime','cartoons','gaming','movies','celebrity','fashion','art','news','music'}
-def coub(a):
-    """short funny loops, the most liked first, in full quality"""
-    q,order,page=a; j=web(f'https://coub.com/api/v2/search/coubs?q={q_(q)}&order_by={order}&per_page=25&page={page}') or {}; out=[]
-    for c in j.get('coubs') or []:
-        V=((c.get('file_versions') or {}).get('html5') or {}).get('video') or {}; u=(V.get('higher') or V.get('high') or V.get('med') or {}).get('url'); w,h=(c.get('dimensions') or {}).get('big') or (0,0); tags=' '.join(t.get('title','') for t in c.get('tags') or []); cat={x.get('permalink') for x in c.get('categories') or []}
-        if not u or c.get('not_safe_for_work') or c.get('age_restricted') or cat&OFFCAT or (c.get('duration') or 0)<2: continue
-        out.append(dict(id='c-'+c['permalink'],title=c.get('title') or '',tags=tags,duration=c['duration'],views_total=c.get('views_count') or 0,likes=c.get('likes_count') or 0,url=u,h=min(w,h) if w else 720,site='coub',mute=True,page='https://coub.com/view/'+c['permalink'],hit=q))
+NEWS=re.compile(r'\b(trump|biden|police|cops?|ice agents?|israel\w*|gaza|palestin\w*|ukrain\w*|russia\w*|war|protest\w*|president|senator|congress\w*|minister|nazi|shoot\w*|shot|kill\w*|murder\w*|dies|died|dead|death|suicide|arrest\w*|genocide|republican|democrat|maga|musk|nsfw|porn|nude|naked|blood\w*|gore|abuse|assault)\b',re.I); FILE=re.compile(r'\.(mp4|webm|mov|gifv)(\?|$)',re.I)
+ROOMS=[('whatcouldgowrong@lemmy.world',6,1.2),('gifs@lemmy.world',8,.2),('gifs@lemmy.ca',5,.2),('wtf@lemmy.wtf',4,0),('videos@lemmy.world',4,0),('videos@lemmy.ml',2,0),('oneorangebraincell@lemmy.world',4,.8),('therewasanattempt@lemmy.world',3,.6),('contagiouslaughter@sh.itjust.works',2,.5),('animalsbeingderps@lemmy.world',2,1.),('perfectlycutscreams@lemmy.world',2,.8),('animals@beehaw.org',3,.2),('aww@lemmy.ml',3,0),('illegallysmolcats@lemmy.world',2,.3),('onlyvideos@lemmy.world',2,0)]
+def lemmy(a):
+    """clips people posted and voted for; the file itself is linked, without anybody's logo"""
+    u,plus=a; out=[]
+    for x in (web(u,tries=2) or {}).get('posts',[]):
+        q,c=x['post'],x['counts']; f=(q.get('url') or '').replace('.gifv','.mp4')
+        if not FILE.search(f) or q.get('nsfw') or (x.get('community') or {}).get('nsfw') or NEWS.search(q['name']) or not f.startswith('https://'): continue
+        out.append(dict(id=f"l-{q['id']}",title=q['name'],tags=(x.get('community') or {}).get('name',''),duration=0,views_total=0,likes=max(0,c.get('score') or 0),url=f,plus=plus,site='lemmy',page=f"https://lemmy.world/post/{q['id']}"))
+    return out
+TAGS={'cat':'cat cats catsofmastodon catsoffediverse caturday catvideo katze','dog':'dog dogs dogsofmastodon dogsoffediverse hund','kid':'kids toddler','baby':'baby toddler','wedding':'wedding weddings','gym':'gym gymfail workout','bird':'bird birds parrot','parrot':'parrot','goat':'goat goats','bike':'bike cycling','skateboard':'skateboard skateboarding','snow':'snow winter'}
+def masto(tag):
+    """videos people put up themselves"""
+    out=[]; mx=''
+    for _ in range(7):
+        L=web(f'https://mastodon.social/api/v1/timelines/tag/{q_(tag)}?only_media=true&limit=40{mx}',tries=2)
+        if not L: break
+        for t in L:
+            txt=re.sub(r'<[^>]+>',' ',t.get('content') or '')
+            if t.get('sensitive') or NEWS.search(txt) or re.search(r'\bAI\b|midjourney|#ai',txt): continue
+            for m in t.get('media_attachments',[]):
+                o=(m.get('meta') or {}).get('original') or {}
+                if m.get('type')=='video' and 2<=(o.get('duration') or 0)<=75 and min(o.get('width') or 0,o.get('height') or 0)>=360: out.append(dict(id=f"m-{m['id']}",title=re.sub(r'\s+',' ',txt)[:140],tags=tag,duration=o['duration'],views_total=0,likes=t.get('favourites_count') or 0,url=m['url'],plus=.3,site='mastodon',page=f"https://mastodon.social/@{t['account']['acct']}/{t['id']}"))
+        mx='&max_id='+L[-1]['id']
     return out
 def odysee(q):
     out=[]
@@ -36,16 +52,14 @@ def archive(q):
 def daily(q):
     j=web('https://api.dailymotion.com/videos?'+urllib.parse.urlencode(dict(search=q,longer_than=1,shorter_than=13,sort='relevance',limit=60,fields='id,title,duration,views_total,aspect_ratio,created_time,owner.screenname'))) or {}
     return [dict(v,site='daily',page='https://www.dailymotion.com/video/'+v['id']) for v in j.get('list',[]) if ok(v['title'])]
-core=' '.join(MAIN); CQ=list(dict.fromkeys([f'{core} fail',f'funny {core}',f'{core} fall',core,f'{core} lol',f'{core} wtf',' '.join(x.lower() for x in __import__('clipwords').subject(TITLE))]))
-with ThreadPoolExecutor(5) as ex:
-    CO={}
-    for L in ex.map(coub,[(q,o,p+1) for q in CQ for o in ('likes_count','views_count') for p in range(2)]):
-        for v in L: x=CO.setdefault(v['id'],v); x['times']=x.get('times',0)+1
-    OD=list({v['id']:v for L in ex.map(odysee,Q[:4]) for v in L}.values()); AR=list({v['id']:v for L in ex.map(archive,Q[:3]+[core+' funny']) for v in L}.values())
-def cscore(v): return np.log10(1+v['likes'])*1.2+(2.2 if ok(v['title']+' '+v['tags']) else 0)+min(4,v['times'])*.25+(.7 if FUNNY.search(v['title']+' '+v['tags']) else 0)+(0 if v['h']>=500 else -2)
-from clipwords import FUN as FUNNY,OFF
-CO=sorted((v for v in CO.values() if not(OFF.search(v['title']+' '+v['tags']) and not ok(v['title']))),key=lambda v:-cscore(v)); step=int(os.environ.get('FIND_COUBS','110')); say(len(CO),'clips on Coub,',len(OD),'on Odysee,',len(AR),'on the Archive')
-CO=[v for v in CO if not any(k.startswith(v['id']+'@') for k in SKIP)][:step]
+core=' '.join(MAIN); WIDE=set(MAIN)<=set('what ever decision choice week month year fail people person go wrong could regret instant bad idea plan fall falling idiot luck unlucky day life unexpected oop oops stupid moment human karma epic try attempt'.split()); from clipwords import FUN as FUNNY,OFF
+jobs=[(f'https://lemmy.world/api/v3/post/list?community_name={n}&sort={o}&limit=50&page={p}',plus) for n,k,plus in ROOMS for o,m in (('TopAll',k),('TopYear',2 if k>3 else 0)) for p in range(1,m+1)]+[(f'https://lemmy.world/api/v3/search?q={q_(w)}&type_=Posts&sort=TopAll&limit=50&listing_type=All&page={p}',.2) for w in list(dict.fromkeys([core,*MAIN]))[:3] for p in (1,2,3)]
+tags=list(dict.fromkeys([t for m in MAIN for t in (TAGS.get(m) or f'{m} {m}s').split()]+['fail','fails','oops','funnyvideos']))[:12]
+with ThreadPoolExecutor(8) as ex:
+    a=ex.map(lemmy,jobs); b=ex.map(masto,tags); c=ex.map(odysee,Q[:4]); d=ex.map(archive,Q[:3]+[core+' funny']); PO={v['url']:v for L in [*a,*b] for v in L}; OD=list({v['id']:v for L in c for v in L}.values()); AR=list({v['id']:v for L in d for v in L}.values())
+def pscore(v): return np.log10(1+v['likes'])*1.1+v['plus']+(3 if ok(v['title']+' '+v['tags']) else 0)
+PO=sorted((v for v in PO.values() if not OFF.search(v['title']) and not any(k.startswith(v['id']+'@') for k in SKIP)),key=lambda v:-pscore(v)); fit=[v for v in PO if ok(v['title']+' '+v['tags'])]; rest=[v for v in PO if v not in fit]; step=int(os.environ.get('FIND_CLIPS','95')); say(len(PO),'clips in the open communities,',len(fit),'say they are about it,',len(OD),'on Odysee,',len(AR),'on the Archive')
+CO=(fit+rest)[:step] if WIDE else fit[:step]+rest[:max(0,min(30,step-len(fit)))]
 OD.sort(key=lambda v:-good_source(TITLE,v)); AR.sort(key=lambda v:-good_source(TITLE,v))
 # ---------- 2. fetched whole, they are small
 def save(v,u,most):
@@ -55,7 +69,7 @@ def save(v,u,most):
         except Exception: return None
     return v if os.path.getsize(f)>20000 else None
 def fetch(v):
-    if v['site']=='coub': return save(v,v['url'],40_000_000)
+    if v['site'] in ('lemmy','mastodon'): return save(v,v['url'],45_000_000)
     if v['site']=='odysee':
         j=web('https://api.na-backend.odysee.com/api/v1/proxy?m=get',json.dumps({'jsonrpc':'2.0','method':'get','params':{'uri':v['uri']},'id':1}).encode(),1); u=((j or {}).get('result') or {}).get('streaming_url'); return save(v,u,190_000_000) if u else None
     if v['site']=='archive':
@@ -73,16 +87,16 @@ def first(L,n,tries):
         if len(out)>=n: break
     return out[:n]
 with ThreadPoolExecutor(12) as ex: SRC=[v for v in ex.map(fetch,CO) if v]
-many=len([v for v in SRC if ok(v['title']+' '+v['tags'])])
+many=len(SRC) if WIDE else len([v for v in SRC if ok(v['title']+' '+v['tags'])])
 SRC+=first(OD[2*PAGE:],1 if many>=60 else 3,12)+first(AR[2*PAGE:],1 if many>=60 else 3,6)
-if len(SRC)<25: SRC+=first(sorted({v['id']:v for q in Q[:4] for v in daily(q)}.values(),key=lambda v:-good_source(TITLE,v))[6*PAGE:],6,12)
+if len(SRC)<20: SRC+=first(sorted({v['id']:v for q in Q[:4] for v in daily(q)}.values(),key=lambda v:-good_source(TITLE,v))[6*PAGE:],6,12)
 say('fetched',len(SRC),{k:len([1 for v in SRC if v['site']==k]) for k in {v['site'] for v in SRC}})
 if not SRC: raise SystemExit('Error: Nothing was found for this title. Use simpler words, like "Ranking FUNNIEST Dog Fails".')
 # ---------- 3. cut where the picture changes
 FP=10
 def scenes(v):
     f=f"{TMP}/{v['id']}.mp4"; g=f"{TMP}/{v['id']}.avi"      # one pass: tiny frames to find the cuts, and a light copy where every frame can be opened at once
-    raw=subprocess.run(['ffmpeg','-v','error','-y','-t','330','-i',f,'-filter_complex',f"[0:v]fps={FP},scale=-2:'min(360,ih)',split[a][b];[b]scale=64:64[c]",'-map','[a]','-c:v','mjpeg','-q:v','4','-pix_fmt','yuvj420p',g,'-map','[c]','-f','rawvideo','-pix_fmt','rgb24','-'],capture_output=True,timeout=300).stdout; n=len(raw)//12288
+    raw=subprocess.run(['ffmpeg','-v','error','-y','-t','60' if v['site'] in ('lemmy','mastodon') else '330','-i',f,'-filter_complex',f"[0:v]fps={FP},scale=-2:'min(360,ih)',split[a][b];[b]scale=64:64[c]",'-map','[a]','-c:v','mjpeg','-q:v','4','-pix_fmt','yuvj420p',g,'-map','[c]','-f','rawvideo','-pix_fmt','rgb24','-'],capture_output=True,timeout=300).stdout; n=len(raw)//12288
     if n<12: return []
     A=np.frombuffer(raw[:n*12288],np.uint8).reshape(n,64,64,3); G=A.mean(3).astype(np.float32)
     d=np.r_[0,np.abs(G[1:]-G[:-1]).mean((1,2))]; H=np.stack([np.histogramdd(a.reshape(-1,3)>>5,bins=(8,8,8),range=((0,8),)*3)[0].ravel()/4096 for a in A]) ; h=np.r_[0,np.abs(H[1:]-H[:-1]).sum(1)/2]
@@ -180,16 +194,17 @@ Look at each row as a little film: who is it, what are they doing, and what sudd
 For every row give:
 n: its number
 what: one short sentence of what really happens, only what you can see
+wrong: in a few words, what goes wrong or what the surprise is. Write "" when everything goes as planned: a trick, a lift or a dance that works, a cute or pretty moment, somebody just walking, talking or posing
 topic: true only if it clearly shows what the title is about. A clip about something else is false, even if it is funny
 real: true for a real filmed clip. false for AI-made or drawn pictures, games, adverts, title cards, people talking to the camera, film or TV scenes
-text: "none", "small" or "big", for writing somebody put on the picture. A small channel name is "none"
-ok: false if it shows blood, a serious injury, nudity, a sexual body part, abuse of an animal or a child, or a death
-funny: 0 to 10. 9 or 10: the surprise is instantly clear without sound and people would show it to a friend. 5: something small happens. 0 to 2: nothing happens, only cute, or you cannot tell what happens. Be strict: most clips are 5 or lower
+text: "none", "small" or "big", for writing somebody put on the picture: captions, a name, a logo
+ok: false if it shows blood, a serious injury, a fight, police, politics, nudity, a sexual body part, abuse of an animal or a child, or a death
+funny: 0 to 10. 9 or 10: the surprise is instantly clear without sound and people would show it to a friend. 5: something small happens. 0 to 2: nothing goes wrong, only cute, or you cannot tell what happens. If wrong is "", funny is at most 2. Be very strict: most clips are 5 or lower
 hit: the letter of the frame where it goes wrong or where the funny thing happens
 stop: the letter of the last frame worth showing after that
 spot: where the action is inside the hit frame, one of: top left, top, top right, left, middle, right, bottom left, bottom, bottom right
 
-Answer only with JSON: [{{"n":{a},"what":"...","topic":true,"real":true,"text":"none","ok":true,"funny":6,"hit":"E","stop":"G","spot":"middle"}}]"""
+Answer only with JSON: [{{"n":{a},"what":"...","wrong":"...","topic":true,"real":true,"text":"none","ok":true,"funny":6,"hit":"E","stop":"G","spot":"middle"}}]"""
 DEAD={}; USED={'calls':0}; LOCK=threading.Lock(); GEM=['gemini-3.5-flash-lite','gemini-3.1-flash-lite']
 def read(t):
     t=re.sub(r'^```(?:json)?|```$','',t.strip(),flags=re.M)
@@ -240,7 +255,7 @@ for f in glob.glob(FILMS+'/*/judged.json'):
     except Exception: pass
 BY=set()
 def put(s,o,who):
-    try: s['ai']=dict(what=str(o.get('what',''))[:160],topic=o.get('topic') is not False,real=o.get('real') is not False,text=str(o.get('text','none')).lower(),ok=o.get('ok') is not False,funny=float(o.get('funny',0)),hit=str(o.get('hit','E'))[:1].upper(),stop=str(o.get('stop','H'))[:1].upper(),spot=str(o.get('spot','')).lower()[:14],T=[round(float(t),2) for t in s['T']]); s['by']=who; BY.add(who)
+    try: s['ai']=dict(what=str(o.get('what',''))[:160],wrong=str(o.get('wrong','') if who!='own' else '-')[:80],topic=o.get('topic') is not False,real=o.get('real') is not False,text=str(o.get('text','none')).lower(),ok=o.get('ok') is not False,funny=float(o.get('funny',0)),hit=str(o.get('hit','E'))[:1].upper(),stop=str(o.get('stop','H'))[:1].upper(),spot=str(o.get('spot','')).lower()[:14],T=[round(float(t),2) for t in s['T']]); s['by']=who; BY.add(who)
     except Exception: pass
 for s in U:
     m=MEM.get(s['key'])
@@ -258,7 +273,7 @@ def watch(L,size,fn,per):
     with ThreadPoolExecutor(4) as ex: list(ex.map(go,G))
 todo=[s for s in U if 'ai' not in s]; say('already watched before',len(U)-len(todo)); watch(todo,16,gemini,8); todo=[s for s in todo if 'ai' not in s]
 if todo and len(todo)>len(U)*.4: watch(todo[:16],16,gemini,8) if not os.environ.get('NO_GEMINI') and time.sleep(20) is None else None
-todo=[s for s in U if 'ai' not in s]; seen=[s for s in U if 'ai' in s]; good=lambda s:s['ai']['topic'] and s['ai']['real'] and s['ai']['ok']
+todo=[s for s in U if 'ai' not in s]; seen=[s for s in U if 'ai' in s]; good=lambda s:s['ai']['topic'] and s['ai']['real'] and s['ai']['ok'] and len(s['ai'].get('wrong','-'))>0 and s['ai'].get('clean') is not False
 if todo and len([s for s in seen if good(s) and s['ai']['funny']>=5])<WANT: own(todo)
 seen=[s for s in U if 'ai' in s]; say('watched',len(seen),'by',sorted(BY),'calls',USED['calls'])
 # ---------- 6. the best ones, compared with each other
@@ -268,21 +283,49 @@ def near(L):
         h=letter(s,'hit',s['hit']); s['stop']=letter(s,'stop',s['e']); a=max(s['s']+.05,h-1.9); b=min(s['e']-.1,h+3); T=list(np.linspace(a,b,8)); F=frames(s,T,300)
         if len(F)==8: s['T']=T; s['F']=[crop(f,s['box']) for f in F]; s['near']=True
     with ThreadPoolExecutor(3) as ex: list(ex.map(go,L))
-def sharp(s): f=s['F'][len(s['F'])//2]; f=cv2.resize(f,(200,max(8,int(200*f.shape[0]/f.shape[1])))); return float(np.mean([cv2.Laplacian(cv2.cvtColor(cv2.resize(x,(f.shape[1],f.shape[0])),cv2.COLOR_BGR2GRAY),cv2.CV_32F).std() for x in s['F'][:3]]))
+def full(s,t):
+    c=cv2.VideoCapture(f"{TMP}/{s['v']['id']}.mp4"); c.set(cv2.CAP_PROP_POS_MSEC,t*1000); g,f=c.read(); return crop(f,s['box']) if g else None
+def blurry(s):
+    """the pictures around the funny moment, at the size a phone shows them"""
+    L=[]
+    for t in s['T'][2:6]:
+        f=full(s,t)
+        if f is not None: h,w=f.shape[:2]; g=cv2.cvtColor(cv2.resize(f,(360,max(8,int(360*h/w))),interpolation=cv2.INTER_AREA),cv2.COLOR_BGR2GRAY); L.append(cv2.Laplacian(g,cv2.CV_32F).std())
+    return bool(L) and float(np.median(L))<13
 def score(s): a=s['ai']; return a['funny']-(3 if a['text']=='big' else .7 if a['text']=='small' else 0)+min(1,s['burst']/8)
 if seen:
     B=sorted([s for s in seen if good(s) and s['ai']['text']!='big'],key=lambda s:-score(s)); B+=sorted([s for s in seen if good(s) and s['ai']['text']=='big' and s['ai']['funny']>=8],key=lambda s:-score(s))[:3]; top=B[:24]
     if len(top)>6 and left()>120:
-        near(top); say('looked closer'); r=(gemini if BY-{'own'} else (lambda *a:None))(f'These {len(top)} clips passed the first look for the funny ranking Short "{TITLE}". Rows are clips, frames A to H go from left to right.\nCompare them with each other. Which would make a stranger laugh out loud on a phone, with the surprise clear at once and without sound? A clip where you cannot tell what happens goes to the bottom. A clip that is not about the title gets 0. Old, dark or blurry pictures get 2 points less.\nThe frames are half a second to a second apart. hit is the FIRST frame where the surprise is happening: the body already falling, the thing already breaking, the splash. Not the calm before it, and not the result lying on the floor.\nAnswer only with JSON, every row once: [{{"n":1,"funny":0 to 10 with one decimal,"hit":"D","spot":"top, bottom, left, right, middle or a corner like top left: where the action is in that frame"}}]',[jpg(np.vstack([strip(s,i+1+k) for k,s in enumerate(top[i:i+8])])) for i in range(0,len(top),8)])
+        near(top); say('looked closer'); r=(gemini if BY-{'own'} else (lambda *a:None))(f'These {len(top)} clips passed the first look for the funny ranking Short "{TITLE}". Rows are clips, frames A to H go from left to right.\nCompare them with each other. Which would make a stranger laugh out loud on a phone, with the surprise clear at once and without sound? A clip where you cannot tell what happens goes to the bottom. A clip that is not about the title gets 0. Dark or blurry pictures get 2 points less.\nkeep is true only when something really goes wrong or surprises, you can see it clearly, and it is funny. A trick that works, a pretty or cute moment, or a clip you do not understand is false. It is fine when only a few are true.\nThe frames are half a second to a second apart. hit is the FIRST frame where the surprise is happening: the body already falling, the thing already breaking, the splash. Not the calm before it, and not the result lying on the floor.\nAnswer only with JSON, every row once: [{{"n":1,"keep":true,"funny":0 to 10 with one decimal,"hit":"D","spot":"top, bottom, left, right, middle or a corner like top left: where the action is in that frame"}}]',[jpg(np.vstack([strip(s,i+1+k) for k,s in enumerate(top[i:i+8])])) for i in range(0,len(top),8)])
         if r:
             for o in r[1]:
                 n=int(o['n'])
                 if 1<=n<=len(top):
-                    try: top[n-1]['final']=float(o['funny']); top[n-1]['ai']['spot']=str(o.get('spot') or top[n-1]['ai'].get('spot','')).lower()[:14]; top[n-1]['ai']['hit']=str(o.get('hit') or top[n-1]['ai']['hit'])[:1].upper()
+                    try: top[n-1]['final']=float(o['funny']); top[n-1]['no']=o.get('keep') is False; top[n-1]['ai']['spot']=str(o.get('spot') or top[n-1]['ai'].get('spot','')).lower()[:14]; top[n-1]['ai']['hit']=str(o.get('hit') or top[n-1]['ai']['hit'])[:1].upper()
                     except Exception: pass
+    # a closer look for logos: two whole pictures of every clip, big enough to read a corner
+    L=[s for s in B[:24] if not s.get('no') and s['ai']['funny']>=5]
+    if BY-{'own'} and L and left()>80:
+        def pair(s,num):
+            im=np.full((330,640,3),24,np.uint8)
+            for i,t in enumerate((s['T'][1],s['T'][-2])):
+                f=full(s,t)
+                if f is None: continue
+                h,w=f.shape[:2]; k=min(290/w,326/h); g=cv2.resize(f,(int(w*k),int(h*k)),interpolation=cv2.INTER_AREA); x=56+i*294+(290-g.shape[1])//2; im[2:2+g.shape[0],x:x+g.shape[1]]=g
+            cv2.putText(im,str(num),(2,170),cv2.FONT_HERSHEY_SIMPLEX,1.1,(0,230,255),3,cv2.LINE_AA); return im
+        P=[pair(s,i+1) for i,s in enumerate(L)]; P+=[np.zeros_like(P[0])]*(-len(P)%8); ims=[jpg(np.vstack([np.hstack(P[i+r*2:i+r*2+2]) for r in range(4)])) for i in range(0,len(P),8)]
+        r=gemini(f'These are {len(L)} video clips, numbered, two pictures of each. Look at every corner and edge. Which ones have something put ON the picture afterwards: a logo, a watermark, a website or app name, a user name, a caption, stickers? Writing that is really there in the scene (a sign, a shirt, a shop) does not count.\nAnswer only with JSON, every number once: [{{"n":1,"on":"" or what is on it,"clean":true or false}}]',ims)
+        if r:
+            for o in r[1]:
+                n=int(o['n'])
+                if 1<=n<=len(L): L[n-1]['ai']['clean']=o.get('clean') is not False
+            say('with a logo or writing:',sum(s['ai'].get('clean') is False for s in L),'of',len(L))
     for s in B:
-        h=letter(s,'hit',s['hit']); s['rank']=s.get('final',s['ai']['funny']-1)*.6+score(s)*.4-(1.5 if s['e']-h<.9 else 0)-(1 if sharp(s)<17 else 0)-(.8 if size(s)<470 else 0)+min(.8,np.log10(1+s['v'].get('likes',0))*.2)
-    B=[s for s in B if s['rank']>=3.2 or len(B)<=8]
+        h=letter(s,'hit',s['hit']); s['soft']=blurry(s); s['rank']=s.get('final',s['ai']['funny']-1)*.6+score(s)*.4-(1.5 if s['e']-h<.9 else 0)-(1.6 if s['soft'] else 0)-(.8 if size(s)<470 else 0)+min(.6,np.log10(1+s['v'].get('likes',0))*.15)
+    if BY-{'own'}: B=[s for s in B if s.get('by')!='own' and good(s) and not s.get('no') and s['ai']['funny']>=5 and s.get('final',6)>=5.5 and s['ai']['text']!='big']      # rather few than random ones
+    else:      # no AI could watch them: only what people posted as a fail, never random ones
+        B=[s for s in B if s['v'].get('plus',0)>=.6 or (FUNNY.search(s['v']['title']) and s['v'].get('likes',0)>=15)]
+        if len(B)<4: raise SystemExit('Error: The AI that watches the clips is busy right now, and the studio does not guess what is funny. Press Search again in 10 minutes.')
 else:
     B=[s for s in U if s['e']-s['hit']>.5]; [s.__setitem__('rank',round(float(min(3,np.log10(1+s['v'].get('likes',0)))+min(2,s['burst']*.3)),2)) for s in B]
 B.sort(key=lambda s:-s['rank']); out,cnt=[],{}
@@ -292,10 +335,10 @@ def twin(a,b):
 for s in B:
     i=s['v']['id']
     if any(twin(s,o) for o in out): continue
-    if cnt.get(i,0)>=(4 if s['v']['site']!='coub' else 1): continue
+    if cnt.get(i,0)>=(4 if s['v']['site'] in ('odysee','archive','daily') else 1): continue
     cnt[i]=cnt.get(i,0)+1; out.append(s)
     if len(out)==WANT+3: break
-if not out: raise SystemExit('Error: Clips were found, but none of them was good enough for this title. Try other words.')
+if not out: raise SystemExit('Error: Clips were found, but none was funny enough, clean and about this title. Try a wider title, like "Ranking FUNNIEST What Could Go Wrong".')
 # ---------- 7. cut from the best quality, with the funny moment marked
 def place(s):
     t=(s.get('ai') or {}).get('spot') or ''; y=.2 if re.search('top|upper',t) else .8 if re.search('bottom|lower',t) else .5; x=.22 if 'left' in t else .78 if 'right' in t else .5; return dict(wx=x,wy=y) if re.search('top|upper|bottom|lower|left|right|middle|cent',t) else {}
@@ -314,7 +357,7 @@ def finish(a):
     c=cv2.VideoCapture(f); D=c.get(7)/max(1,c.get(5)); m=min(D-.2,hit-a1); c.set(0,(m+.15)*1000); g,im=c.read()
     if not g or D<1.3: return None
     h,w=im.shape[:2]; k=max(270/w,360/h); p=cv2.resize(im,(round(w*k)+1,round(h*k)+1),interpolation=cv2.INTER_AREA); y,x=(p.shape[0]-360)//2,(p.shape[1]-270)//2; cv2.imwrite(f'{W}/prev/s{n}.jpg',p[y:y+360,x:x+270],[1,84])
-    return dict(n=n,key=s['key'],what=s['ai']['what'] if 'ai' in s else '',funny=round(float(s['rank']),1),text=s['ai']['text'] if 'ai' in s else '',seconds=round(D,2),moment=round(m,2),**{'from':round(max(0,m-2.6),2),'to':round(min(D,end-a1),2)},w=w,h=h,**place(s),source=s['v']['title'][:90],page=s['v']['page'],site=s['v']['site'],**({'views':s['v']['views_total']} if s['v']['views_total'] else {}))
+    return dict(n=n,key=s['key'],what=s['ai']['what'] if 'ai' in s else '',funny=round(float(s['rank']),1),text=s['ai']['text'] if 'ai' in s else '',soft=bool(s.get('soft')),wrong=(s.get('ai') or {}).get('wrong','')[:80],seconds=round(D,2),moment=round(m,2),**{'from':round(max(0,m-2.6),2),'to':round(min(D,end-a1),2)},w=w,h=h,**place(s),source=s['v']['title'][:90],page=s['v']['page'],site=s['v']['site'],**({'views':s['v']['views_total']} if s['v']['views_total'] else {}))
 say('cutting',len(out)); 
 with ThreadPoolExecutor(3) as ex: R=[r for r in ex.map(finish,list(enumerate(out,1))) if r]
 R=R[:WANT]; judge='ai' if any('gemini' in str(b) for b in BY) or 'kept' in {s.get('by') for s in seen} else 'own' if BY else 'none'

@@ -19,7 +19,7 @@ export interface RankClip { rank: number; url: string; name: string; from: numbe
 export interface RankInput { title: string; template: RankTemplate; voice: string; music: { track: string; level?: 'soft' | 'normal' | 'loud' }; hook: { say: string; rank?: number }; end: { say: string }; lead?: { id?: string; url?: string; name: string }; clips: RankClip[]; reaction?: { url: string; name: string }; recording?: { url: string; name: string }; pack?: { description?: string; tags?: string[]; pinned?: string }; channel?: string }
 
 const clean = (s: unknown, n: number) => String(s ?? '').replace(/[*_`#<>{}[\]]/g, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s*[—–]\s*/g, ', ').replace(/\s+/g, ' ').trim().slice(0, n).trim()
-const PAGE = /^https:\/\/(coub\.com\/view|odysee\.com|archive\.org\/details|www\.dailymotion\.com\/video)\/[\w@:%./-]{2,160}$/
+const PAGE = /^https:\/\/(coub\.com\/view|odysee\.com|archive\.org\/details|www\.dailymotion\.com\/video|lemmy\.world\/post|mastodon\.social)\/[\w@:%./-]{2,160}$/
 const LINK = /^https:\/\/[a-z0-9.-]+\/f\/[0-9a-f]{32}$/
 const num = (v: unknown, d: number) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d)
 const words = (s: string) => s.split(/\s+/).filter(Boolean).length
@@ -67,6 +67,9 @@ HOW TO WRITE
 - Each joke is one sentence of 4 to 12 words. The funny word comes LAST.
 - Every joke must only work for that clip. If it could be said over another video, throw it away.
 - All ${n} jokes are built differently. Number 1 is the strongest.
+- Name only things and places that are really in the picture: a church is not a dance floor. If you are not sure what something is, leave it out.
+- No strong word twice in the whole answer: check the first line, all the jokes, the labels and the last line against each other.
+- If nothing goes wrong in a row, or it has a logo, a user name or a caption on it, do not write a joke for it. Tell me to change that clip first.
 - Never: "wait for it", "you won't believe", "watch till the end", "this is so funny", "caught on camera", "pure chaos", emojis, hashtags.
 - Simple words a 12 year old knows. No insults about looks, race, religion or bodies.
 - First line: 2 to 6 words, said just before something goes wrong, like a warning that comes too late.
@@ -83,7 +86,7 @@ SOUNDS, use only these names, a different one for every number:
 Write 3 jokes for every clip in your head, keep only the best one, and answer with this and nothing else:
 
 HOOK: first line
-HOOK CLIP: the number of the clip it opens on (the one with the clearest "oh no" moment, not 1)
+HOOK CLIP: the number of the clip it opens on (the one with the clearest "oh no" moment, sharp and bright in the picture, not 1)
 ${Array.from({ length: n }, (_, i) => n - i).map((k) => `${k} MOMENT: the time of the picture where it happens, like 6.1\n${k} WHERE: where the action is in that picture, one of: top left, top, top right, left, middle, right, bottom left, bottom, bottom right\n${k} STOP: the time of the last picture worth showing after that\n${k} LABEL: ...\n${k} JOKE: ...\n${k} SOUND: ...`).join('\n')}
 END: last line
 DESCRIPTION: two short sentences about these clips, then a question
