@@ -198,7 +198,7 @@ wrong: in a few words, what goes wrong or what the surprise is. Write "" when ev
 topic: true only if it clearly shows what the title is about. A clip about something else is false, even if it is funny
 real: true for a real filmed clip. false for AI-made or drawn pictures, games, adverts, title cards, people talking to the camera, film or TV scenes
 text: "none", "small" or "big", for writing somebody put on the picture: captions, a name, a logo
-ok: false if it shows blood, a serious injury, a fight, police, politics, nudity, a sexual body part, abuse of an animal or a child, or a death
+ok: false if it shows blood, a serious injury, somebody who could have been badly hurt or killed, a disaster (a building or crane coming down, a big fire, a flood), a fight, police, politics, nudity, a sexual body part, abuse of an animal or a child, or a death
 funny: 0 to 10. 9 or 10: the surprise is instantly clear without sound and people would show it to a friend. 5: something small happens. 0 to 2: nothing goes wrong, only cute, or you cannot tell what happens. If wrong is "", funny is at most 2. Be very strict: most clips are 5 or lower
 hit: the letter of the frame where it goes wrong or where the funny thing happens
 stop: the letter of the last frame worth showing after that
@@ -318,11 +318,11 @@ if seen:
         if r:
             for o in r[1]:
                 n=int(o['n'])
-                if 1<=n<=len(L): L[n-1]['ai']['clean']=o.get('clean') is not False
+                if 1<=n<=len(L): L[n-1]['ai']['clean']=o.get('clean') is True and not str(o.get('on') or '').strip()
             say('with a logo or writing:',sum(s['ai'].get('clean') is False for s in L),'of',len(L))
     for s in B:
         h=letter(s,'hit',s['hit']); s['soft']=blurry(s); s['rank']=s.get('final',s['ai']['funny']-1)*.6+score(s)*.4-(1.5 if s['e']-h<.9 else 0)-(1.6 if s['soft'] else 0)-(.8 if size(s)<470 else 0)+min(.6,np.log10(1+s['v'].get('likes',0))*.15)
-    if BY-{'own'}: B=[s for s in B if s.get('by')!='own' and good(s) and not s.get('no') and s['ai']['funny']>=5 and s.get('final',6)>=5.5 and s['ai']['text']!='big']      # rather few than random ones
+    if BY-{'own'}: B=[s for s in B if s.get('by')!='own' and good(s) and not s.get('no') and s['ai']['funny']>=5 and s.get('final',0)>=5.5 and s['ai']['text']=='none' and s['ai'].get('clean') is True]      # only what passed every look: rather few than random ones
     else:      # no AI could watch them: only what people posted as a fail, never random ones
         B=[s for s in B if s['v'].get('plus',0)>=.6 or (FUNNY.search(s['v']['title']) and s['v'].get('likes',0)>=15)]
         if len(B)<4: raise SystemExit('Error: The AI that watches the clips is busy right now, and the studio does not guess what is funny. Press Search again in 10 minutes.')
